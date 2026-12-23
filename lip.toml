@@ -1,0 +1,34 @@
+format = 4
+id = "github.com/assercre/ContainerPeek"
+version = "1.9.8"
+
+[info]
+name = "ContainerPeek"
+description = "容器预览 · Aim at a container to see its contents without opening it. Hold Left Alt to inspect items."
+tags = ["utility", "inventory"]
+
+[[variants.""]]
+side = "server"
+platform = "win-x64"
+preserve = ["mods/ContainerPeek/config/"]
+
+[variants."".deps]
+"github.com/LiteLDev/LeviLamina" = "26.60.7"
+
+[[variants."".assets]]
+type = "zip"
+urls = ["https://{{id}}/releases/download/v{{version}}/ContainerPeek-Server-1.3.0-Windows-x64.zip"]
+place = [{ src = "mods/ContainerPeek/", dest = "mods/ContainerPeek/" }]
+
+[[variants.""]]
+side = "client"
+platform = "win-x64"
+preserve = ["mods/ContainerPeek/config/"]
+
+[variants."".deps]
+"github.com/LiteLDev/LeviLamina" = "26.60.14"
+
+[[variants."".assets]]
+type = "zip"
+urls = ["https://{{id}}/releases/download/v{{version}}/ContainerPeek-Survival-Client-1.9.8-Windows-x64.mcmod"]
+place = [{ src = "", dest = "mods/ContainerPeek/" }]

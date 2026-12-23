@@ -1,0 +1,15 @@
+{
+    "enabled": true,
+    "showHeader": true,
+    "inspectKey": 164,
+    "toggleKey": 75,
+    "toggleModifiers": 0,
+    "x": 0.5,
+    "y": 0.5,
+    "pivotX": 0.5,
+    "pivotY": 1.0,
+    "offsetX": 0,
+    "offsetY": -10,
+    "scale": 0.72,
+    "opacity": 0.95
+}

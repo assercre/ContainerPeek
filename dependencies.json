@@ -1,0 +1,107 @@
+{
+  "entt.zip": {
+    "url": "https://codeload.github.com/skypjack/entt/zip/v4.0.0",
+    "sha256": "6cae22c98a6a463b4152c65bfc3593cfaf6fda60b9bb65771d0752365af4fe83",
+    "include": "src"
+  },
+  "glm.zip": {
+    "url": "https://codeload.github.com/g-truc/glm/zip/1.0.1",
+    "sha256": "09c5716296787e1f7fcb87b1cbdbf26814ec1288ed6259ccd30d5d9795809fa5",
+    "include": "."
+  },
+  "GSL.zip": {
+    "url": "https://codeload.github.com/microsoft/GSL/zip/v4.2.0",
+    "sha256": "f694e7b0f3debc0c55fe138efb5dd9f5c402989c0dc04e8a74afc9c155cb66b9",
+    "include": "include"
+  },
+  "leveldb.zip": {
+    "url": "https://codeload.github.com/google/leveldb/zip/1.23",
+    "sha256": "a6fa7eebd11de709c46bf1501600ed98bf95439d6967963606cc964931ce906f",
+    "include": "include"
+  },
+  "rapidjson.zip": {
+    "url": "https://codeload.github.com/Tencent/rapidjson/zip/297637bc0a0f00dc504dbc1a47ebdaa577f8ae19",
+    "sha256": "59c2919b6ce918dbc8336e904873806fa8acda9372dc9a8c43434accd79818b8",
+    "include": "include"
+  },
+  "type_safe.zip": {
+    "url": "https://codeload.github.com/foonathan/type_safe/zip/v0.2.4",
+    "sha256": "0008bdd8a0d6c80efa043a357db057ac9b739b4704eec6638a1ef06d02d70862",
+    "include": "include"
+  },
+  "debug_assert.zip": {
+    "url": "https://codeload.github.com/foonathan/debug_assert/zip/v1.3.4",
+    "sha256": "e29925b1b51e10b46e8c4f3d57a86db6a7ebc7cdec53fe30c1b0ca22ef845f43",
+    "include": "."
+  },
+  "fmt.zip": {
+    "url": "https://codeload.github.com/fmtlib/fmt/zip/11.2.0",
+    "sha256": "ebb31f63e14048ffba9200bbe27b339ec50226cbe8e96ca8b62ee16a0a4fb1af",
+    "include": "include"
+  },
+  "concurrentqueue.zip": {
+    "url": "https://codeload.github.com/cameron314/concurrentqueue/zip/v1.0.4",
+    "sha256": "6874cb028c27bf0d00ebdb3784c65e0aae004f9ad287301708aa9d8b836be57a",
+    "include": "."
+  },
+  "stb.zip": {
+    "url": "https://codeload.github.com/nothings/stb/zip/21866938dc8288aec83f31bb02e655a0d3847cd7",
+    "sha256": "29989d2654989c2212bbecfe689c36f54a77b383d02fdf647c90ea6c1ebca396",
+    "include": "."
+  },
+  "parallel-hashmap.zip": {
+    "url": "https://codeload.github.com/greg7mdp/parallel-hashmap/zip/v2.0.0",
+    "sha256": "ce180651b0d5eedcc0b27920bb80f2068a73bf2795a5e4249b745047a2930eb7",
+    "include": "."
+  },
+  "json.zip": {
+    "url": "https://codeload.github.com/nlohmann/json/zip/v3.12.0",
+    "sha256": "34660b5e9a407195d55e8da705ed26cc6d175ce5a6b1fb957e701fb4d5b04022",
+    "include": "include"
+  },
+  "magic_enum.zip": {
+    "url": "https://codeload.github.com/Neargye/magic_enum/zip/v0.9.7",
+    "sha256": "e293afdaf4d5918bc145903bccff06d28b3ed437f1ac8414ace9e8a769a9e470",
+    "include": "include"
+  },
+  "pfr.zip": {
+    "url": "https://codeload.github.com/boostorg/pfr/zip/boost-1.86.0",
+    "sha256": "2c35d7f7149e807e930e300efb43860b58197e0caf9fd49d5c6a643282b9055a",
+    "include": "include"
+  },
+  "compile-time-regular-expressions.zip": {
+    "url": "https://codeload.github.com/hanickadot/compile-time-regular-expressions/zip/v3.8.1",
+    "sha256": "7c7a936145defe56e886bac7731ea16a52de65d73bda2b56702d0d0a61101c76",
+    "include": "include"
+  },
+  "prelink-release.zip": {
+    "url": "https://github.com/LiteLDev/prelink-release/releases/download/v0.8.8/prelink-v0.8.8-windows-x64.zip",
+    "sha256": "046811a5d1f8bdd0c1e74afdd3e0a2d778df03568c06c835424b2c821896e39c",
+    "include": "."
+  },
+  "expected.hpp": {
+    "url": "https://raw.githubusercontent.com/martinmoene/expected-lite/f339d2f73730f8fee4412f5e4938717866ecef48/include/nonstd/expected.hpp",
+    "sha256": "14a2a36b32bcb66e1128c721e2ade36a90d9d9ad7207ea5ea81662d5d1f41cbf",
+    "include": "nonstd"
+  },
+  "pcg-cpp.zip": {
+    "url": "https://codeload.github.com/imneme/pcg-cpp/zip/428802d1a5634f96bcd0705fab379ff0113bcf13",
+    "sha256": "a2a92ebb20e4562e69c996bfd67fac5c170afc8681dbab4f20a1b1ba337cbc6b",
+    "include": "include"
+  },
+  "SymbolProvider.zip": {
+    "url": "https://codeload.github.com/LiteLDev/SymbolProvider/zip/6c93ec45c8455992ee726d92df60316c8e731c44",
+    "sha256": "e4dcf2aa1c636192f32eb1345c2a93d6f75762a229bef08245368893a55ee862",
+    "include": "src"
+  },
+  "LeviLamina-26.60.14.zip": {
+    "url": "https://codeload.github.com/LiteLDev/LeviLamina/zip/refs/tags/v26.60.14",
+    "sha256": "9b35456d472e04148a2a484e27ec95178d0011fd6c4a1bb82c364912f029e7b5",
+    "include": "src"
+  },
+  "LeviLamina-26.60.7.zip": {
+    "url": "https://codeload.github.com/LiteLDev/LeviLamina/zip/refs/tags/v26.60.7",
+    "sha256": "7705793361a32d13078b9927ed138df6e590358db6a9e16a4f4efca6a8da515d",
+    "include": "src"
+  }
+}

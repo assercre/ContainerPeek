@@ -1,0 +1,11 @@
+.build/
+__pycache__/
+*.py[cod]
+*.dll
+*.pdb
+*.log
+*.zip
+*.mcmod
+.vs/
+.idea/
+.lip/

@@ -1,0 +1,6 @@
+{
+    "enabled": true,
+    "operatorsOnly": true,
+    "maxDistance": 6,
+    "intervalTicks": 2
+}

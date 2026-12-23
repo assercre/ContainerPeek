@@ -1,0 +1,69 @@
+#pragma once
+#include "Channel.h"
+#include <atomic>
+#include <ll/api/memory/Hook.h>
+#include <mc/network/packet/ScriptMessagePacket.h>
+#ifdef LL_PLAT_C
+#include <mc/client/network/ClientNetworkHandler.h>
+#else
+#include <mc/network/ServerNetworkHandler.h>
+#include <mc/server/ServerPlayer.h>
+#endif
+
+namespace peek::script {
+inline constexpr char hello[]="containerpeek:hello";
+inline constexpr char ready[]="containerpeek:ready";
+inline constexpr char slots[]="containerpeek:slots";
+inline constexpr char version[]="3";
+
+struct Sink {
+#ifdef LL_PLAT_C
+    virtual void received(std::string_view id,std::string_view data)=0;
+#else
+    virtual void connected(Player& player,bool enhanced,bool extended)=0;
+#endif
+};
+inline std::atomic<Sink*> sink=nullptr;
+
+#ifdef LL_PLAT_C
+LL_TYPE_INSTANCE_HOOK(
+    MessageHook, HookPriority::Normal, ClientNetworkHandler, &ClientNetworkHandler::$handle, void,
+    NetworkIdentifier const& source, ScriptMessagePacket const& packet
+) {
+    auto target=sink.load();
+    auto const& id=packet.mMessageId.get();
+    if (target && (id==hello || id==slots)) {
+        target->received(id,packet.mMessageValue.get());
+        return;
+    }
+    origin(source,packet);
+}
+inline void acknowledge(std::string_view protocol) {
+    ScriptMessagePacket{ScriptMessagePacketPayload{ready,std::string(protocol)}}.sendToServer();
+}
+#else
+LL_TYPE_INSTANCE_HOOK(
+    MessageHook, HookPriority::Normal, ServerNetworkHandler, &ServerNetworkHandler::$handle, void,
+    NetworkIdentifier const& source, ScriptMessagePacket const& packet
+) {
+    auto target=sink.load();
+    if (target && packet.mMessageId.get()==ready) {
+        bool extended=packet.mMessageValue.get()==version;
+        bool enhanced=extended || packet.mMessageValue.get()=="2";
+        if (!enhanced && packet.mMessageValue.get()!="1") return;
+        auto player=thisFor<NetEventCallback>()->_getServerPlayer(source,packet.mSenderSubId);
+        if (player && !player->isSimulated() && player->isPlayerInitialized()) target->connected(*player,enhanced,extended);
+        return;
+    }
+    origin(source,packet);
+}
+inline void send(Player const& player,std::string const& key,std::string const& value) {
+    ScriptMessagePacket{ScriptMessagePacketPayload{key,value}}.sendTo(player);
+}
+#endif
+struct Connection {
+    std::optional<ll::memory::HookRegistrar<MessageHook>> hooks;
+    void open(Sink& receiver) { hooks.emplace(); sink.store(&receiver); }
+    void close() { sink.store(nullptr); hooks.reset(); }
+};
+} // namespace peek::script
