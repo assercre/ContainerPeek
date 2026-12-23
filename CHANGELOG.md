@@ -2,9 +2,11 @@
 
 ## 1.1.1 · Minecraft Bedrock 26.51
 
-本地兼容版。使用 LeviLamina 26.51.9、匹配的运行库和脚本消息通道。两个包均只在本地生成，安装前请阅读 [使用说明](README.md)。
+[下载 · Download](https://github.com/assercre/ContainerPeek/releases/tag/v1.1.1) · [中文指南](README.md) · [English guide](README.en.md)
 
-Local compatibility build for LeviLamina 26.51.9. The two packages use the matching runtime and script channel. See the [local guide](README.en.md).
+26.51 兼容版使用 LeviLamina 26.51.9 和脚本消息通道。个人端已通过界面和预览模拟测试。服务端未测试。
+
+The 26.51 builds use LeviLamina 26.51.9 and the script message channel. Client UI and preview simulations passed. The server build is untested.
 
 ## 1.1.1 · Minecraft Bedrock 26.60
 

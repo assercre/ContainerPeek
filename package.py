@@ -6,7 +6,7 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parent
 VERSION = "1.1.1"
-OUT = ROOT / "dist" / f"v{VERSION}"
+OUT = ROOT / ".build" / "release" / f"v{VERSION}"
 
 
 def package(side):
@@ -18,7 +18,7 @@ def package(side):
     name = "Survival-Client" if client else "Server"
     ext = "mcmod" if client else "zip"
     display = version.removesuffix(".0")
-    target = OUT / f"ContainerPeek-{name}-v{display}-MC26.51-Windows-x64.{ext}"
+    target = OUT / f"ContainerPeek-v{display}-MC26.51-{name}-Windows-x64.{ext}"
     prefix = "" if client else "plugins/ContainerPeek/"
     entries = {
         "ContainerPeek.dll": ROOT / ".build" / side / "ContainerPeek.dll",

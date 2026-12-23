@@ -6,12 +6,12 @@
 
 ## 简体中文
 
-此目录是 Windows x64 本地兼容版，面向基岩版 **26.51** 和 LeviLamina **26.51.9**。请按游戏版本选包，避免与 26.60 的文件混装。
+此分支适用于 Windows x64 上的基岩版 **26.51** 和 LeviLamina **26.51.9**。当前使用 26.60 的玩家请前往 [26.60 首选下载](https://github.com/assercre/ContainerPeek#readme)。
 
-| 文件 | 用途 |
+| ContainerPeek 1.1.1 | 测试状态 |
 | --- | --- |
-| `ContainerPeek-Survival-Client-v1.1.1-MC26.51-Windows-x64.mcmod` | 生存版，单人和联机玩家使用，支持创造模式 |
-| `ContainerPeek-Server-v1.1.1-MC26.51-Windows-x64.zip` | 服务器版，仅适用于基岩版专用服务器 |
+| [26.51 个人生存版 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-v1.1.1-MC26.51-Survival-Client-Windows-x64.mcmod) | **个人端已测试**，界面和预览模拟测试通过 |
+| [26.51 服务器版 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-v1.1.1-MC26.51-Server-Windows-x64.zip) | **服务端未测试**，仅完成编译和包校验 |
 
 **单人只装生存版。** 退出游戏，在 LeviLauncher 里选 26.51 实例，通过「管理模组」导入 `.mcmod` 文件。启用后进入世界，对准箱子就能看到物品格。左 Alt 查看详情，K 切换预览。按 Esc 可在暂停菜单右下角打开「容器预览」。安装了兼容的 `Lamium` 后，设置入口在 `Lamium` 菜单内。
 
@@ -23,7 +23,12 @@
 
 ## English
 
-This local Windows x64 build targets **Bedrock 26.51** with **LeviLamina 26.51.9**. Use matching 26.51 packages on both sides. Keep the 26.60 builds separate.
+This Windows x64 build targets **Bedrock 26.51** with **LeviLamina 26.51.9**. Use matching 26.51 packages on both sides. For Bedrock 26.60, use the [primary downloads](https://github.com/assercre/ContainerPeek/blob/main/README.en.md).
+
+| ContainerPeek 1.1.1 | Test status |
+| --- | --- |
+| [26.51 Survival Client ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-v1.1.1-MC26.51-Survival-Client-Windows-x64.mcmod) | **Client tested**. UI and preview simulations passed. |
+| [26.51 Server ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-v1.1.1-MC26.51-Server-Windows-x64.zip) | **Server untested**. Build and package checks only. |
 
 **Single-player** requires only the Survival Client. Close Minecraft, select your 26.51 instance in LeviLauncher and import the `.mcmod` file under Manage Mods. Enable ContainerPeek and aim at a chest to see its contents. Hold Left Alt to inspect slots and press K to toggle previews. Open 容器预览 in the pause menu or use the settings in `Lamium` when a compatible build is active.
 
