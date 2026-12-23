@@ -75,6 +75,15 @@ public:
         flush();
         return true;
     }
+    // Sample the same 15x15 glyph on the 256-unit GUI atlas even with HD packs.
+    bool reticle(float cx,float cy) {
+        auto tex=load("textures/gui/icons");
+        if(!tex) return false;
+        constexpr float size=15.f, uv=size/256.f;
+        image(tex,cx-size*.5f,cy-size*.5f,size,size,0,0,uv,uv);
+        ui.flushImages(mce::Color{1,1,1,1},1.f,HashedString{"ui_crosshair"});
+        return true;
+    }
     bool panel(Grid const& g) {
         auto bg=load(paths[0]);
         if(!bg) return false;

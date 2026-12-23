@@ -10,10 +10,31 @@
 #include <ll/api/service/TargetedBedrock.h>
 #include "StatueIcons.h"
 #include "InventoryHover.h"
+#include "CameraGuide.h"
 
 namespace peek {
 class Client final : public net::IPacketHandler, public script::Sink {
     script::Connection messages;
+    std::optional<ll::memory::HookRegistrar<camera::Capture,camera::WorldSelection,camera::BodySelection,camera::BodyCursor>> capture;
+    std::atomic_bool cameraOffered=false;
+    bool transmitting=false,detached=false;
+    Clock::time_point nextView{};
+    void relay(std::optional<camera::Pose> const& pose){
+        if(!cameraOffered.load())return;
+        if(!pose){
+            if(transmitting)script::sendView("off");
+            transmitting=false;
+            return;
+        }
+        auto now=Clock::now();
+        if(transmitting && now<nextView)return;
+        auto wire=camera::serialize(*pose);
+        if(wire.empty())return;
+        script::sendView(std::move(wire));
+        transmitting=true;
+        nextView=now+std::chrono::milliseconds(80);
+        note(99,"free camera relay active");
+    }
     Clock::time_point nextAck{};
     bool scriptSession=false;
     mutable bool remote=false;
@@ -30,6 +51,7 @@ class Client final : public net::IPacketHandler, public script::Sink {
         Sight sight;
         int64_t actor;
         Clock::time_point time;
+        bool camera;
     };
     mutable std::mutex mutex;
     std::optional<Aim> aim;
@@ -53,6 +75,8 @@ class Client final : public net::IPacketHandler, public script::Sink {
     Clock::time_point noticeUntil{};
     void connectIcons(bool linked) {
         standalonePreview=!linked;
+        camera::listen.store(linked);
+        camera::forget();
         hud.clear();
         inventoryHud.clear();
         if(!inventoryTip::connect(!linked)) note(75,"standalone inventory tooltip unavailable");
@@ -127,6 +151,8 @@ class Client final : public net::IPacketHandler, public script::Sink {
         arrived=Clock::now();
     }
     void clear() {
+        camera::guideOwner=nullptr;
+        relay({});
         pointer.reset();
         std::lock_guard lock(mutex);
         aim.reset();
@@ -135,6 +161,8 @@ class Client final : public net::IPacketHandler, public script::Sink {
     }
     void exitLevel() {
         restartTextures.store(true);
+        camera::forget();
+        cameraOffered=false; transmitting=false; detached=false;
         inventoryTip::reset();
         inventoryHud.clear();
         press.clear();
@@ -148,6 +176,11 @@ class Client final : public net::IPacketHandler, public script::Sink {
         hud.clear();
     }
     void received(std::string_view key,std::string_view value) override {
+        if(key==script::offer && value=="1"){
+            cameraOffered=true;
+            note(98,"server supports camera relay");
+            return;
+        }
         if (key==script::hello && (value==script::version || value=="2" || value=="1")) {
             {
                 std::lock_guard lock(mutex);
@@ -201,19 +234,24 @@ class Client final : public net::IPacketHandler, public script::Sink {
         }
         if (!player || !player->isAlive() || !player->isInWorld() || int(player->getDimensionId())!=a->sight.dim) return;
         auto& region=player->getDimensionBlockSource();
-        auto target=aimAt(region,a->sight);
+        auto checked=a->sight;
+        if(a->camera){
+            checked=camera::pick(*player,{checked.dim,checked.eye,checked.direction},6.);
+            note(101,"integrated server traced free camera");
+        }
+        auto target=aimAt(region,checked);
         if (!target) return;
-        if(entityTarget(*target)) {
+        if(!a->camera && entityTarget(*target)) {
             auto hit=player->traceRay(6.f,true,true);
             if(playerSight(*player,hit,6.).direct!=target) return;
-        } else {
+        } else if(!a->camera) {
             auto head=player->getHeadPos();
             float x=head.x-target->x-.5f,y=head.y-target->y-.5f,z=head.z-target->z-.5f;
             if (x*x+y*y+z*z>49.f) return;
         }
         auto result=inspect(*player,*target);
         std::lock_guard lock(mutex);
-        if (!aim || aim->actor!=a->actor) return;
+        if (!aim || aim->actor!=a->actor || aim->camera!=a->camera) return;
         if (result && matches(*result,aim->sight)) publish(std::move(result));
         else if (!result && aim->sight.direct==*target) publish({});
     }
@@ -234,14 +272,14 @@ class Client final : public net::IPacketHandler, public script::Sink {
         auto& screen=ev.screenView();
         auto name=screen.getScreenName();
         if(menu::pauseScreen(name)) {
-            pointer.reset();
+            clear();
             settingsMenu.pause(ev,name);
             return;
         }
         if (name!="hud_screen" && name!="hud" && name!="hud.hud_screen") {
             if (name=="inventory_screen" || name=="chat_screen" || name=="start_screen" ||
                 name=="settings_screen" || name=="options_screen") {
-                pointer.reset();
+                clear();
                 settingsMenu.leavePause();
             }
             return;
@@ -274,7 +312,27 @@ class Client final : public net::IPacketHandler, public script::Sink {
             sawHud=true;
         }
         auto const& hit=p->getLevel().getHitResult();
-        auto sight=playerSight(*p,hit,6.);
+        auto viewCam=camera::current(client,*p);
+        if(viewCam.detached!=detached){
+            detached=viewCam.detached;
+            clear();
+            note(detached?96:97,detached?"Lamium free camera detected":"body targeting restored");
+        }
+        if(detached){
+            camera::guideOwner=&client;
+            auto const& sz=client.getGuiData()->mScreenSizeData->clientUIScreenSize.get();
+            float width=sz.x>32?sz.x:screen.mSize->x, height=sz.y>32?sz.y:screen.mSize->y;
+            if(width>32 && height>32){
+                if(camera::cursor(ui,width,height))note(104,"camera pack crosshair drawn");
+                else note(105,"camera fallback crosshair drawn");
+            }
+            if(camera::outlined.exchange(false))note(106,"white camera block outline submitted");
+        }else camera::guideOwner=nullptr;
+        if(detached && !viewCam.pose){clear();note(103,"waiting for rendered camera");return;}
+        relay(viewCam.pose);
+        auto sight=viewCam.selected ? *viewCam.selected :
+            viewCam.pose ? camera::pick(*p,*viewCam.pose,6.) : playerSight(*p,hit,6.);
+        if(viewCam.pose && sight.direct)note(100,"camera hit selected");
         auto now=Clock::now();
         auto id=p->getOrCreateUniqueID().rawID;
         std::shared_ptr<Preview const> received;
@@ -288,7 +346,7 @@ class Client final : public net::IPacketHandler, public script::Sink {
             std::lock_guard lock(mutex);
             if(displayed && !needsContents) aim.reset();
             else {
-                aim=Aim{sight,id,now};
+                aim=Aim{sight,id,now,detached};
                 if (latest && now-arrived<std::chrono::milliseconds(1250) && matches(*latest,sight)) received=latest;
                 fromServer=remote;
             }
@@ -312,10 +370,11 @@ class Client final : public net::IPacketHandler, public script::Sink {
         if (view->mate && !sight.direct) note(9,"paired chest seam drawn");
         if (view->furnace) note(10,"furnace layout drawn");
         auto t=view->target;
-        auto actor=entityTarget(t)?hit.getEntity():nullptr;
+        auto actor=entityTarget(t)?(detached?p->getLevel().getRuntimeEntity(ActorRuntimeID{runtimeId(t)},false):hit.getEntity()):nullptr;
         if(entityTarget(t) && (!actor || actor->getRuntimeID().rawID!=runtimeId(t))) {pointer.reset();hud.clear();return;}
         auto block=actor?nullptr:&region.getBlock(BlockPos{t.x,t.y,t.z});
         auto features=hud.draw(ui,*view,options.layout,w,h,grid,cursor,p->getLevel(),block,actor,standalonePreview);
+        if(detached)note(102,"free camera preview drawn");
         if(!(features&256)) note(94,"preview panel fallback drawn");
         if(!view->pendingLoot && !(features&32)) note(95,"preview cell fallback drawn");
         if(standalonePreview && (features&2)) note(77,"standalone nested grid drawn without summary");
@@ -362,9 +421,10 @@ public:
         std::filesystem::create_directories(dir,ec);
         status=ec ? std::filesystem::path{} : dir/"status.log";
         logged=0;more=0;
-        note(0,"ContainerPeek 1.0.0 client");
+        note(0,"ContainerPeek 1.1.0 client");
         hotkey=bus.emplaceListener<KeyInputEvent>([this](auto& e){keyEvent(e);},EventPriority::Low);
         messages.open(*this);
+        capture.emplace();
         mouse=bus.emplaceListener<MouseInputEvent>([this](auto& e){
             if(pointer.feed(e,[]{
                 auto c=ll::service::getClientInstance();
@@ -407,6 +467,8 @@ public:
         inventoryTip::stop();
         statues::stop();
         settingsMenu.stop();
+        camera::listen=false;
+        capture.reset();
         messages.close();
         auto& bus=ll::event::EventBus::getInstance();
         pointer.reset();

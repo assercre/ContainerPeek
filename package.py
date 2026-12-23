@@ -5,12 +5,15 @@ import json
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parent
-OUT = ROOT / ".build" / "release" / "v1.0.0"
+VERSION = "1.1.0"
+OUT = ROOT / ".build" / "release" / f"v{VERSION}"
 
 
 def package(side):
     spec = ROOT / side
     version = json.loads((spec / "manifest.json").read_bytes())["version"]
+    if version != VERSION:
+        raise ValueError(f"{side} manifest must use {VERSION}")
     client = side == "client"
     name = "Survival-Client" if client else "Server"
     ext = "mcmod" if client else "zip"
@@ -26,6 +29,8 @@ def package(side):
     if client:
         entries["modmenu.json"] = spec / "modmenu.json"
     data = {prefix + key: path.read_bytes() for key, path in entries.items()}
+    if f"ContainerPeek {version} {side}".encode() not in data[prefix + "ContainerPeek.dll"]:
+        raise ValueError(f"Rebuild the {side} DLL for {version} before packaging")
     OUT.mkdir(parents=True, exist_ok=True)
     with ZipFile(target, "w") as z:
         for key, contents in sorted(data.items()):

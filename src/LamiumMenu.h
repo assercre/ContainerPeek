@@ -642,7 +642,7 @@ public:
             rect(map({1,1,402,224}),0x141a22);
             rect(map({1,1,402,26}),0x212c35);
             label(map({12,4,200,20}),"容器预览",0xaaf4ceu,false,1.15f);
-            label(map({289,4,104,20}),"ContainerPeek  1.0",0xb9c6cdu);
+            label(map({289,4,104,20}),"ContainerPeek  1.1",0xb9c6cdu);
         }
         if(!standalone) rect(map({201,37,1,121}),0x39434f);
         rect(map({12,187,380,1}),standalone?0x18191b:0x39434f);

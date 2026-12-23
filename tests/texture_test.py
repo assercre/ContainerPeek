@@ -5,6 +5,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import build
 
 src = (build.ROOT/'src/Vanilla.h').read_text(encoding='utf8')
+guide = (build.ROOT/'src/CameraGuide.h').read_text(encoding='utf8')
 test = r"""
 #include "Panel.h"
 #include <cassert>
@@ -43,7 +44,12 @@ struct TexturePtr {
     }
 };
 }
+struct RectangleArea {float x0,x1,y0,y1;};
 struct MinecraftUIRenderContext {
+    Vec pos{},span{},uv0{},uv1{};
+    std::string_view material;
+    std::vector<RectangleArea> fills;
+    void fillRectangle(RectangleArea r,mce::Color,float){fills.push_back(r);}
     std::map<std::string,std::shared_ptr<BedrockTextureData>> resources;
     unsigned requests=0,drawn=0,batches=0;
     int last=0;
@@ -54,15 +60,18 @@ struct MinecraftUIRenderContext {
         if(added)it->second=std::make_shared<BedrockTextureData>();
         return {it->second};
     }
-    void drawImage(Handle const& h,Vec,Vec size,Vec,Vec,bool){
+    void drawImage(Handle const& h,Vec at,Vec size,Vec uv,Vec step,bool){
+        pos=at;span=size;uv0=uv;uv1=step;
         assert(size.x>0 && size.y>0 && h.mResourcePointerBlock);
         last=*h.mResourcePointerBlock;
         assert(last>0);
         ++drawn;
     }
-    void flushImages(mce::Color,float,HashedString){++batches;}
+    void flushImages(mce::Color,float,HashedString mat){material=mat.name;++batches;}
 };
 """ + src[src.index('namespace peek {'):] + r"""
+namespace peek::camera {
+""" + guide[guide.index('inline bool cursor('):] + r"""
 int main(){
     using namespace peek;
     using namespace std::chrono_literals;
@@ -121,6 +130,23 @@ int main(){
     c->mTextureLoadState=arrow->mTextureLoadState=TextureLoadState::LoadedBit;
     assert(skin.slots(g,27,false) && skin.gauges(g,{10,10}));
     assert(ui.batches==8);
+    MinecraftUIRenderContext hud;
+    assert(!camera::cursor(hud,640,480) && hud.fills.size()==6 && !hud.drawn);
+    auto& pack=hud.resources.at("textures/gui/icons");
+    pack->mTextureLoadState=TextureLoadState::LoadedBit;
+    for(float x:{320.f,639.f,852.5f,2560.f})
+      for(float y:{240.f,360.f,477.5f,1440.f})
+       for(unsigned res:{256u,512u,1024u}){
+        pack->mTextureDescription={res,res};
+        auto n=hud.drawn;
+        assert(camera::cursor(hud,x,y) && hud.drawn==n+1);
+        assert(hud.pos.x+hud.span.x*.5f==x*.5f && hud.pos.y+hud.span.y*.5f==y*.5f);
+        assert(hud.uv0.x==0 && hud.uv0.y==0 && hud.uv1.x==15.f/256 && hud.uv1.y==hud.uv1.x);
+        assert(hud.material=="ui_crosshair");
+       }
+    pack->mIsMissingTexture=IsMissingTexture::Yes;
+    assert(!camera::cursor(hud,640,480) && hud.drawn==48 && hud.fills.size()==12);
+    std::cout<<"PASS: centered camera crosshair, 48 layout/pack cases, fallback and resource reload\n";
     std::cout<<"PASS: first HUD, 6 deferred textures, no placeholder draws, 27 cells, furnace, reload, bounded retries and late recovery\n";
 }
 """

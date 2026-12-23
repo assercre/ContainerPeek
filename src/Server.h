@@ -1,7 +1,7 @@
 #pragma once
 #include "ScriptChannel.h"
 #include <ll/api/event/player/PlayerDisconnectEvent.h>
-#include "ReadContainer.h"
+#include "CameraPick.h"
 #include "Settings.h"
 #include <ll/api/event/player/PlayerJoinEvent.h>
 
@@ -12,7 +12,12 @@ class Server : public script::Sink {
     Settings options;
     std::unordered_map<int64_t,Recent> sent;
     ll::event::ListenerPtr tick,join,leave;
-    struct Pending { unsigned after; unsigned attempts; bool confirmed=false, enhanced=false, extended=false; };
+    struct Pending {
+        unsigned after,attempts;
+        bool confirmed=false,enhanced=false,extended=false;
+        bool offered=false;
+        camera::Lease view;
+    };
     std::unordered_map<int64_t,Pending> waiting;
     bool channel=false;
     unsigned counter=0;
@@ -28,8 +33,13 @@ class Server : public script::Sink {
         std::ofstream file(diagnostics, stage==0 ? std::ios::trunc : std::ios::app);
         if (file) file << counter << " " << message << '\n';
     }
-    // The message contains only the protocol version. Bind replies to the
-    // connection's own player. Never accept a target or inventory from a client.
+    // Accept poses only after negotiating with this exact connection. Server
+    // ticks independently check permissions, dimensions, reach and the first hit.
+    void cameraView(Player& player,std::string_view wire) override {
+        auto it=waiting.find(player.getOrCreateUniqueID().rawID);
+        if(it==waiting.end() || !it->second.offered)return;
+        if(it->second.view.update(wire,Clock::now()) && wire!="off")note(27,"camera pose received");
+    }
     void connected(Player& player,bool enhanced,bool extended) override {
         auto it=waiting.find(player.getOrCreateUniqueID().rawID);
         if (it==waiting.end() || !it->second.attempts || it->second.confirmed) return;
@@ -69,13 +79,12 @@ class Server : public script::Sink {
             else if (net::Packet::canSendTo(registerId,player))
                 note(6,"client has LeviLamina but preview channel missing");
             else note(7,"waiting for LeviLamina client registration");
-            if (options.operatorsOnly && !player.isOperator()) {
-                if (player.getPlayerPermissionLevel()!=PlayerPermissionLevel::Operator) {
-                    note(8,"preview denied: not an operator");
-                    return true;
-                }
-                note(9,"operator role confirmed by player permission");
+            bool op=player.isOperator() || player.getPlayerPermissionLevel()==PlayerPermissionLevel::Operator;
+            if (options.operatorsOnly && !op) {
+                note(8,"preview denied: not an operator");
+                return true;
             }
+            if(op)note(9,"operator role confirmed by player permission");
             note(10,"permission accepted");
             auto id=player.getOrCreateUniqueID().rawID;
             if (!ready && !scriptReady(player,id)) return true;
@@ -84,16 +93,34 @@ class Server : public script::Sink {
                 extended=waiting.at(id).extended;
             }
             if(extended) note(25,"client supports storage previews");
-            // The server chooses the first visible target. There is deliberately
-            // no client-to-server request that accepts arbitrary coordinates.
-            auto hit=player.traceRay(options.range,true,true);
+            auto& state=waiting.try_emplace(id,Pending{counter+12,0}).first->second;
+            if(extended && !state.offered){
+                state.offered=true;
+                script::send(player,script::offer,"1");
+                note(26,"camera relay offered");
+            }
             auto& region=player.getDimensionBlockSource();
-            auto target=aimAt(region,playerSight(player,hit,options.range));
+            std::optional<Target> target;
+            bool detached=extended && state.view.active(now);
+            if(detached) {
+                auto const& pose=*state.view.pose;
+                if(!camera::inWorld(pose,int(player.getDimensionId()))) {
+                    sent.erase(id);
+                    note(28,"camera world mismatch");
+                    return true;
+                }
+                auto selected=camera::pick(player,pose,options.range);
+                target=aimAt(region,selected);
+            } else {
+                auto hit=player.traceRay(options.range,true,true);
+                target=aimAt(region,playerSight(player,hit,options.range));
+            }
             if (!target) { sent.erase(id); return true; }
             if(entityTarget(*target) && !extended) {sent.erase(id);return true;}
             note(11,"visible target found");
             auto p=inspect(player,*target);
             if (!p) { sent.erase(id); return true; }
+            if(detached) note(op?30:29,op?"operator camera preview ready":"member camera preview ready");
             note(12,"container read");
             if(entityTarget(*target)) note(22,"entity preview ready");
             for(auto const& s:p->slots) if(isBundle(s.id)) {
@@ -139,7 +166,7 @@ public:
         diagnostics=ec ? std::filesystem::path{} : dir/"status.log";
         stages=0;
         counter=0;
-        note(0,"ContainerPeek 1.0.0 server");
+        note(0,"ContainerPeek 1.1.0 server");
         channel=registerChannel(nullptr);
         if (!channel) { note(14,"registration failed"); return false; }
         options.refresh();

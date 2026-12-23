@@ -23,18 +23,19 @@ python -B tests/statues_test.py
 python -B tests/frame_test.py
 python -B tests/gauge_test.py
 python -B tests/texture_test.py
+python -B tests/camera_guide_test.py
 ```
 
-两端构建后运行 `python package.py`。两个安装包位于 `.build/release/v1.0.0/`，脚本会打印各自的 SHA-256。重新链接时写入的时间戳可能改变文件校验值。
+两端构建后运行 `python package.py`。两个安装包位于 `.build/release/v1.1.0/`，脚本会打印各自的 SHA-256。重新链接时写入的时间戳可能改变文件校验值。
 
-After both builds, run `python package.py`. The two packages appear in `.build/release/v1.0.0/`. The script prints their SHA-256 checksums. Linker timestamps can vary across builds.
+After both builds, run `python package.py`. The two packages appear in `.build/release/v1.1.0/`. The script prints their SHA-256 checksums. Linker timestamps can vary across builds.
 
 ## 下载校验 · Verify a download
 
-在下载目录运行下列命令，与 [发布页](https://github.com/assercre/ContainerPeek/releases/tag/v1.0.0) 的 SHA-256 比对。
-Run the command for your downloaded package and compare it with the SHA-256 on the [release page](https://github.com/assercre/ContainerPeek/releases/tag/v1.0.0).
+在下载目录运行下列命令，与 [发布页](https://github.com/assercre/ContainerPeek/releases/tag/v1.1.0) 的 SHA-256 比对。
+Run the command for your downloaded package and compare it with the SHA-256 on the [release page](https://github.com/assercre/ContainerPeek/releases/tag/v1.1.0).
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath 'ContainerPeek-Survival-Client-v1.0-MC26.60-Windows-x64.mcmod'
-Get-FileHash -Algorithm SHA256 -LiteralPath 'ContainerPeek-Server-v1.0-MC26.60-Windows-x64.zip'
+Get-FileHash -Algorithm SHA256 -LiteralPath 'ContainerPeek-Survival-Client-v1.1-MC26.60-Windows-x64.mcmod'
+Get-FileHash -Algorithm SHA256 -LiteralPath 'ContainerPeek-Server-v1.1-MC26.60-Windows-x64.zip'
 ```

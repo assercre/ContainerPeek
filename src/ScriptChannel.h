@@ -15,12 +15,15 @@ inline constexpr char hello[]="containerpeek:hello";
 inline constexpr char ready[]="containerpeek:ready";
 inline constexpr char slots[]="containerpeek:slots";
 inline constexpr char version[]="3";
+inline constexpr char offer[]="containerpeek:camera_offer";
+inline constexpr char view[]="containerpeek:camera_view";
 
 struct Sink {
 #ifdef LL_PLAT_C
     virtual void received(std::string_view id,std::string_view data)=0;
 #else
     virtual void connected(Player& player,bool enhanced,bool extended)=0;
+    virtual void cameraView(Player&,std::string_view)=0;
 #endif
 };
 inline std::atomic<Sink*> sink=nullptr;
@@ -32,11 +35,14 @@ LL_TYPE_INSTANCE_HOOK(
 ) {
     auto target=sink.load();
     auto const& id=packet.mMessageId.get();
-    if (target && (id==hello || id==slots)) {
+    if (target && (id==hello || id==slots || id==offer)) {
         target->received(id,packet.mMessageValue.get());
         return;
     }
     origin(source,packet);
+}
+inline void sendView(std::string data) {
+    ScriptMessagePacket{ScriptMessagePacketPayload{view,std::move(data)}}.sendToServer();
 }
 inline void acknowledge(std::string_view protocol) {
     ScriptMessagePacket{ScriptMessagePacketPayload{ready,std::string(protocol)}}.sendToServer();
@@ -47,6 +53,13 @@ LL_TYPE_INSTANCE_HOOK(
     NetworkIdentifier const& source, ScriptMessagePacket const& packet
 ) {
     auto target=sink.load();
+    if(target && packet.mMessageId.get()==view) {
+        auto const& data=packet.mMessageValue.get();
+        if(data.size()!=56 && data!="off")return;
+        auto player=thisFor<NetEventCallback>()->_getServerPlayer(source,packet.mSenderSubId);
+        if(player && !player->isSimulated() && player->isPlayerInitialized())target->cameraView(*player,data);
+        return;
+    }
     if (target && packet.mMessageId.get()==ready) {
         bool extended=packet.mMessageValue.get()==version;
         bool enhanced=extended || packet.mMessageValue.get()=="2";
