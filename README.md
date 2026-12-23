@@ -2,7 +2,7 @@
 
 # ContainerPeek 1.1.1 · 容器预览
 
-**简体中文** · [English](README.en.md) · [版本说明](CHANGELOG.md)
+**简体中文** · [English](README.en.md) · [实机截图](#实机截图) · [版本说明](CHANGELOG.md)
 
 把准星移到箱子上，格子里的物品和数量就会显示在屏幕上。移开准星，预览自动收起。按住 **左 Alt** 查看物品详情，松开后继续转动视角。整个过程不会打开箱子，也不会取出物品。
 
@@ -29,6 +29,16 @@
 | --- | --- |
 | [26.51 个人生存版 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-Survival-Client-v1.1.1-MC26.51-Windows-x64.mcmod) | **个人端已测试**，界面和预览模拟测试通过 |
 | [26.51 服务器版 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-Server-v1.1.1-MC26.51-Windows-x64.zip) | **服务端未测试**，仅完成编译和包校验 |
+
+## 实机截图
+
+**大箱子**　对准任一侧，左右两半的物品会一起显示在 9×6 的格子里。按住 **左 Alt**，把鼠标移到潜影盒上，就能看到盒内物品。
+
+![大箱子的 54 个槽位与右侧展开的潜影盒内容](assets/double-chest-shulker.png)
+
+**运输矿车**　对准矿车也能预览物品。图中鼠标停在第二个潜影盒上，右侧显示这个盒子的内容。
+
+![运输矿车的 27 个槽位与第二个潜影盒中的物品](assets/chest-minecart-shulker.png)
 
 ## 1.1.1 更新
 

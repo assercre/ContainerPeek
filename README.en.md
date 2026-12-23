@@ -2,7 +2,7 @@
 
 # ContainerPeek 1.1.1
 
-[简体中文](README.md) · **English** · [Release notes](CHANGELOG.md)
+[简体中文](README.md) · **English** · [In-game screenshots](#in-game-screenshots) · [Release notes](CHANGELOG.md)
 
 Aim at a chest to see what's inside. Hold **Left Alt** to move the pointer over a slot and inspect an item. Release the key to look around again. Looking away dismisses the preview. The preview never opens the container or moves items.
 
@@ -29,6 +29,16 @@ Use these packages only with **Bedrock 26.51** and **LeviLamina 26.51.9**. Both 
 | --- | --- |
 | [26.51 Survival Client ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-Survival-Client-v1.1.1-MC26.51-Windows-x64.mcmod) | **Client tested**. UI and preview simulations passed. |
 | [26.51 Server ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-Server-v1.1.1-MC26.51-Windows-x64.zip) | **Server untested**. Build and package checks only. |
+
+## In-game screenshots
+
+**Double chest** — Aim at either half to see all 54 slots in one 9×6 grid. Hold **Left Alt** and hover over a shulker box to see what's inside.
+
+![All 54 double chest slots with the contents of the selected shulker box on the right](assets/double-chest-shulker.png)
+
+**Minecart with chest** — Aim at the minecart to preview its cargo. Here the pointer is over the second shulker box, and its contents appear on the right.
+
+![A chest minecart's 27 slots and the contents of the second shulker box](assets/chest-minecart-shulker.png)
 
 ## Changes in 1.1.1
 
