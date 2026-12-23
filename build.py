@@ -13,7 +13,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent
 BUILD = ROOT / ".build"
-VERSIONS = {"client": "26.60.14", "server": "26.60.7"}
+VERSIONS = {"client": "26.51.9", "server": "26.51.9"}
 
 
 def run(*args):
@@ -39,7 +39,7 @@ def fetch(pair):
     if not marker.exists():
         run("tar.exe", "-xf", archive, "-C", dest)
         marker.touch()
-    if name == "prelink-release.zip":
+    if name == "prelink-v0.8.7-windows-x64.zip":
         return name, dest / "prelink.exe"
     with zipfile.ZipFile(archive) as z:
         directory = dest / z.namelist()[0].split("/")[0] / spec["include"]
@@ -67,7 +67,7 @@ def toolchain():
 
 def build(side, base):
     base = base.resolve()
-    loader = base / "mods/LeviLamina"
+    loader = base / ("mods" if side == "client" else "plugins") / "LeviLamina"
     version = VERSIONS[side]
     if json.loads((loader / "manifest.json").read_text(encoding="utf-8-sig"))["version"] != version:
         raise ValueError("This target needs LeviLamina " + version)
@@ -78,10 +78,8 @@ def build(side, base):
         paths = dict(pool.map(fetch, entries))
     src = paths.pop(sdk)
     provider = paths.pop("SymbolProvider.zip")
-    prelink = paths.pop("prelink-release.zip")
-    inc = [src / s for s in ("client/windows", "client/common", "common/windows", "common/common")]
-    if side == "server":
-        inc = [src, src.parent / "src-server"]
+    prelink = paths.pop("prelink-v0.8.7-windows-x64.zip")
+    inc = [src, src.parent / ("src-" + side)]
     inc += list(paths.values())
     out = Path(side)
     (BUILD / out / "pre/lib").mkdir(exist_ok=True, parents=True)

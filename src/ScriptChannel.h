@@ -1,5 +1,8 @@
 #pragma once
-#include "Channel.h"
+#include "Sdk.h"
+#include "Preview.h"
+// LeviLamina 26.51 has no per-peer canSendTo or packet unregistration.
+// Both ends use the existing negotiated ScriptMessagePacket transport.
 #include <atomic>
 #include <ll/api/memory/Hook.h>
 #include <mc/network/packet/ScriptMessagePacket.h>

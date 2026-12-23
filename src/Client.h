@@ -13,7 +13,7 @@
 #include "CameraGuide.h"
 
 namespace peek {
-class Client final : public net::IPacketHandler, public script::Sink {
+class Client final : public script::Sink {
     script::Connection messages;
     std::optional<ll::memory::HookRegistrar<camera::Capture,camera::WorldSelection,camera::BodySelection,camera::BodyCursor>> capture;
     std::atomic_bool cameraOffered=false;
@@ -141,7 +141,6 @@ class Client final : public net::IPacketHandler, public script::Sink {
         ui.drawDebugText({x,x+width,y+3,y+15},std::string(notice),mce::Color(0xffffffu),1.f,align,style,caret);
         ui.flushText(0,std::nullopt);
     }
-    bool channel=false;
     bool sawHud=false, sawPreview=false;
     Vanilla::Warmup textures;
     std::atomic_bool restartTextures=true;
@@ -216,22 +215,6 @@ class Client final : public net::IPacketHandler, public script::Sink {
                 publish(std::move(view),true);
                 note(3,"remote preview decoded via script channel");
             } else note(4,"invalid preview ignored");
-        }
-    }
-    void handle(NetworkIdentifier const&, NetEventCallback&, net::PacketSide side, net::Packet const& packet) const override {
-        if (side!=net::PacketSide::Client || !acceptPreviews.load()) return;
-        std::string_view data;
-        if (packet.getRuntimeId()==StoragePacket::id) {
-            data=static_cast<StoragePacket const&>(packet).data;
-            note(60,"storage protocol received");
-        } else if (packet.getRuntimeId()==DetailsPacket::id) data=static_cast<DetailsPacket const&>(packet).data;
-        else if (packet.getRuntimeId()==SnapshotPacket::id) data=static_cast<SnapshotPacket const&>(packet).data;
-        else return;
-        if (auto view=decode(data)) {
-            std::lock_guard lock(mutex);
-            if(!acceptPreviews.load())return;
-            publish(std::move(view),true);
-            note(5,"remote preview decoded via LeviLamina");
         }
     }
     void localTick(Level& level) {
@@ -433,14 +416,12 @@ public:
     bool enable() {
         using namespace ll::event;
         auto& bus=EventBus::getInstance();
-        channel=registerChannel(this);
-        if (!channel) return false;
         auto dir=ll::mod::NativeMod::current()->getDataDir();
         std::error_code ec;
         std::filesystem::create_directories(dir,ec);
         status=ec ? std::filesystem::path{} : dir/"status.log";
         logged=0;more=0;
-        note(0,"ContainerPeek 1.1.1 client");
+        note(0,"ContainerPeek 1.1.1 client (Bedrock 26.51)");
         hotkey=bus.emplaceListener<KeyInputEvent>([this](auto& e){keyEvent(e);},EventPriority::Low);
         messages.open(*this);
         capture.emplace();
@@ -494,7 +475,6 @@ public:
         auto& bus=ll::event::EventBus::getInstance();
         pointer.reset();
         for (auto ptr : {&hotkey,&mouse,&overlayEnd,&inventoryStart,&render,&tick,&leave}) if (*ptr) {bus.removeListener(*ptr); ptr->reset();}
-        if (channel) { unregisterChannel(); channel=false; }
         exitLevel();
         return true;
     }

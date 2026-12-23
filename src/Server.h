@@ -8,7 +8,6 @@
 namespace peek {
 class Server : public script::Sink {
     script::Connection messages;
-    static constexpr auto registerId=net::makePacketRuntimeId("levilamina:register");
     Settings options;
     std::unordered_map<int64_t,Recent> sent;
     ll::event::ListenerPtr tick,join,leave;
@@ -19,7 +18,6 @@ class Server : public script::Sink {
         camera::Lease view;
     };
     std::unordered_map<int64_t,Pending> waiting;
-    bool channel=false;
     unsigned counter=0;
     std::filesystem::path diagnostics;
     // One short entry per stage per server run. No player identifiers, items
@@ -71,14 +69,6 @@ class Server : public script::Sink {
             note(3,"player present");
             if (!player.isAlive() || !player.isPlayerInitialized()) return true;
             note(4,"player initialized");
-            bool extended=net::Packet::canSendTo(StoragePacket::id,player);
-            bool enhanced=extended || net::Packet::canSendTo(DetailsPacket::id,player);
-            bool ready=enhanced || net::Packet::canSendTo(SnapshotPacket::id,player);
-            if (enhanced) note(21,"client recognizes containerpeek:details");
-            if (ready) note(5,"client recognizes containerpeek:preview");
-            else if (net::Packet::canSendTo(registerId,player))
-                note(6,"client has LeviLamina but preview channel missing");
-            else note(7,"waiting for LeviLamina client registration");
             bool op=player.isOperator() || player.getPlayerPermissionLevel()==PlayerPermissionLevel::Operator;
             if (options.operatorsOnly && !op) {
                 note(8,"preview denied: not an operator");
@@ -87,13 +77,10 @@ class Server : public script::Sink {
             if(op)note(9,"operator role confirmed by player permission");
             note(10,"permission accepted");
             auto id=player.getOrCreateUniqueID().rawID;
-            if (!ready && !scriptReady(player,id)) return true;
-            if (!ready) {
-                enhanced=waiting.at(id).enhanced;
-                extended=waiting.at(id).extended;
-            }
+            if (!scriptReady(player,id)) return true;
+            auto& state=waiting.at(id);
+            bool enhanced=state.enhanced,extended=state.extended;
             if(extended) note(25,"client supports storage previews");
-            auto& state=waiting.try_emplace(id,Pending{counter+12,0}).first->second;
             if(extended && !state.offered){
                 state.offered=true;
                 script::send(player,script::offer,"1");
@@ -134,25 +121,8 @@ class Server : public script::Sink {
                     }
                 auto bytes=encode(*p,enhanced,extended);
                 if (bytes.empty()) return true;
-                if (ready) {
-                    if (extended) {
-                        StoragePacket packet;
-                        packet.data=std::move(bytes);
-                        packet.sendTo(player);
-                    } else if (enhanced) {
-                        DetailsPacket packet;
-                        packet.data=std::move(bytes);
-                        packet.sendTo(player);
-                    } else {
-                        SnapshotPacket packet;
-                        packet.data=std::move(bytes);
-                        packet.sendTo(player);
-                    }
-                    note(13,"preview submitted to LeviLamina");
-                } else {
-                    script::send(player,script::slots,toText(bytes));
-                    note(20,"preview submitted via script channel");
-                }
+                script::send(player,script::slots,toText(bytes));
+                note(20,"preview submitted via script channel");
                 sent[id]={std::move(p),now};
             }
             return true;
@@ -170,11 +140,9 @@ public:
         diagnostics=ec ? std::filesystem::path{} : dir/"status.log";
         stages=0;
         counter=0;
-        note(0,"ContainerPeek 1.1.1 server");
-        channel=registerChannel(nullptr);
-        if (!channel) { note(14,"registration failed"); return false; }
+        note(0,"ContainerPeek 1.1.1 server (Bedrock 26.51)");
         options.refresh();
-        note(15, options.operatorsOnly ? "channel registered, operators only" : "channel registered, all compatible players");
+        note(15, options.operatorsOnly ? "script channel, operators only" : "script channel, all compatible players");
         messages.open(*this);
         leave=ll::event::EventBus::getInstance().emplaceListener<ll::event::PlayerDisconnectEvent>(
             [this](auto& e){
@@ -202,7 +170,6 @@ public:
         if (leave) { ll::event::EventBus::getInstance().removeListener(leave); leave.reset(); }
         if (tick) { ll::event::EventBus::getInstance().removeListener(tick); tick.reset(); }
         if (join) { ll::event::EventBus::getInstance().removeListener(join); join.reset(); }
-        if (channel) { unregisterChannel(); channel=false; }
         sent.clear();
         waiting.clear();
         return true;

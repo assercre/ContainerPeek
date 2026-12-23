@@ -4,5 +4,5 @@
   "type": "native",
   "platform": "server",
   "version": "1.1.1",
-  "description": "容器预览 · 为配套客户端提供视线内的容器内容。适用于 BDS 26.60。"
+  "description": "容器预览 · 为配套客户端提供视线内的容器内容。适用于 BDS 26.51。"
 }

@@ -1,93 +1,34 @@
 > 本mod全程用ai制作，我只是提供思路，本人神魔都不懂
 
-# ContainerPeek 1.1.1 · 容器预览
+# ContainerPeek 1.1.1 · Minecraft Bedrock 26.51
 
-**简体中文** · [English](README.en.md) · [版本说明](CHANGELOG.md)
+[简体中文](#简体中文) · [English](#english)
 
-把准星移到箱子上，格子里的物品和数量就会显示在屏幕上。移开准星，预览自动收起。按住 **左 Alt** 查看物品详情，松开后继续转动视角。整个过程不会打开箱子，也不会取出物品。
+## 简体中文
 
-## 下载 · Minecraft 基岩版 26.60
+此目录是 Windows x64 本地兼容版，面向基岩版 **26.51** 和 LeviLamina **26.51.9**。请按游戏版本选包，避免与 26.60 的文件混装。
 
-| 安装包 | 谁需要安装 | 适用环境 · Windows x64 |
-| --- | --- | --- |
-| **[生存版 · Survival Client 1.1.1 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-Survival-Client-v1.1.1-MC26.60-Windows-x64.mcmod)** | 单人玩家、联机玩家 | 基岩版 26.60 · LeviLamina 26.60.14 |
-| **[服务器版 · Server 1.1.1 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-Server-v1.1.1-MC26.60-Windows-x64.zip)** | 基岩版专用服务器服主 | BDS 26.60 · LeviLamina 26.60.7 |
-
-**单人只装生存版。** 联机时，服主安装服务器版，想使用预览的玩家安装生存版。生存版也支持创造模式。
-
-## 1.1.1 更新
-
-按 **K** 或在设置中关闭预览后，客户端会停止预加载贴图和重试，跳过本地容器采样和联机预览内容解码。重新开启后，游戏准星可见时恢复预加载。镜头静止时，准星和描边共用命中结果，减少重复检测和联机消息。
-
-### `Lamium` 自由摄像机
-
-开启 `Lamium` 的「自由摄像机」，把屏幕中央的准星移到要查看的箱子上。镜头对准的方块会出现白色描边。对准空气时，描边和预览一起消失。关闭自由摄像机后，预览重新跟随人物准星。
-
-- **范围**　自由摄像机默认向前检查 **15 格**，人物准星仍为 **6 格**。只显示首先命中的目标。镜头和目标之间的方块会遮挡预览。镜头可以远离人物，模组只读取当前维度已经加载的内容。
-- **联机**　使用 15 格预览时，请把客户端和服务端都升级到 1.1.1。白色描边和准星由客户端绘制。普通预览无需安装 `Lamium`。
-
-## 安装
-
-### 生存版 · 个人客户端
-
-1. 在 [LeviLauncher](https://github.com/LiteLDev/LeviLauncher) 中选择对应的基岩版实例，确认已安装表中版本的 LeviLamina，然后关闭游戏。
-2. 在该实例的「管理模组」中选择「导入资源」，导入下载的 `.mcmod` 文件。确认 ContainerPeek 已启用。
-3. 启动游戏，进入单人世界，或加入装有配套插件的服务器。站在装有物品的箱子前，把准星对准箱子。
-
-### 服务器版 · 服主
-
-1. 在控制台输入 `stop`，等服务器正常退出。备份服务器目录。升级时另外保留已有的 `mods/ContainerPeek/config/config.json`。
-2. 将服务器版 ZIP 解压到服务器根目录。确认有 `mods/ContainerPeek/ContainerPeek.dll` 和同级的 `manifest.json`。升级时还原原配置。
-3. 确认下方的预览权限，启动服务器。让装有客户端的玩家进服测试。
-
-也可在已安装匹配版本 LeviLamina 的服务端根目录通过 [lip](https://levimc.org/zh-Hans/lip/) 安装。手动安装和包管理器安装任选一种。
-
-```powershell
-lip install github.com/assercre/ContainerPeek@1.1.1
-```
-
-## 使用与设置
-
-| 操作 | 效果 |
+| 文件 | 用途 |
 | --- | --- |
-| 对准容器 | 显示容器图标、名称、格子、数量和耐久条。大箱子左右两半及中缝共用一个 9×6 面板 |
-| 按住左 Alt，移动鼠标 | 查看名称、耐久、附魔和说明。悬停潜影盒或收纳袋可展开一层内容 |
-| 按 K | 切换预览。可在「开关键」重新绑定，也支持 Ctrl、Shift、Alt 组合键 |
-| 直接打开背包或箱子 | 悬停潜影盒即可看格子，无需按左 Alt。正常拾取动画保留 |
+| `ContainerPeek-Survival-Client-v1.1.1-MC26.51-Windows-x64.mcmod` | 生存版，单人和联机玩家使用，支持创造模式 |
+| `ContainerPeek-Server-v1.1.1-MC26.51-Windows-x64.zip` | 服务器版，仅适用于基岩版专用服务器 |
 
-### 调整布局
+**单人只装生存版。** 退出游戏，在 LeviLauncher 里选 26.51 实例，通过「管理模组」导入 `.mcmod` 文件。启用后进入世界，对准箱子就能看到物品格。左 Alt 查看详情，K 切换预览。按 Esc 可在暂停菜单右下角打开「容器预览」。安装了兼容的 `Lamium` 后，设置入口在 `Lamium` 菜单内。
 
-- **独立使用**　按 Esc，在暂停菜单右下角打开「容器预览」，选择「调整布局」。用左右箭头切换示例，拖动预览框改变位置，滚轮调整大小。松手后自动保存位置，点「保存并完成」返回暂停菜单。
-- **搭配 `Lamium`**　按 L，从搜索框左侧打开「容器预览」。要移动或缩放预览框，进入「HUD 布局」并选中它。此时暂停菜单里的独立入口会隐藏。已测试 `Lamium` 0.11.0。
-- **精确调节**　左右拖动数字或滚动鼠标滚轮，按住 Shift 可加快调整。也可以点击数字直接输入，按 Enter 确认，按 Esc 撤销。
+**联机需要两端配套。** 服主先正常停服并备份服务器，保留已有配置，再将服务器版解压至 26.51 服务端根目录。按该版本的标准目录，插件位于 `plugins/ContainerPeek/`。确认该目录与 `LeviLamina` 同级。其他玩家各自装生存版。26.51 配套包使用脚本消息传输预览数据，无需另装行为包。
 
-`Lamium` 是可选模组。两款模组一起使用时，ContainerPeek 会检查快捷键冲突，背包里的潜影盒和收纳袋仍由 `Lamium` 展示。ContainerPeek 单独保存自己的设置。
+**预览范围与权限**　人物准星默认 6 格，`Lamium` 自由摄像机默认 15 格。关闭预览后停止预加载和重试。服务端 `config/config.json` 中的 `maxDistance` 控制人物范围，`cameraDistance` 控制镜头范围。默认 `operatorsOnly` 为 `true`。镜头与人物之间不限距离。若允许普通成员预览，其他玩家的箱子也可能被查看。插件不检查领地和锁箱权限。
 
-## 支持的容器
+**验证范围**　客户端使用 26.51.1 的本地实例构建，已通过界面与预览模拟测试。两端均完成编译、链接和安装包校验。尚未进游戏验证，未启动 26.51 服务端，未实测联机及 `Lamium` 联动。
 
-- **储物和运输**　箱子、陷阱箱、木桶、潜影盒、漏斗、发射器、投掷器等。末影箱只显示查看者自己的物品。
-- **加工与展示**　熔炉、高炉和烟熏炉按原料、燃料、火焰、进度和产物布局。支持普通与荧光物品展示框、展示架、錾制书架、唱片机、讲台、营火和饰纹陶罐等。
-- **实体**　运输矿车、漏斗矿车、运输船、运输竹筏、带箱的驴或羊驼、盔甲架等。不会展示其他玩家的背包。
-- **嵌套内容**　潜影盒保留 27 个槽位，收纳袋最多显示 64 组。只能显示游戏或服务器提供的数据。未生成的战利品不会因预览而生成。
+## English
 
-## 服主权限与兼容性
+This local Windows x64 build targets **Bedrock 26.51** with **LeviLamina 26.51.9**. Use matching 26.51 packages on both sides. Keep the 26.60 builds separate.
 
-**服务器版默认仅管理员可预览。** 在服务端的 `mods/ContainerPeek/config/config.json` 中调整。设为 `"operatorsOnly": false` 后，装有生存版的普通玩家也能查看其他玩家的箱子。
+**Single-player** requires only the Survival Client. Close Minecraft, select your 26.51 instance in LeviLauncher and import the `.mcmod` file under Manage Mods. Enable ContainerPeek and aim at a chest to see its contents. Hold Left Alt to inspect slots and press K to toggle previews. Open 容器预览 in the pause menu or use the settings in `Lamium` when a compatible build is active.
 
-**升级前请注意**　服务器采用客户端提供的镜头位置和方向，在当前维度内重新判断目标。人物与镜头之间没有距离限制。获准预览的玩家能查看人物视线之外的容器。插件不检查领地或锁箱权限。旧配置没有 `cameraDistance` 时默认采用 15 格。如需维持原来的 6 格，请添加 `"cameraDistance": 6`。同时核对 `operatorsOnly`。
+**Multiplayer** requires the companion Server ZIP and a Survival Client for each participating player. Stop the server normally, back it up, keep the existing configuration and extract the ZIP into the server root. The standard 26.51 path is `plugins/ContainerPeek/`, alongside `LeviLamina`. The two builds exchange preview data through script messages. No behavior pack is required.
 
-| 设置项 | 发布包默认值 | 说明 |
-| --- | --- | --- |
-| `enabled` | `true` | 服务端预览开关 |
-| `operatorsOnly` | `true` | 限制为管理员 |
-| `maxDistance` | `6` | 人物准星距离，1 至 6 格 |
-| `cameraDistance` | `15` | 自由摄像机准星距离，1 至 15 格 |
-| `intervalTicks` | `2` | 检查间隔，1 至 10 个游戏刻 |
+**Range and permissions** default to six blocks for the player and 15 for `Lamium` Free Camera. Turning previews off stops texture preloads and retries. Configure `maxDistance` and `cameraDistance` in the server plugin’s `config/config.json`. Only operators can preview by default. The camera can travel any distance from the player. With `operatorsOnly` set to `false`, members can inspect other players’ chests. The plugin does not check land claims or chest locks.
 
-- 联机查看方块、实体和收纳袋内容时，建议客户端和服务器都使用 ContainerPeek 1.1.1。
-- 普通远程箱子的内部内容需要服务器配合。只有客户端时，部分已同步的展示框、展示架仍可预览。服务器权限只控制由插件发送的内容。
-- 界面使用当前资源包中的贴图，贴图尚未就绪时以纯色格子过渡。内置设置界面为中文。尚未验证其他游戏版本、其他加载器版本、移动端或主机平台。
-
-如果对准箱子后没看到预览，先按 K 查看开关状态，再靠近箱子重试。单人正常、联机不显示时，请服主检查服务端插件是否已加载，以及你是否有预览权限。
-
-[构建与校验](BUILD.md) · [第三方声明](THIRD_PARTY_NOTICES.txt)
+**Verification** includes a client build against a local 26.51.1 instance, simulated UI and preview checks, and build and package checks on both sides. In-game behavior, server startup, multiplayer and `Lamium` integration have not been tested on 26.51.

@@ -1,6 +1,10 @@
 # 构建和校验 · Build and verify
 
-[简体中文](README.md) · [English](README.en.md)
+[简体中文](README.md) · [English](README.md#english)
+
+仅用于本地 26.51 兼容版，使用 LeviLamina 26.51.9。客户端读取 `mods/LeviLamina`，服务端读取 `plugins/LeviLamina`。
+
+For this local Bedrock 26.51 build, use LeviLamina 26.51.9 under `mods` on the client or `plugins` on the server.
 
 在 Windows x64 上使用 Python 3.11 或更新版本、Visual Studio 2022 C++ 生成工具、Clang-cl、Windows SDK 和匹配的本地实例。设置下面的环境变量，让它们分别指向客户端实例和服务端根目录。每个目录应包含 `bedrock_runtime_data` 和已安装的 LeviLamina。只编译一端时可以跳过另一端的命令。
 
@@ -26,16 +30,16 @@ python -B tests/texture_test.py
 python -B tests/camera_guide_test.py
 ```
 
-两端构建后运行 `python package.py`。两个安装包位于 `.build/release/v1.1.1/`，脚本会打印各自的 SHA-256。重新链接时写入的时间戳可能改变文件校验值。
+两端构建后运行 `python package.py`。两个安装包位于 `dist/v1.1.1/`，脚本会打印各自的 SHA-256。重新链接时写入的时间戳可能改变文件校验值。
 
-After both builds, run `python package.py`. The two packages appear in `.build/release/v1.1.1/`. The script prints their SHA-256 checksums. Linker timestamps can vary across builds.
+After both builds, run `python package.py`. The two packages appear in `dist/v1.1.1/`. The script prints their SHA-256 checksums. Linker timestamps can vary across builds.
 
 ## 下载校验 · Verify a download
 
-在下载目录运行下列命令，与 [发布页](https://github.com/assercre/ContainerPeek/releases/tag/v1.1.1) 的 SHA-256 比对。
-Run the command for your downloaded package and compare it with the SHA-256 on the [release page](https://github.com/assercre/ContainerPeek/releases/tag/v1.1.1).
+在本地输出目录运行下列命令，与随包的 `SHA256SUMS.txt` 比对。
+Run the following commands in the output folder and compare against `SHA256SUMS.txt`.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath 'ContainerPeek-Survival-Client-v1.1.1-MC26.60-Windows-x64.mcmod'
-Get-FileHash -Algorithm SHA256 -LiteralPath 'ContainerPeek-Server-v1.1.1-MC26.60-Windows-x64.zip'
+Get-FileHash -Algorithm SHA256 -LiteralPath 'ContainerPeek-Survival-Client-v1.1.1-MC26.51-Windows-x64.mcmod'
+Get-FileHash -Algorithm SHA256 -LiteralPath 'ContainerPeek-Server-v1.1.1-MC26.51-Windows-x64.zip'
 ```

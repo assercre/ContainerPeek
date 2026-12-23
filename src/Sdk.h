@@ -4,7 +4,6 @@
 #include <ll/api/mod/RegisterHelper.h>
 #include <ll/api/event/EventBus.h>
 #include <ll/api/event/world/ServerLevelTickEvent.h>
-#include <ll/api/network/packet/Packet.h>
 #include <mc/deps/core/utility/BinaryStream.h>
 #include <mc/world/actor/player/Player.h>
 #include <mc/world/Container.h>
