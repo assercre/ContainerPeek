@@ -40,6 +40,6 @@ After both builds, run `python package.py`. The two packages appear in `.build/r
 Run the following commands in the output folder and compare against `SHA256SUMS.txt`.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath 'ContainerPeek-v1.1.1-MC26.51-Survival-Client-Windows-x64.mcmod'
-Get-FileHash -Algorithm SHA256 -LiteralPath 'ContainerPeek-v1.1.1-MC26.51-Server-Windows-x64.zip'
+Get-FileHash -Algorithm SHA256 -LiteralPath 'ContainerPeek-Survival-Client-v1.1.1-MC26.51-Windows-x64.mcmod'
+Get-FileHash -Algorithm SHA256 -LiteralPath 'ContainerPeek-Server-v1.1.1-MC26.51-Windows-x64.zip'
 ```
