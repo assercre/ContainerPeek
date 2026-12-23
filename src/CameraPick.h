@@ -20,16 +20,39 @@ inline Point bodyEye(Player const& player) {
 inline Sight trace(BlockSource& region,Actor const* viewer,Pose const& pose,double reach) {
     auto ray=sightLine(pose.dim,{},pose.eye,pose.forward,reach);
     if(!ray.limit || !valid(pose))return {pose.dim};
-    Vec3 from=vector3(ray.eye), to=vector3(at(ray,ray.limit));
-    walk(ray,[&](Target cell){
+    ray.seamsChecked=true;
+    // Include surfaces that lie exactly at the far plane. The distance
+    // check below still uses the unextended reach.
+    Vec3 from=vector3(ray.eye), to=vector3(at(ray,ray.limit+.0001));
+    int lastX=INT32_MIN,lastZ=INT32_MIN;
+    walk(ray,[&](Target cell,double entered){
         BlockPos pos{cell.x,cell.y,cell.z};
-        if(!region.getChunkAt(pos)){ray.limit=0;return false;}
+        // A chunk spans all heights. Only query availability when entering
+        // a new column. Do not keep a chunk pointer across calls.
+        int cx=cell.x>>4,cz=cell.z>>4;
+        if(cx!=lastX || cz!=lastZ){
+            if(!region.getChunkAt(pos)){
+                ray.limit=std::max(0.,entered-.0001);
+                return false;
+            }
+            lastX=cx;lastZ=cz;
+        }
         auto const& block=region.getBlock(pos);
         if(block.isAir() || liquid(block.getTypeName()))return true;
         auto hit=block.clip(region,pos,from,to,ShapeType::Outline,{});
-        if(hit.mType!=HitResultType::Tile)return true;
+        if(hit.mType!=HitResultType::Tile){
+            // Test the seam only when the ray actually passed through
+            // a chest cell. No second DDA pass over empty space.
+            if(block.getBlockType().mBlockEntityType!=BlockActorType::Chest)return true;
+            auto mate=chestMate(region,cell);
+            double distanceToGap=0.;
+            if(!mate || !seamHit(ray,cell,*mate,&distanceToGap))return true;
+            ray.direct=cell;
+            ray.limit=distanceToGap;
+            return false;
+        }
         double d=distance(ray.eye,point(hit.mPos));
-        if(!std::isfinite(d) || d>ray.limit+.001)return true;
+        if(!std::isfinite(d) || d>ray.limit+.00001)return true;
         ray.direct=cell;
         ray.limit=std::min(ray.limit,d);
         return false;
@@ -51,7 +74,7 @@ inline Sight trace(BlockSource& region,Actor const* viewer,Pose const& pose,doub
     return ray;
 }
 inline Sight pick(Player& viewer,Pose const& pose,double reach) {
-    if(!inWorld(pose,int(viewer.getDimensionId())))return {pose.dim};
+    if(pose.dim!=int(viewer.getDimensionId()))return {pose.dim};
     return trace(viewer.getDimensionBlockSource(),&viewer,pose,reach);
 }
 } // namespace peek::camera

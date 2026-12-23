@@ -1,6 +1,6 @@
 > This mod was made entirely with AI. I just supplied the ideas. I don’t know how to code any of this.
 
-# ContainerPeek 1.1
+# ContainerPeek 1.1.1
 
 [简体中文](README.md) · **English** · [Release notes](CHANGELOG.md)
 
@@ -8,19 +8,23 @@ Aim at a chest to see what's inside. Hold **Left Alt** to move the pointer over 
 
 ## Downloads · Minecraft Bedrock 26.60
 
-| Package | Install on | Tested on Windows x64 |
+| Package | Install on | Windows x64 requirements |
 | --- | --- | --- |
-| **[Survival Client 1.1 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.0/ContainerPeek-Survival-Client-v1.1-MC26.60-Windows-x64.mcmod)** | Each player's PC, including single-player | Bedrock 26.60 · LeviLamina 26.60.14 |
-| **[Server 1.1 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.0/ContainerPeek-Server-v1.1-MC26.60-Windows-x64.zip)** | The server host | BDS 26.60 · LeviLamina 26.60.7 |
+| **[Survival Client 1.1.1 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-Survival-Client-v1.1.1-MC26.60-Windows-x64.mcmod)** | Each player's PC, including single-player | Bedrock 26.60 · LeviLamina 26.60.14 |
+| **[Server 1.1.1 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-Server-v1.1.1-MC26.60-Windows-x64.zip)** | The server host | BDS 26.60 · LeviLamina 26.60.7 |
 
 **Playing solo?** Install the Survival Client. On a multiplayer server, the host installs Server and each player who wants previews installs the Survival Client. The client works in Creative mode too.
 
-## New in 1.1 · `Lamium` Free Camera
+## Changes in 1.1.1
+
+Turning previews off with **K** or in settings stops texture preloading and retries. The client also skips local container sampling and decoding incoming previews. Preloading resumes when previews are enabled and the in-game crosshair is visible. A stationary camera uses fewer hit tests and sends fewer position updates.
+
+### `Lamium` Free Camera
 
 Turn on **Free Camera** in `Lamium` and aim the center crosshair at a chest. A white outline marks the targeted block. Aim at empty space to hide both the outline and the preview. Turn Free Camera off to return to your character’s crosshair.
 
-- **Range** — The camera checks the first target within six blocks by default. Blocks between the camera and the target obstruct the preview. The camera can travel any distance from the player. Only loaded areas in the current dimension are available.
-- **Multiplayer** — Update both packages to 1.1 for Free Camera previews on servers. The client draws the crosshair and outline. Standard previews work without `Lamium`.
+- **Range** — Free Camera checks the first target within **15 blocks** by default. Your character’s crosshair still reaches **six blocks**. Blocks between the camera and the target obstruct the preview. The camera can travel any distance from the player. Only loaded areas in the current dimension are available.
+- **Multiplayer** — Update both packages to 1.1.1 for 15-block Free Camera previews on servers. The client draws the crosshair and outline. Standard previews work without `Lamium`.
 
 ## Installation
 
@@ -39,7 +43,7 @@ Turn on **Free Camera** in `Lamium` and aim the center crosshair at a chest. A w
 Alternatively, use [lip](https://levimc.org/lip/) in a server directory with the matching LeviLamina version. Choose one installation method.
 
 ```powershell
-lip install github.com/assercre/ContainerPeek@1.1.0
+lip install github.com/assercre/ContainerPeek@1.1.1
 ```
 
 ## Controls and layout
@@ -70,16 +74,17 @@ lip install github.com/assercre/ContainerPeek@1.1.0
 
 **Server previews are restricted to operators by default.** Edit `mods/ContainerPeek/config/config.json` on the server. With `"operatorsOnly": false`, players with the client can see inside other players' chests.
 
-**Before upgrading**, review `operatorsOnly` in any existing configuration. The server uses the client’s camera position and direction to check the target in the current dimension. It measures `maxDistance` from the camera and places no distance limit between the camera and the player. Authorized players can see inside containers beyond their character’s line of sight. ContainerPeek does not check land claims or chest locks.
+**Before upgrading**, review `operatorsOnly` in any existing configuration. The server uses the client’s camera position and direction to check the target in the current dimension. The camera can travel any distance from the player. If your old configuration has no `cameraDistance` entry, the new default is 15 blocks. Add `"cameraDistance": 6` to keep the old range. Authorized players can see inside containers beyond their character’s line of sight. ContainerPeek does not check land claims or chest locks.
 
 | Setting | Packaged default | Purpose |
 | --- | --- | --- |
 | `enabled` | `true` | Enable the server plugin's previews |
 | `operatorsOnly` | `true` | Restrict previews to operators |
-| `maxDistance` | `6` | Range from the player or the free camera, from 1 to 6 blocks |
+| `maxDistance` | `6` | Character crosshair range, 1–6 blocks |
+| `cameraDistance` | `15` | Free Camera crosshair range, 1–15 blocks |
 | `intervalTicks` | `2` | Check interval, from 1 to 10 game ticks |
 
-- For multiplayer previews of blocks, entities and bundle contents, use ContainerPeek 1.1 on both sides.
+- For multiplayer previews of blocks, entities and bundle contents, use ContainerPeek 1.1.1 on both sides.
 - Remote chest contents require the server plugin. Some item frames and shelves can use data already synchronized to the client. Server permissions only govern data sent by this plugin.
 - The preview uses textures from the active resource pack and simple colored slots while textures load. The settings UI is in Chinese. Other game and loader versions, mobile devices and consoles are untested.
 

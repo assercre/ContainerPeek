@@ -1,6 +1,6 @@
 > 本mod全程用ai制作，我只是提供思路，本人神魔都不懂
 
-# ContainerPeek 1.1 · 容器预览
+# ContainerPeek 1.1.1 · 容器预览
 
 **简体中文** · [English](README.en.md) · [版本说明](CHANGELOG.md)
 
@@ -8,19 +8,23 @@
 
 ## 下载 · Minecraft 基岩版 26.60
 
-| 安装包 | 谁需要安装 | 已测试环境 · Windows x64 |
+| 安装包 | 谁需要安装 | 适用环境 · Windows x64 |
 | --- | --- | --- |
-| **[生存版 · Survival Client 1.1 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.0/ContainerPeek-Survival-Client-v1.1-MC26.60-Windows-x64.mcmod)** | 单人玩家、联机玩家 | 基岩版 26.60 · LeviLamina 26.60.14 |
-| **[服务器版 · Server 1.1 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.0/ContainerPeek-Server-v1.1-MC26.60-Windows-x64.zip)** | 基岩版专用服务器服主 | BDS 26.60 · LeviLamina 26.60.7 |
+| **[生存版 · Survival Client 1.1.1 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-Survival-Client-v1.1.1-MC26.60-Windows-x64.mcmod)** | 单人玩家、联机玩家 | 基岩版 26.60 · LeviLamina 26.60.14 |
+| **[服务器版 · Server 1.1.1 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-Server-v1.1.1-MC26.60-Windows-x64.zip)** | 基岩版专用服务器服主 | BDS 26.60 · LeviLamina 26.60.7 |
 
 **单人只装生存版。** 联机时，服主安装服务器版，想使用预览的玩家安装生存版。生存版也支持创造模式。
 
-## 1.1 新增 · `Lamium` 自由摄像机
+## 1.1.1 更新
+
+按 **K** 或在设置中关闭预览后，客户端会停止预加载贴图和重试，跳过本地容器采样和联机预览内容解码。重新开启后，游戏准星可见时恢复预加载。镜头静止时，准星和描边共用命中结果，减少重复检测和联机消息。
+
+### `Lamium` 自由摄像机
 
 开启 `Lamium` 的「自由摄像机」，把屏幕中央的准星移到要查看的箱子上。镜头对准的方块会出现白色描边。对准空气时，描边和预览一起消失。关闭自由摄像机后，预览重新跟随人物准星。
 
-- **范围**　默认从镜头向前检查 6 格，只显示首先命中的目标。镜头和目标之间的方块会遮挡预览。镜头可以远离人物，模组只读取当前维度已经加载的内容。
-- **联机**　客户端和服务端都升级到 1.1 才能使用联机自由摄像机预览。白色描边和准星由客户端绘制。普通预览无需安装 `Lamium`。
+- **范围**　自由摄像机默认向前检查 **15 格**，人物准星仍为 **6 格**。只显示首先命中的目标。镜头和目标之间的方块会遮挡预览。镜头可以远离人物，模组只读取当前维度已经加载的内容。
+- **联机**　使用 15 格预览时，请把客户端和服务端都升级到 1.1.1。白色描边和准星由客户端绘制。普通预览无需安装 `Lamium`。
 
 ## 安装
 
@@ -39,7 +43,7 @@
 也可在已安装匹配版本 LeviLamina 的服务端根目录通过 [lip](https://levimc.org/zh-Hans/lip/) 安装。手动安装和包管理器安装任选一种。
 
 ```powershell
-lip install github.com/assercre/ContainerPeek@1.1.0
+lip install github.com/assercre/ContainerPeek@1.1.1
 ```
 
 ## 使用与设置
@@ -70,16 +74,17 @@ lip install github.com/assercre/ContainerPeek@1.1.0
 
 **服务器版默认仅管理员可预览。** 在服务端的 `mods/ContainerPeek/config/config.json` 中调整。设为 `"operatorsOnly": false` 后，装有生存版的普通玩家也能查看其他玩家的箱子。
 
-**升级前请注意**　服务器采用客户端提供的镜头位置和方向，在当前维度内重新判断目标。`maxDistance` 从镜头算起，人物与镜头之间没有距离限制。获准预览的玩家能查看人物视线之外的容器。插件不检查领地或锁箱权限。沿用已有配置时，请先核对 `operatorsOnly`。
+**升级前请注意**　服务器采用客户端提供的镜头位置和方向，在当前维度内重新判断目标。人物与镜头之间没有距离限制。获准预览的玩家能查看人物视线之外的容器。插件不检查领地或锁箱权限。旧配置没有 `cameraDistance` 时默认采用 15 格。如需维持原来的 6 格，请添加 `"cameraDistance": 6`。同时核对 `operatorsOnly`。
 
 | 设置项 | 发布包默认值 | 说明 |
 | --- | --- | --- |
 | `enabled` | `true` | 服务端预览开关 |
 | `operatorsOnly` | `true` | 限制为管理员 |
-| `maxDistance` | `6` | 从人物或自由摄像机准星算起，1 至 6 格 |
+| `maxDistance` | `6` | 人物准星距离，1 至 6 格 |
+| `cameraDistance` | `15` | 自由摄像机准星距离，1 至 15 格 |
 | `intervalTicks` | `2` | 检查间隔，1 至 10 个游戏刻 |
 
-- 联机查看方块、实体和收纳袋内容时，建议客户端和服务器都使用 ContainerPeek 1.1。
+- 联机查看方块、实体和收纳袋内容时，建议客户端和服务器都使用 ContainerPeek 1.1.1。
 - 普通远程箱子的内部内容需要服务器配合。只有客户端时，部分已同步的展示框、展示架仍可预览。服务器权限只控制由插件发送的内容。
 - 界面使用当前资源包中的贴图，贴图尚未就绪时以纯色格子过渡。内置设置界面为中文。尚未验证其他游戏版本、其他加载器版本、移动端或主机平台。
 

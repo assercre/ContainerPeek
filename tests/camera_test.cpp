@@ -59,5 +59,27 @@ int main(){
         assert(count<=16 && count>0);
         assert(last.x==int(std::floor(end[0])) && last.y==int(std::floor(end[1])) && last.z==int(std::floor(end[2])));
     }
-    std::cout<<"PASS: camera, 6-block crosshair, no body fallback, far and negative positions, dimension, blocker, 201 directions, invalid packets and lease expiry\n";
+    static_assert(cameraReach==15. && bodyReach==6.);
+    int maxCells=0;
+    for(int x=-45;x<=45;++x)for(int z=-45;z<=45;++z){
+        auto ray=sightLine(0,{},Point{-.43,71.153,-51.19},{double(x),-41.,double(z)},1000.);
+        assert(ray.limit==15.);
+        int count=0;Target last{};double entry=0;
+        walk(ray,[&](Target t,double d){assert(d>=entry && d<=15.);entry=d;++count;last=t;return true;});
+        auto end=at(ray,15.);
+        assert(last.x==int(std::floor(end[0])) && last.y==int(std::floor(end[1])) && last.z==int(std::floor(end[2])));
+        maxCells=std::max(count,maxCells);
+    }
+    assert(maxCells>16 && maxCells<sightCellBudget);
+    Target left{0,-2,65,-2},right{0,-1,65,-2};
+    auto line=sightLine(0,{},Point{-1,65.4,-16.9},{0,0,1},cameraReach);
+    double depth{};
+    assert(seamHit(line,left,right,&depth) && depth>14.9 && depth<=15.);
+    line.limit=bodyReach;assert(!seamHit(line,left,right));
+    line.limit=15.;line.seamsChecked=true;
+    int calls=0;auto result=resolveSight(line,[&](Target){++calls;return std::optional{left};});
+    assert(!result && !calls && !matches(Preview{left,false,{},right},line));
+    line.direct=right;
+    assert(matches(Preview{left,false,{},right},line));
+    std::cout<<"PASS: 6-block player, 15-block camera, 8281 long rays, max "<<maxCells<<" cells, paired seam, occlusion, lease and dimension\n";
 }

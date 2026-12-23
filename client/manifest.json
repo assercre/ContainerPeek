@@ -3,7 +3,7 @@
   "entry": "ContainerPeek.dll",
   "type": "native",
   "platform": "client",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "optionalDependencies": [ { "name": "Lamium" } ],
   "description": "容器预览 · 对准容器方块、载具或盔甲架时显示物品格，支持单人世界、配套服务器和 Lamium 自由摄像机。适用于基岩版 26.60。"
 }

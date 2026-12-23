@@ -109,8 +109,8 @@ class Server : public script::Sink {
                     note(28,"camera world mismatch");
                     return true;
                 }
-                auto selected=camera::pick(player,pose,options.range);
-                target=aimAt(region,selected);
+                auto selected=camera::pick(player,pose,options.cameraRange);
+                target=selected.direct;
             } else {
                 auto hit=player.traceRay(options.range,true,true);
                 target=aimAt(region,playerSight(player,hit,options.range));
@@ -123,11 +123,15 @@ class Server : public script::Sink {
             if(detached) note(op?30:29,op?"operator camera preview ready":"member camera preview ready");
             note(12,"container read");
             if(entityTarget(*target)) note(22,"entity preview ready");
-            for(auto const& s:p->slots) if(isBundle(s.id)) {
-                if(!s.contents.empty()) note(23,"bundle contents resolved");
-                else note(24,"bundle without visible contents");
-            }
-            if (sent[id].needsUpdate(*p,now)) {
+            auto& previous=sent[id];
+            if (previous.needsUpdate(*p,now)) {
+                // Diagnostics should not scan a stable inventory on every tick.
+                constexpr unsigned bundleNotes=(1u<<23)|(1u<<24);
+                if((stages&bundleNotes)!=bundleNotes)
+                    for(auto const& s:p->slots) if(isBundle(s.id)) {
+                        if(!s.contents.empty()) note(23,"bundle contents resolved");
+                        else note(24,"bundle without visible contents");
+                    }
                 auto bytes=encode(*p,enhanced,extended);
                 if (bytes.empty()) return true;
                 if (ready) {
@@ -166,7 +170,7 @@ public:
         diagnostics=ec ? std::filesystem::path{} : dir/"status.log";
         stages=0;
         counter=0;
-        note(0,"ContainerPeek 1.1.0 server");
+        note(0,"ContainerPeek 1.1.1 server");
         channel=registerChannel(nullptr);
         if (!channel) { note(14,"registration failed"); return false; }
         options.refresh();

@@ -113,7 +113,7 @@ if __name__ == "__main__":
     (BUILD / "downloads").mkdir(parents=True, exist_ok=True)
     toolchain()
     if opts.target == "test":
-        for test in ("preview_test", "camera_test"):
+        for test in ("preview_test", "camera_test", "work_budget_test"):
             run("clang-cl.exe", "/nologo", "/std:c++20", "/EHsc", "/MD", "/O2", "/utf-8",
                 f"/Fe:{test}.exe", ROOT / "tests" / (test + ".cpp"))
             run(BUILD / (test + ".exe"))

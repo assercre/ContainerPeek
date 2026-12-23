@@ -2,5 +2,6 @@
     "enabled": true,
     "operatorsOnly": true,
     "maxDistance": 6,
+    "cameraDistance": 15,
     "intervalTicks": 2
 }

@@ -29,6 +29,7 @@ class Hud {
             item=std::move(copy);
         }
     };
+    std::weak_ptr<Preview const> iconSource;
     std::array<Icon,maxSlots> icons{};
     std::array<Icon,64> inside{};
     Icon titleIcon;
@@ -129,12 +130,12 @@ class Hud {
             hasText=true;
         }
         void flush(){if (hasText) {ui.flushText(0.f,std::nullopt);hasText=false;}}
-        std::unique_ptr<BaseActorRenderContext> rc;
+        std::optional<BaseActorRenderContext> rc;
         void glyph(Icon const& icon,Cell cell,float scale) {
             if (!icon.src.count) return;
             auto x=cell.x+(cell.size-16*scale)*.5f,y=cell.y+(cell.size-16*scale)*.5f;
             if (icon.item) {
-                if (!rc) rc=std::make_unique<BaseActorRenderContext>(ui.mScreenContext,ui.mClient,ui.mClient.getMinecraftGame_DEPRECATED());
+                if (!rc) rc.emplace(ui.mScreenContext,ui.mClient,ui.mClient.getMinecraftGame_DEPRECATED());
                 rc->mItemRenderer.renderGuiItemNew(*rc,*icon.item,0,x,y,false,1.f,1.f,scale,0);
                 if (icon.src.foil) rc->mItemRenderer.renderGuiItemNew(*rc,*icon.item,0,x,y,true,1.f,1.f,scale,0);
                 if (!icon.item->mShowPickUp && !icon.item->mWasPickedUp) features|=16;
@@ -199,6 +200,7 @@ class Hud {
     }
 public:
     void clear() {
+        iconSource.reset();
         forgetTip();
         if (!heading.empty()) { heading.clear(); titleIcon=Icon{}; }
         while(used) icons[--used]=Icon{};
@@ -210,7 +212,7 @@ public:
         return canvas.features;
     }
     unsigned draw(MinecraftUIRenderContext& ui,Preview const& p,Layout const& l,float sw,float sh,
-                  Grid const& g,std::optional<Pointer> cursor,Level& level,Block const* block,Actor const* actor,bool standalone) {
+                  Grid const& g,std::optional<Pointer> cursor,Level& level,Block const* block,Actor const* actor,bool standalone,std::shared_ptr<Preview const> const* stable=nullptr) {
         if (p.slots.empty() || p.slots.size()>maxSlots || sw<32 || sh<32) return 0;
         Canvas canvas(ui,l.opacity);
         auto& features=canvas.features;
@@ -244,6 +246,7 @@ public:
             if (titleIcon.item) features|=64;
         }
         if (p.pendingLoot) {
+            iconSource.reset();
             forgetTip();
             while(used) icons[--used]=Icon{};
             canvas.box(g.x+4*k,body.y+4*k,g.w-8*k,body.h-8*k,0x575757);
@@ -279,8 +282,14 @@ public:
         canvas.flushFill();
         while(used>p.slots.size()) icons[--used]=Icon{};
         used=p.slots.size();
+        // Snapshots from publish() are immutable. Avoid comparing all nested
+        // items per frame until the snapshot identity actually changes.
+        if(!stable || !*stable || iconSource.lock()!=*stable){
+            for(int i=0;i<n;++i)icons[i].set(p.slots[i]);
+            if(stable)iconSource=*stable;
+            else iconSource.reset();
+        }
         for (int i=0;i<n;++i) {
-            icons[i].set(p.slots[i]);
             canvas.glyph(icons[i],slotCell(g,i,p.furnace.has_value()),k);
         }
         canvas.flush();

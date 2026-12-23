@@ -1,5 +1,6 @@
 #pragma once
 #include "Sight.h"
+#include <type_traits>
 
 namespace peek::camera {
 struct Pose {
@@ -74,10 +75,15 @@ template<class Visit> inline void walk(Sight const& ray,Visit&& visit) {
         delta[i]=std::abs(d)<1.e-10?100.:std::abs(1./d);
         next[i]=std::abs(d)<1.e-10?100.:(cell[i]+(d>0)-ray.eye[i])/d;
     }
-    for(int count=0;count<16;count++){
-        if(!visit(Target{ray.dim,cell[0],cell[1],cell[2]}))return;
+    double entered=0.;
+    for(int count=0;count<sightCellBudget;count++){
+        Target here{ray.dim,cell[0],cell[1],cell[2]};
+        if constexpr(std::is_invocable_v<Visit&,Target,double>){
+            if(!visit(here,entered))return;
+        }else if(!visit(here))return;
         double t=std::min({next[0],next[1],next[2]});
         if(t>ray.limit)return;
+        entered=t;
         for(int i=0;i<3;i++)if(next[i]<=t+1.e-9){
             cell[i]+=step[i]; next[i]+=delta[i];
         }

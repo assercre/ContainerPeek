@@ -1,6 +1,6 @@
 format = 4
 id = "github.com/assercre/ContainerPeek"
-version = "1.1.0"
+version = "1.1.1"
 
 [info]
 name = "ContainerPeek"
@@ -17,7 +17,7 @@ preserve = ["mods/ContainerPeek/config/"]
 
 [[variants."".assets]]
 type = "zip"
-urls = ["https://{{id}}/releases/download/v{{version}}/ContainerPeek-Server-v1.1-MC26.60-Windows-x64.zip"]
+urls = ["https://{{id}}/releases/download/v{{version}}/ContainerPeek-Server-v{{version}}-MC26.60-Windows-x64.zip"]
 place = [{ src = "mods/ContainerPeek/", dest = "mods/ContainerPeek/" }]
 
 [[variants.""]]
@@ -30,5 +30,5 @@ preserve = ["mods/ContainerPeek/config/"]
 
 [[variants."".assets]]
 type = "zip"
-urls = ["https://{{id}}/releases/download/v{{version}}/ContainerPeek-Survival-Client-v1.1-MC26.60-Windows-x64.mcmod"]
+urls = ["https://{{id}}/releases/download/v{{version}}/ContainerPeek-Survival-Client-v{{version}}-MC26.60-Windows-x64.mcmod"]
 place = [{ src = "", dest = "mods/ContainerPeek/" }]

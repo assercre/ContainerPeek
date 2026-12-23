@@ -6,7 +6,11 @@ import build
 
 src = (build.ROOT/'src/Vanilla.h').read_text(encoding='utf8')
 guide = (build.ROOT/'src/CameraGuide.h').read_text(encoding='utf8')
+client = (build.ROOT/'src/Client.h').read_text(encoding='utf8')
+sync = client[client.index('    void syncPreviewState()'):client.index('    void publish(')]
+frame = client[client.index('        toggleFrame(ui,'):client.index('        if (!sawHud)')]
 test = r"""
+#include <atomic>
 #include "Panel.h"
 #include <cassert>
 #include <iostream>
@@ -72,6 +76,35 @@ struct MinecraftUIRenderContext {
 """ + src[src.index('namespace peek {'):] + r"""
 namespace peek::camera {
 """ + guide[guide.index('inline bool cursor('):] + r"""
+namespace peek {
+namespace inventoryTip { int resets=0; void reset(){++resets;} }
+struct FrameTest {
+    struct {struct {bool enabled=false;} layout;} options;
+    struct {void clear(){}} inventoryHud;
+    struct {float x=640,y=480;} dimensions;
+    struct {decltype(dimensions)* mSize;} screen{&dimensions};
+    enum class HudElement { Crosshair };
+    struct Gui {
+        bool visible=true;
+        Gui* getGuiData(){return this;}
+        bool isHudElementVisible(HudElement){return visible;}
+    } client;
+    Vanilla::Warmup textures;
+    std::atomic_bool acceptPreviews=false;
+    int clears=0;
+    bool key=false;
+    void toggleFrame(MinecraftUIRenderContext&,float,float,bool playing) {
+        if(key && playing)options.layout.enabled=!options.layout.enabled;
+        key=false;
+    }
+    void note(int,const char*){}
+    void clear(){++clears;}
+""" + sync + r"""
+    void paint(MinecraftUIRenderContext& ui,bool playing=true){
+""" + frame + r"""
+    }
+};
+}
 int main(){
     using namespace peek;
     using namespace std::chrono_literals;
@@ -80,6 +113,65 @@ int main(){
     Vanilla skin(ui,1.f);
     auto now=Clock::time_point{};
     auto g=arrange(27,640,480,{});
+    // Run the client's actual frame sequence with a hotkey press exactly
+    // when a retry is due. A subsequent enable must still be reachable.
+    {
+        FrameTest f;
+        MinecraftUIRenderContext ctx;
+        f.paint(ctx);
+        assert(ctx.requests==0 && !f.acceptPreviews);
+        f.key=true;
+        f.paint(ctx);
+        assert(ctx.requests==6 && f.acceptPreviews);
+        f.textures.next={};
+        f.key=true;
+        f.paint(ctx);
+        for(int i=0;i<1440;i++)f.paint(ctx);
+        assert(ctx.requests==6 && !f.acceptPreviews && !f.textures.pending);
+        assert(f.clears==1 && inventoryTip::resets==1);
+        f.textures={};
+        f.paint(ctx);
+        assert(ctx.requests==6 && !f.acceptPreviews);
+        f.options.layout.enabled=true;
+        f.syncPreviewState();
+        f.paint(ctx,false);
+        f.client.visible=false;
+        f.paint(ctx);
+        assert(ctx.requests==6);
+        f.client.visible=true;
+        f.paint(ctx);
+        assert(ctx.requests==12 && f.acceptPreviews);
+        std::cout<<"PASS: shortcut wins over a due retry, cleanup once, no warmup on hidden HUD, resume on enable\n";
+    }
+    // Disabled on startup and during a retry. Polling a stopped task must
+    // not touch the texture manager, even after all deadlines have passed.
+    {
+        MinecraftUIRenderContext disabled;
+        Vanilla::Warmup job;
+        for(int i=0;i<1440;++i){
+            job.setEnabled(false);
+            assert(!job.poll(disabled,now+i*7ms));
+        }
+        assert(!disabled.requests && !job.pending && !job.attempts);
+        job.setEnabled(true);
+        assert(job.poll(disabled,now+11s) && disabled.requests==6);
+        job.setEnabled(false);
+        assert(!job.poll(disabled,now+11s+125ms) && !job.pending && !job.attempts);
+        for(int i=0;i<1440;++i)assert(!job.poll(disabled,now+12s+i*7ms));
+        assert(disabled.requests==6 && !disabled.drawn && !disabled.batches);
+        job={};
+        assert(!job.poll(disabled,now+25s) && disabled.requests==6);
+        job.setEnabled(true);
+        assert(job.poll(disabled,now+26s) && disabled.requests==12);
+        job.setEnabled(true);
+        assert(!job.poll(disabled,now+26s+1ms) && job.attempts==1);
+        for(auto& [k,t]:disabled.resources)t->mTextureLoadState=TextureLoadState::LoadedBit;
+        assert(job.poll(disabled,now+26s+125ms) && !job.pending && disabled.requests==18);
+        for(int i=0;i<1440;++i){job.setEnabled(true);assert(!job.poll(disabled,now+27s+i*7ms));}
+        assert(disabled.requests==18);
+        std::cout<<"PASS: zero texture requests across 1440 disabled frames, cancelled retry, world re-entry and re-enable\n";
+    }
+    warm.setEnabled(true);
     assert(warm.poll(ui,now) && warm.pending==63 && ui.requests==6);
     assert(!warm.poll(ui,now+124ms) && !ui.drawn && !ui.batches);
     assert(ui.resources.size()==6);
@@ -124,6 +216,7 @@ int main(){
     p->mClientTexture.mResourcePointerBlock=std::make_shared<int>(2);
     assert(skin.panel(g) && ui.last==2);
     warm={};
+    warm.setEnabled(true);
     auto before=ui.requests;
     for(int i=0;i<8;++i)assert(warm.poll(ui,now+i*125ms));
     assert(!warm.poll(ui,now+2s) && ui.requests==before+6+7*2);

@@ -68,6 +68,7 @@ class Integration {
     bool listening=false;
     std::string rejected;
     Settings reader;
+    std::atomic_bool changedOnDisk=false;
     Notice note;
     std::vector<Button> pending;
     ll::event::ListenerPtr view,click,key;
@@ -111,6 +112,7 @@ class Integration {
         out<<data; out.close();
         if (!out) return false;
         std::filesystem::rename(temp,path,ec);
+        if(!ec)changedOnDisk.store(true);
         return !ec;
     }
     void enterEditor(Rect panel,float width,float height) {
@@ -405,6 +407,15 @@ class Integration {
         e.cancel();
     }
 public:
+    // Both standalone and Lamium dialogs save through this integration.
+    // A successful save must take effect before the next gameplay frame.
+    bool refreshSaved(Settings& settings) {
+        if(!changedOnDisk.load() || !changedOnDisk.exchange(false))return false;
+        settings.next={};
+        settings.last={};
+        settings.refresh();
+        return true;
+    }
     void start(std::filesystem::path const& path,Notice log);
     void connect(std::filesystem::path const& bindings);
     void pause(ll::event::AfterUIRenderEvent& ev,std::string_view name);
@@ -642,7 +653,7 @@ public:
             rect(map({1,1,402,224}),0x141a22);
             rect(map({1,1,402,26}),0x212c35);
             label(map({12,4,200,20}),"容器预览",0xaaf4ceu,false,1.15f);
-            label(map({289,4,104,20}),"ContainerPeek  1.1",0xb9c6cdu);
+            label(map({289,4,104,20}),"ContainerPeek  1.1.1",0xb9c6cdu);
         }
         if(!standalone) rect(map({201,37,1,121}),0x39434f);
         rect(map({12,187,380,1}),standalone?0x18191b:0x39434f);

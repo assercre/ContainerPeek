@@ -41,14 +41,15 @@ LL_TYPE_INSTANCE_HOOK(
     if(!player || !player->isInWorld() || !player->isAlive() || !client.isInGameInputEnabled())return;
     auto view=current(client,*player);
     if(!view.pose || view.selected)return;
-    auto ray=pick(*player,*view.pose,6.);
+    auto ray=worldPick(*player,*view.pose,view.when);
     {
         std::lock_guard lock(frameMutex);
         if(frame.owner!=&client || frame.when!=view.when || frame.selected)return;
         frame.selected=ray;
     }
     auto& region=player->getDimensionBlockSource();
-    auto target=aimAt(region,ray);
+    // The camera traversal has already resolved the chest seam.
+    auto target=ray.direct;
     if(!target || entityTarget(*target))return;
     BlockPos pos{target->x,target->y,target->z};
     if(!region.getChunkAt(pos) || region.getBlock(pos).isAir())return;

@@ -58,9 +58,10 @@ std::mutex frameMutex;
 Frame current(IClientInstance&,Player&){return frame;}
 std::optional<Target> hit;
 Sight pick(Player&,Pose pose,double range){
-    assert(range==6.);
+    assert(range==cameraReach);
     return sightLine(0,hit,pose.eye,pose.forward,range);
 }
+Sight worldPick(Player& p,Pose pose,int){return pick(p,pose,cameraReach);}
 auto aimAt(BlockSource&,Sight const& ray){return resolveSight(ray,[](Target){return std::optional<Target>{};});}
 int cursorCount=0, effects=0;
 std::vector<int> drawn;

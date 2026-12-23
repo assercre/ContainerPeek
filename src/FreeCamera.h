@@ -1,5 +1,7 @@
 #pragma once
 #include "CameraPick.h"
+#include "WorkBudget.h"
+#include <mc/world/level/Tick.h>
 #include <ll/api/memory/Hook.h>
 #include <mc/client/renderer/game/LevelRendererPlayer.h>
 #include <mc/deps/renderer/Camera.h>
@@ -21,8 +23,17 @@ struct Rendered {
 inline std::mutex frameMutex;
 inline Rendered frame;
 inline std::atomic_bool listen=false;
+inline std::atomic_bool needView=false;
+inline std::atomic_uint64_t life=1;
+inline Sight worldPick(LocalPlayer& p,Pose const& pose,Clock::time_point when){
+    thread_local work::Ray sample;
+    return sample.trace(life.load(std::memory_order_relaxed),p.getLevel().getCurrentTick().tickID,
+        when,pose,[&]{return pick(p,pose,cameraReach);});
+}
 inline std::atomic<IClientInstance const*> guideOwner=nullptr;
 inline void forget(){
+    ++life;
+    needView=false;
     guideOwner=nullptr;
     std::lock_guard lock(frameMutex);
     frame={};
@@ -34,7 +45,7 @@ LL_TYPE_INSTANCE_HOOK(
     &LevelRendererPlayer::setupCamera, void, mce::Camera& camera, float alpha
 ) {
     origin(camera,alpha);
-    if(!listen.load(std::memory_order_relaxed) || camera.viewMatrixStack->stack->empty())return;
+    if(!needView.load(std::memory_order_relaxed) || camera.viewMatrixStack->stack->empty())return;
     auto const& m=*camera.viewMatrixStack->top()._m;
     Point forward{-m[0][2],-m[1][2],-m[2][2]};
     auto norm=length(forward);

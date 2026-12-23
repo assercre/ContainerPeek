@@ -158,6 +158,21 @@ int main(int argc,char** argv){
     click(Save);assert(!test.opened && !test.failed);
     auto result=nlohmann::json::parse(std::ifstream(path));
     assert(result["opaqueCustom"]==42 && result["showHeader"]==false && result["inspectKey"]==162 && result["scale"]==.73 && result["x"]==.41);
+    {
+        peek::Settings game;
+        game.file=path;
+        game.refresh();
+        assert(test.refreshSaved(game) && game.layout.enabled);
+        game.next=Clock::now()+std::chrono::hours(1);
+        hit(test.geo.entry);click(Enabled);click(Cancel);
+        assert(!test.refreshSaved(game) && game.layout.enabled);
+        hit(test.geo.entry);click(Enabled);click(Save);
+        assert(test.refreshSaved(game) && !game.layout.enabled && !test.refreshSaved(game));
+        game.next=Clock::now()+std::chrono::hours(1);
+        hit(test.geo.entry);click(Enabled);click(Save);
+        assert(test.refreshSaved(game) && game.layout.enabled);
+        std::cout<<"PASS: immediate disable and re-enable on save, no change after cancel\n";
+    }
     hit(test.geo.entry);assert(!test.draft.display.showHeader);
     ll::event::KeyInputEvent esc{};test.keyboard(esc);test.process();assert(!test.opened && esc.stopped);
     ll::event::KeyInputEvent f6{false,0x75},other{false,'W'};

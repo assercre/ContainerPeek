@@ -25,6 +25,7 @@ inline Target asTarget(Player const& p, BlockPos const& b) {
     return {static_cast<int>(p.getDimensionId()),b.x,b.y,b.z};
 }
 inline Sight playerSight(Player const& p, HitResult const& hit, double range) {
+    range=std::min(range,bodyReach);
     auto dim=int(p.getDimensionId());
     auto eye=p.getHeadPos();
     auto dir=p.getViewVector();
@@ -36,20 +37,22 @@ inline Sight playerSight(Player const& p, HitResult const& hit, double range) {
     }
     if (hit.mType==HitResultType::Tile || hit.mType==HitResultType::Entity) {
         auto distance=std::hypot(double(hit.mPos.x)-eye.x,double(hit.mPos.y)-eye.y,double(hit.mPos.z)-eye.z);
+        if(!std::isfinite(distance) || distance>range+.001)direct.reset();
         range=std::min(range,distance);
     }
     return sightLine(dim,direct,{eye.x,eye.y,eye.z},{dir.x,dir.y,dir.z},range);
 }
+inline std::optional<Target> chestMate(BlockSource const& region,Target t) {
+    auto a=region.getBlockEntity(BlockPos{t.x,t.y,t.z});
+    if (!a || a->getType()!=BlockActorType::Chest) return {};
+    auto chest=static_cast<ChestBlockActor const*>(a);
+    if (!chest->mLargeChestPaired) return {};
+    auto const& pos=chest->mLargeChestPairedPosition.get();
+    if (region.getBlockEntity(pos)!=chest->mLargeChestPaired) return {};
+    return Target{t.dim,pos.x,pos.y,pos.z};
+}
 inline std::optional<Target> aimAt(BlockSource const& region,Sight const& ray) {
-    return resolveSight(ray,[&](Target t)->std::optional<Target>{
-        auto a=region.getBlockEntity(BlockPos{t.x,t.y,t.z});
-        if (!a || a->getType()!=BlockActorType::Chest) return {};
-        auto chest=static_cast<ChestBlockActor const*>(a);
-        if (!chest->mLargeChestPaired) return {};
-        auto const& pos=chest->mLargeChestPairedPosition.get();
-        if (region.getBlockEntity(pos)!=chest->mLargeChestPaired) return {};
-        return Target{t.dim,pos.x,pos.y,pos.z};
-    });
+    return resolveSight(ray,[&](Target t){return chestMate(region,t);});
 }
 inline int tagNumber(CompoundTag const& tag,std::string_view key,int fallback=0) {
     auto it=tag.mTags.find(key);

@@ -1,5 +1,36 @@
 # 更新记录 · Changelog
 
+## 1.1.1 · Minecraft Bedrock 26.60
+
+[下载 · Download](https://github.com/assercre/ContainerPeek/releases/tag/v1.1.1) · [中文指南](README.md) · [English guide](README.en.md)
+
+### 生存版 · 客户端
+
+- `Lamium` 自由摄像机的预览距离从 6 格增加到 **15 格**。人物准星仍为 6 格。
+- 按 **K** 或在设置里关闭预览后，停止预加载贴图和重试，跳过本地容器采样和联机预览内容解码。重新开启后，游戏准星可见时恢复预加载。
+- 镜头静止时，准星和白色描边共用命中结果，减少重复检测、展示架读取和镜头位置发送。移动或转动镜头时重新判断目标。
+
+### 服务器版
+
+- 新增 `cameraDistance`，可设为 1 至 15 格。旧配置没有此项时默认 **15**。想保留旧版 6 格范围，可添加 `"cameraDistance": 6`。`maxDistance` 只控制人物准星。
+- 减少同一区块内的重复查询，以及对未变化的收纳袋内容的重复检查。权限默认仍为仅管理员。
+
+<details>
+<summary>English</summary>
+
+### Survival Client
+
+- `Lamium` Free Camera can now preview targets up to **15 blocks** away, up from six. Your character’s crosshair still reaches six blocks.
+- Switching previews off with **K** or in settings stops texture preloading and retries. The client also skips local container sampling and decoding incoming previews. Preloading resumes when previews are enabled and the in-game crosshair is visible.
+- The crosshair and white outline share a hit test. A stationary camera triggers fewer ray casts, shelf reads and position updates. Moving or turning the camera refreshes the target.
+
+### Server
+
+- The new `cameraDistance` setting accepts 1–15 blocks and defaults to **15** even with an older config. Add `"cameraDistance": 6` to keep the previous range. `maxDistance` now applies only to the character’s aim.
+- Reduced repeated chunk lookups and checks on unchanged bundle contents. The default permission remains operators only.
+
+</details>
+
 ## 1.1.0 · Minecraft Bedrock 26.60
 
 [下载 · Download](https://github.com/assercre/ContainerPeek/releases/tag/v1.1.0) · [中文指南](README.md) · [English guide](README.en.md)

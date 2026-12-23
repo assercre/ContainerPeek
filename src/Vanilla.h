@@ -56,10 +56,18 @@ public:
     // Start non-forced requests on the first gameplay HUD, before receiving
     // a target or server reply. Never draw a warmup quad or retain a texture.
     struct Warmup {
-        unsigned pending=(1u<<paths.size())-1, attempts=0;
+        unsigned pending=0, attempts=0;
         Clock::time_point next{};
+        bool active=false;
+        void setEnabled(bool enabled) {
+            if(enabled==active)return;
+            active=enabled;
+            pending=enabled ? (1u<<paths.size())-1 : 0;
+            attempts=0;
+            next={};
+        }
         bool poll(MinecraftUIRenderContext& context,Clock::time_point now) {
-            if(!pending || attempts>=8 || now<next) return false;
+            if(!active || !pending || attempts>=8 || now<next) return false;
             ++attempts;
             next=now+std::chrono::milliseconds(125);
             Vanilla skin(context,1.f);

@@ -3,11 +3,17 @@
 
 namespace peek {
 using Point=std::array<double,3>;
+inline constexpr double bodyReach=6.;
+inline constexpr double cameraReach=15.;
+// A 3D segment crosses at most ceil(|dx|)+ceil(|dy|)+ceil(|dz|)
+// boundaries. 2*length plus four covers start cells and rounding.
+inline constexpr int sightCellBudget=2*int(cameraReach)+4;
 struct Sight {
     int dim{};
     std::optional<Target> direct;
     Point eye{}, direction{};
     double limit{};
+    bool seamsChecked=false;
 };
 inline Sight sightLine(int dim, std::optional<Target> direct, Point eye, Point direction, double range) {
     double len=std::hypot(direction[0],direction[1],direction[2]);
@@ -17,11 +23,11 @@ inline Sight sightLine(int dim, std::optional<Target> direct, Point eye, Point d
         if (!std::isfinite(eye[i]) || std::abs(eye[i])>31000000) return {dim,direct};
         direction[i]/=len;
     }
-    return {dim,direct,eye,direction,std::min(6.,range)};
+    return {dim,direct,eye,direction,std::min(cameraReach,range)};
 }
 // Intersect only the small unselectable strip between the two chest shapes.
 // Stop at the first real block/entity, even when a chest lies behind it.
-inline bool seamHit(Sight const& ray, Target a, Target b) {
+inline bool seamHit(Sight const& ray, Target a, Target b,double* entry=nullptr) {
     if (ray.limit<=0 || a.dim!=ray.dim || !pairDirection(a,b)) return false;
     constexpr double inset=1./16., gap=inset+0.002;
     bool alongX=a.x!=b.x;
@@ -41,12 +47,13 @@ inline bool seamHit(Sight const& ray, Target a, Target b) {
             if (start>end) return false;
         }
     }
+    if(entry)*entry=start;
     return true;
 }
 // Walk only the crossed cells, never assume that adjacent chests are paired.
 template<class Lookup>
 inline std::optional<Target> resolveSight(Sight const& ray, Lookup&& mateAt) {
-    if (ray.limit<=0) return ray.direct;
+    if (ray.seamsChecked || ray.limit<=0) return ray.direct;
     int cell[3], step[3];
     Point next{}, delta{};
     for (int i=0;i<3;++i) {
@@ -56,7 +63,7 @@ inline std::optional<Target> resolveSight(Sight const& ray, Lookup&& mateAt) {
         delta[i]=std::abs(d)>1.e-9 ? std::abs(1./d) : 100.;
         next[i]=std::abs(d)>1.e-9 ? (cell[i]+(d>0)-ray.eye[i])/d : 100.;
     }
-    for (int visited=0;visited<16;++visited) {
+    for (int visited=0;visited<sightCellBudget;++visited) {
         Target here{ray.dim,cell[0],cell[1],cell[2]};
         if (ray.direct==here) return here;
         for (unsigned dir=1;dir<=4;++dir) {
@@ -74,6 +81,6 @@ inline std::optional<Target> resolveSight(Sight const& ray, Lookup&& mateAt) {
 inline bool matches(Preview const& view,Sight const& sight) {
     if (sight.dim!=view.target.dim) return false;
     if (sight.direct==view.target) return true;
-    return view.mate && (sight.direct==*view.mate || seamHit(sight,view.target,*view.mate));
+    return view.mate && (sight.direct==*view.mate || (!sight.seamsChecked && seamHit(sight,view.target,*view.mate)));
 }
 } // namespace peek

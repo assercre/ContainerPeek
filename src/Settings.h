@@ -12,7 +12,7 @@ struct Settings {
     int toggleKey='K',toggleModifiers=0;
     bool operatorsOnly=true;
     int interval=2;
-    float range=6.f;
+    float range=6.f,cameraRange=15.f;
     void refresh() {
         auto now=Clock::now();
         if (now<next) return;
@@ -48,6 +48,7 @@ struct Settings {
         operatorsOnly=!j.contains("operatorsOnly") || !j["operatorsOnly"].is_boolean() || j["operatorsOnly"].get<bool>();
         interval=int(decimal("intervalTicks",2,1,10));
         range=decimal("maxDistance",6,1,6);
+        cameraRange=decimal("cameraDistance",15,1,15);
         last=modTime;
     }
 };
