@@ -2,6 +2,10 @@
 
 [简体中文](README.md) · [English](README.en.md)
 
+此分支构建基岩版 **26.60** 的首选安装包。基岩版 **26.51** 请使用 [兼容分支的构建说明](https://github.com/assercre/ContainerPeek/blob/compat/26.51/BUILD.md)。
+
+This branch builds the primary **26.60** packages. To build for **26.51**, follow the [compatibility branch instructions](https://github.com/assercre/ContainerPeek/blob/compat/26.51/BUILD.md).
+
 在 Windows x64 上使用 Python 3.11 或更新版本、Visual Studio 2022 C++ 生成工具、Clang-cl、Windows SDK 和匹配的本地实例。设置下面的环境变量，让它们分别指向客户端实例和服务端根目录。每个目录应包含 `bedrock_runtime_data` 和已安装的 LeviLamina。只编译一端时可以跳过另一端的命令。
 
 Use Python 3.11+, Visual Studio 2022 C++ Build Tools with Clang-cl and the Windows SDK on Windows x64. Set the two environment variables to the relevant instance roots. Each root must contain `bedrock_runtime_data` and the matching LeviLamina installation. Skip the other build command if you only need one side.

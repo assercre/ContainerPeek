@@ -1,8 +1,10 @@
 # 更新记录 · Changelog
 
-## 1.1.1 · Minecraft Bedrock 26.60
+## 1.1.1 · Minecraft Bedrock 26.60 / 26.51
 
 [下载 · Download](https://github.com/assercre/ContainerPeek/releases/tag/v1.1.1) · [中文指南](README.md) · [English guide](README.en.md)
+
+首选下载为 **26.60**。新增 [26.51 兼容版](https://github.com/assercre/ContainerPeek/tree/compat/26.51)，模组版本仍为 **1.1.1**。26.51 个人端已通过界面和预览模拟测试，服务端未测试。
 
 ### 生存版 · 客户端
 
@@ -17,6 +19,8 @@
 
 <details>
 <summary>English</summary>
+
+**26.60** remains the primary download. The [26.51 builds](https://github.com/assercre/ContainerPeek/tree/compat/26.51#english) share the **1.1.1** mod version. Client UI and preview simulations passed on the 26.51 build. The 26.51 server build is untested.
 
 ### Survival Client
 

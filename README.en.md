@@ -6,7 +6,11 @@
 
 Aim at a chest to see what's inside. Hold **Left Alt** to move the pointer over a slot and inspect an item. Release the key to look around again. Looking away dismisses the preview. The preview never opens the container or moves items.
 
-## Downloads · Minecraft Bedrock 26.60
+## Downloads · ContainerPeek 1.1.1
+
+Choose the package for your game version. For multiplayer, use matching Bedrock builds on both sides.
+
+### Bedrock 26.60 · Recommended downloads
 
 | Package | Install on | Windows x64 requirements |
 | --- | --- | --- |
@@ -14,6 +18,15 @@ Aim at a chest to see what's inside. Hold **Left Alt** to move the pointer over 
 | **[Server 1.1.1 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-Server-v1.1.1-MC26.60-Windows-x64.zip)** | The server host | BDS 26.60 · LeviLamina 26.60.7 |
 
 **Playing solo?** Install the Survival Client. On a multiplayer server, the host installs Server and each player who wants previews installs the Survival Client. The client works in Creative mode too.
+
+### Compatibility builds for 26.51
+
+Use these packages only with **Bedrock 26.51** and **LeviLamina 26.51.9**. Both packages are **ContainerPeek 1.1.1**. [26.51 guide and source](https://github.com/assercre/ContainerPeek/tree/compat/26.51#english)
+
+| Windows x64 package | Test status |
+| --- | --- |
+| [26.51 Survival Client ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-v1.1.1-MC26.51-Survival-Client-Windows-x64.mcmod) | **Client tested**. UI and preview simulations passed. |
+| [26.51 Server ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-v1.1.1-MC26.51-Server-Windows-x64.zip) | **Server untested**. Build and package checks only. |
 
 ## Changes in 1.1.1
 
@@ -36,11 +49,13 @@ Turn on **Free Camera** in `Lamium` and aim the center crosshair at a chest. A w
 
 ### Dedicated server
 
-1. Enter `stop` in the console. Wait for shutdown and back up the server directory. When updating, keep a copy of `mods/ContainerPeek/config/config.json`.
-2. Extract the Server ZIP into the server root. Check that `mods/ContainerPeek/ContainerPeek.dll` and its sibling `manifest.json` exist. Restore the saved configuration if upgrading.
+The plugin folder is `mods/ContainerPeek/` on **26.60** and `plugins/ContainerPeek/` on **26.51**.
+
+1. Enter `stop` in the console. Wait for shutdown and back up the server directory. When updating, keep a copy of `config/config.json` from the plugin folder.
+2. Extract the Server ZIP into the server root. Check that the plugin folder contains `ContainerPeek.dll` and `manifest.json`. Restore the saved configuration if upgrading.
 3. Review the permission settings below, start the server and test with a player who has the client installed.
 
-Alternatively, use [lip](https://levimc.org/lip/) in a server directory with the matching LeviLamina version. Choose one installation method.
+On **26.60 only**, you can also use [lip](https://levimc.org/lip/) in a server directory with the matching LeviLamina version. Choose one installation method.
 
 ```powershell
 lip install github.com/assercre/ContainerPeek@1.1.1
@@ -58,7 +73,7 @@ lip install github.com/assercre/ContainerPeek@1.1.1
 ### Move and resize the preview
 
 - **Standalone** — Press Esc and choose 容器预览 (Container Preview) at the bottom right. Select 调整布局 (Edit Layout). Use the arrows to switch examples, drag to move the panel and scroll to resize it. Releasing the mouse saves the position. Choose 保存并完成 (Save and Finish) to return to the pause menu.
-- **With `Lamium`** — Press L and select 容器预览 to the left of the search box. Move and resize the panel in HUD 布局 (HUD Layout). The standalone button stays hidden while the integration is active. Tested with `Lamium` 0.11.0.
+- **With `Lamium`** — Press L and select 容器预览 to the left of the search box. Move and resize the panel in HUD 布局 (HUD Layout). The standalone button stays hidden while the integration is active. Integration with `Lamium` 0.11.0 was tested on 26.60. The integration remains unverified on 26.51.
 - **Fine adjustments** — Drag a number horizontally or use the scroll wheel. Hold Shift for larger steps. You can also click a number and type a value. Press Enter to confirm or Esc to cancel.
 
 `Lamium` is optional. When both mods are active, ContainerPeek checks for conflicting shortcuts, and `Lamium` handles shulker box and bundle previews in the inventory. ContainerPeek saves its settings separately.
@@ -72,7 +87,7 @@ lip install github.com/assercre/ContainerPeek@1.1.1
 
 ## Server permissions and compatibility
 
-**Server previews are restricted to operators by default.** Edit `mods/ContainerPeek/config/config.json` on the server. With `"operatorsOnly": false`, players with the client can see inside other players' chests.
+**Server previews are restricted to operators by default.** Edit `config/config.json` in the server plugin folder. With `"operatorsOnly": false`, players with the client can see inside other players' chests.
 
 **Before upgrading**, review `operatorsOnly` in any existing configuration. The server uses the client’s camera position and direction to check the target in the current dimension. The camera can travel any distance from the player. If your old configuration has no `cameraDistance` entry, the new default is 15 blocks. Add `"cameraDistance": 6` to keep the old range. Authorized players can see inside containers beyond their character’s line of sight. ContainerPeek does not check land claims or chest locks.
 
