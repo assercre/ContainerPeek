@@ -25,8 +25,8 @@
 
 | 安装包 · Windows x64 | 测试状态 |
 | --- | --- |
-| [26.51 个人生存版 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-v1.1.1-MC26.51-Survival-Client-Windows-x64.mcmod) | **个人端已测试**，界面和预览模拟测试通过 |
-| [26.51 服务器版 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-v1.1.1-MC26.51-Server-Windows-x64.zip) | **服务端未测试**，仅完成编译和包校验 |
+| [26.51 个人生存版 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-Survival-Client-v1.1.1-MC26.51-Windows-x64.mcmod) | **个人端已测试**，界面和预览模拟测试通过 |
+| [26.51 服务器版 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-Server-v1.1.1-MC26.51-Windows-x64.zip) | **服务端未测试**，仅完成编译和包校验 |
 
 ## 1.1.1 更新
 

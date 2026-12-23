@@ -25,8 +25,8 @@ Use these packages only with **Bedrock 26.51** and **LeviLamina 26.51.9**. Both 
 
 | Windows x64 package | Test status |
 | --- | --- |
-| [26.51 Survival Client ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-v1.1.1-MC26.51-Survival-Client-Windows-x64.mcmod) | **Client tested**. UI and preview simulations passed. |
-| [26.51 Server ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-v1.1.1-MC26.51-Server-Windows-x64.zip) | **Server untested**. Build and package checks only. |
+| [26.51 Survival Client ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-Survival-Client-v1.1.1-MC26.51-Windows-x64.mcmod) | **Client tested**. UI and preview simulations passed. |
+| [26.51 Server ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-Server-v1.1.1-MC26.51-Windows-x64.zip) | **Server untested**. Build and package checks only. |
 
 ## Changes in 1.1.1
 
