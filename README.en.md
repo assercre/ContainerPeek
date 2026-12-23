@@ -6,6 +6,8 @@
 
 Aim at a chest to see what's inside. Hold **Left Alt** to move the pointer over a slot and inspect an item. Release the key to look around again. Looking away dismisses the preview. The preview never opens the container or moves items.
 
+![ContainerPeek illustration of a crosshair on a closed chest with a preview of its contents above it](assets/containerpeek.jpg)
+
 ## Downloads · ContainerPeek 1.1.1
 
 Choose the package for your game version. For multiplayer, use matching Bedrock builds on both sides.
