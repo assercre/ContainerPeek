@@ -5,7 +5,7 @@ import json
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parent
-OUT = ROOT / ".build" / "release"
+OUT = ROOT / ".build" / "release" / "v1.0.0"
 
 
 def package(side):
@@ -14,7 +14,8 @@ def package(side):
     client = side == "client"
     name = "Survival-Client" if client else "Server"
     ext = "mcmod" if client else "zip"
-    target = OUT / f"ContainerPeek-{name}-{version}-Windows-x64.{ext}"
+    display = version.removesuffix(".0")
+    target = OUT / f"ContainerPeek-{name}-v{display}-MC26.60-Windows-x64.{ext}"
     prefix = "" if client else "mods/ContainerPeek/"
     entries = {
         "ContainerPeek.dll": ROOT / ".build" / side / "ContainerPeek.dll",

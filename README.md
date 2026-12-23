@@ -1,19 +1,19 @@
 > 本mod全程用ai制作，我只是提供思路，本人神魔都不懂
 
-# ContainerPeek · 容器预览
+# ContainerPeek 1.0 · 容器预览
 
 **简体中文** · [English](README.en.md) · [版本说明](CHANGELOG.md)
 
-准星对准箱子就能看到里面的物品。按住 **左 Alt**，把鼠标移到物品上查看详情。松开后恢复视角，移开准星即隐藏预览。整个过程不打开容器，不移动物品。
+把准星移到箱子上，格子里的物品和数量就会显示在屏幕上。移开准星，预览自动收起。按住 **左 Alt** 查看物品详情，松开后继续转动视角。整个过程不会打开箱子，也不会取出物品。
 
-## 下载
+## 下载 · Minecraft 基岩版 26.60
 
 | 安装包 | 谁需要安装 | 已测试环境 · Windows x64 |
 | --- | --- | --- |
-| **[生存版 · 个人客户端 1.9.8 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.9.8/ContainerPeek-Survival-Client-1.9.8-Windows-x64.mcmod)** | 单人玩家、联机玩家 | 基岩版 1.26.60.05 · LeviLamina 26.60.14 |
-| **[服务器版 · 服务端插件 1.3.0 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.9.8/ContainerPeek-Server-1.3.0-Windows-x64.zip)** | 基岩版专用服务器服主 | BDS 1.26.60.6 · LeviLamina 26.60.7 |
+| **[生存版 · Survival Client 1.0 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.0.0/ContainerPeek-Survival-Client-v1.0-MC26.60-Windows-x64.mcmod)** | 单人玩家、联机玩家 | 基岩版 26.60 · LeviLamina 26.60.14 |
+| **[服务器版 · Server 1.0 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.0.0/ContainerPeek-Server-v1.0-MC26.60-Windows-x64.zip)** | 基岩版专用服务器服主 | BDS 26.60 · LeviLamina 26.60.7 |
 
-单人只下载**生存版**。联机时，服主安装**服务器版**，需要预览的玩家各自安装**生存版**。生存版也能在创造模式使用。两个安装包各有自己的版本号，放在同一份 [v1.9.8 发布页](https://github.com/assercre/ContainerPeek/releases/tag/v1.9.8) 中。
+**单人只装生存版。** 联机时，服主安装服务器版，想使用预览的玩家安装生存版。生存版也支持创造模式。
 
 ## 安装
 
@@ -32,7 +32,7 @@
 也可在已安装匹配版本 LeviLamina 的服务端根目录通过 [lip](https://levimc.org/zh-Hans/lip/) 安装。手动安装和包管理器安装任选一种。
 
 ```powershell
-lip install github.com/assercre/ContainerPeek@1.9.8
+lip install github.com/assercre/ContainerPeek@1.0.0
 ```
 
 ## 使用与设置
@@ -44,9 +44,13 @@ lip install github.com/assercre/ContainerPeek@1.9.8
 | 按 K | 切换预览。可在「开关键」重新绑定，也支持 Ctrl、Shift、Alt 组合键 |
 | 直接打开背包或箱子 | 悬停潜影盒即可看格子，无需按左 Alt。正常拾取动画保留 |
 
-**独立使用**　进入世界后按 Esc，在暂停菜单右下角打开「容器预览」。进入「调整布局」后可切换容器示例、拖动定位、滚轮缩放，松手自动保存位置。「保存并完成」回到暂停菜单。数值可左右拖动、滚轮微调或点击输入，Enter 确认，Esc 撤销，Shift 加速。
+### 调整布局
 
-**搭配 Lamium**　已测试 Lamium 0.11.0。按 L 打开 Lamium，从搜索框左侧进入「容器预览」。在「HUD 布局」中选择容器预览，切换示例、移动和缩放。启用 Lamium 后独立入口隐藏，会检查快捷键冲突。背包里的潜影盒和收纳袋预览沿用 Lamium。ContainerPeek 独立安装，设置保存在自己的目录。
+- **独立使用**　按 Esc，在暂停菜单右下角打开「容器预览」，选择「调整布局」。用左右箭头切换示例，拖动预览框改变位置，滚轮调整大小。松手后自动保存位置，点「保存并完成」返回暂停菜单。
+- **搭配 `Lamium`**　按 L，从搜索框左侧打开「容器预览」。要移动或缩放预览框，进入「HUD 布局」并选中它。此时暂停菜单里的独立入口会隐藏。已测试 `Lamium` 0.11.0。
+- **精确调节**　左右拖动数字或滚动鼠标滚轮，按住 Shift 可加快调整。也可以点击数字直接输入，按 Enter 确认，按 Esc 撤销。
+
+`Lamium` 是可选模组。两款模组一起使用时，ContainerPeek 会检查快捷键冲突，背包里的潜影盒和收纳袋仍由 `Lamium` 展示。ContainerPeek 单独保存自己的设置。
 
 ## 支持的容器
 
@@ -57,7 +61,7 @@ lip install github.com/assercre/ContainerPeek@1.9.8
 
 ## 服主权限与兼容性
 
-**公开下载的服务器版默认仅允许管理员预览。** 在服务端的 `mods/ContainerPeek/config/config.json` 中调整。设为 `"operatorsOnly": false` 后，所有安装配套客户端的玩家都能看到范围内其他玩家箱子的内容。插件未接入领地或锁箱权限，请按服务器规则决定是否开放。
+**服务器版默认仅管理员可预览。** 在服务端的 `mods/ContainerPeek/config/config.json` 中调整。设为 `"operatorsOnly": false` 后，装有生存版的普通玩家也能查看附近的箱子，包括其他玩家的箱子。插件未接入领地或锁箱权限，请按服务器规则决定是否开放。
 
 | 设置项 | 发布包默认值 | 说明 |
 | --- | --- | --- |
@@ -66,10 +70,10 @@ lip install github.com/assercre/ContainerPeek@1.9.8
 | `maxDistance` | `6` | 最大距离，1 至 6 格 |
 | `intervalTicks` | `2` | 检查间隔，1 至 10 个游戏刻 |
 
-- 客户端 1.9.8 可连接服务端插件 1.2.0 查看基础容器。联机查看新增方块、实体和收纳袋内容，请使用服务端插件 1.3.0。
+- 联机查看方块、实体和收纳袋内容时，建议客户端和服务器都使用 ContainerPeek 1.0。
 - 普通远程箱子的内部内容需要服务器配合。只有客户端时，部分已同步的展示框、展示架仍可预览。服务器权限只控制由插件发送的内容。
 - 界面使用当前资源包中的贴图，贴图尚未就绪时以纯色格子过渡。内置设置界面为中文。尚未验证其他游戏版本、其他加载器版本、移动端或主机平台。
 
-若没有预览，先确认 K 已开启、距离不超过服务器设置，再检查两端版本和权限。只在联机时失效，可让服主检查是否加载了服务端插件。
+如果对准箱子后没看到预览，先按 K 查看开关状态，再靠近箱子重试。单人正常、联机不显示时，请服主检查服务端插件是否已加载，以及你是否有预览权限。
 
 [构建与校验](BUILD.md) · [第三方声明](THIRD_PARTY_NOTICES.txt)

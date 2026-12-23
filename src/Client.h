@@ -362,7 +362,7 @@ public:
         std::filesystem::create_directories(dir,ec);
         status=ec ? std::filesystem::path{} : dir/"status.log";
         logged=0;more=0;
-        note(0,"ContainerPeek 1.9.8 client");
+        note(0,"ContainerPeek 1.0.0 client");
         hotkey=bus.emplaceListener<KeyInputEvent>([this](auto& e){keyEvent(e);},EventPriority::Low);
         messages.open(*this);
         mouse=bus.emplaceListener<MouseInputEvent>([this](auto& e){

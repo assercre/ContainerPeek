@@ -1,19 +1,19 @@
 > This mod was made entirely with AI. I just supplied the ideas. I don’t know how to code any of this.
 
-# ContainerPeek
+# ContainerPeek 1.0
 
 [简体中文](README.md) · **English** · [Release notes](CHANGELOG.md)
 
 Aim at a chest to see what's inside. Hold **Left Alt** to move the pointer over a slot and inspect an item. Release the key to look around again. Looking away dismisses the preview. The preview never opens the container or moves items.
 
-## Downloads
+## Downloads · Minecraft Bedrock 26.60
 
 | Package | Install on | Tested on Windows x64 |
 | --- | --- | --- |
-| **[Survival · Player client 1.9.8 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.9.8/ContainerPeek-Survival-Client-1.9.8-Windows-x64.mcmod)** | Each player's PC, including single-player | Bedrock 1.26.60.05 · LeviLamina 26.60.14 |
-| **[Server · Dedicated server 1.3.0 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.9.8/ContainerPeek-Server-1.3.0-Windows-x64.zip)** | The server host | BDS 1.26.60.6 · LeviLamina 26.60.7 |
+| **[Survival Client 1.0 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.0.0/ContainerPeek-Survival-Client-v1.0-MC26.60-Windows-x64.mcmod)** | Each player's PC, including single-player | Bedrock 26.60 · LeviLamina 26.60.14 |
+| **[Server 1.0 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.0.0/ContainerPeek-Server-v1.0-MC26.60-Windows-x64.zip)** | The server host | BDS 26.60 · LeviLamina 26.60.7 |
 
-**Single-player** only needs the Survival client. **Multiplayer** needs the Server plugin on the host and the Survival client on each PC that uses previews. The client also works in Creative. Both builds are part of [release v1.9.8](https://github.com/assercre/ContainerPeek/releases/tag/v1.9.8) and have independent version numbers.
+**Playing solo?** Install the Survival Client. On a multiplayer server, the host installs Server and each player who wants previews installs the Survival Client. The client works in Creative mode too.
 
 ## Installation
 
@@ -32,7 +32,7 @@ Aim at a chest to see what's inside. Hold **Left Alt** to move the pointer over 
 Alternatively, use [lip](https://levimc.org/lip/) in a server directory with the matching LeviLamina version. Choose one installation method.
 
 ```powershell
-lip install github.com/assercre/ContainerPeek@1.9.8
+lip install github.com/assercre/ContainerPeek@1.0.0
 ```
 
 ## Controls and layout
@@ -44,9 +44,13 @@ lip install github.com/assercre/ContainerPeek@1.9.8
 | Press K | Toggle previews. Rebind under 开关键. Ctrl, Shift and Alt combinations are supported. |
 | Open your inventory or a chest | Hover over a shulker box to see its grid without Left Alt. Normal pickup animations remain enabled. |
 
-**Standalone** — Press Esc in a world and choose 容器预览 (Container Preview) at the bottom right. Open 调整布局 (Edit Layout), switch sample containers, drag to move and scroll to scale. Positions save on release. 保存并完成 (Save and Finish) returns to the pause menu. For numeric fields, drag horizontally, scroll or click to type. Enter confirms, Esc cancels and Shift speeds up adjustments.
+### Move and resize the preview
 
-**With Lamium** — Tested with Lamium 0.11.0. Press L and select 容器预览 to the left of the search box. In HUD 布局 (HUD Layout), select the preview, switch samples, drag or scale it. The standalone button is hidden while Lamium is active. ContainerPeek checks for conflicting shortcuts and keeps its settings separate. Lamium handles inventory previews for shulker boxes and bundles.
+- **Standalone** — Press Esc and choose 容器预览 (Container Preview) at the bottom right. Select 调整布局 (Edit Layout). Use the arrows to switch examples, drag to move the panel and scroll to resize it. Releasing the mouse saves the position. Choose 保存并完成 (Save and Finish) to return to the pause menu.
+- **With `Lamium`** — Press L and select 容器预览 to the left of the search box. Move and resize the panel in HUD 布局 (HUD Layout). The standalone button stays hidden while the integration is active. Tested with `Lamium` 0.11.0.
+- **Fine adjustments** — Drag a number horizontally or use the scroll wheel. Hold Shift for larger steps. You can also click a number and type a value. Press Enter to confirm or Esc to cancel.
+
+`Lamium` is optional. When both mods are active, ContainerPeek checks for conflicting shortcuts, and `Lamium` handles shulker box and bundle previews in the inventory. ContainerPeek saves its settings separately.
 
 ## What you can inspect
 
@@ -57,7 +61,7 @@ lip install github.com/assercre/ContainerPeek@1.9.8
 
 ## Server permissions and compatibility
 
-**The public Server download defaults to operators only.** Edit `mods/ContainerPeek/config/config.json` on the server. With `"operatorsOnly": false`, every player with the client can see inside nearby containers, including other players' chests. ContainerPeek does not check land claims or chest locks.
+**Server previews are restricted to operators by default.** Edit `mods/ContainerPeek/config/config.json` on the server. With `"operatorsOnly": false`, players with the client can see inside nearby containers, including other players' chests. ContainerPeek does not check land claims or chest locks.
 
 | Setting | Packaged default | Purpose |
 | --- | --- | --- |
@@ -66,7 +70,7 @@ lip install github.com/assercre/ContainerPeek@1.9.8
 | `maxDistance` | `6` | Range in blocks, from 1 to 6 |
 | `intervalTicks` | `2` | Check interval, from 1 to 10 game ticks |
 
-- Client 1.9.8 can display basic containers from Server 1.2.0. Server 1.3.0 adds support for more blocks, entities and bundle contents in multiplayer.
+- For multiplayer previews of blocks, entities and bundle contents, use ContainerPeek 1.0 on both sides.
 - Remote chest contents require the server plugin. Some item frames and shelves can use data already synchronized to the client. Server permissions only govern data sent by this plugin.
 - The preview uses textures from the active resource pack and simple colored slots while textures load. The settings UI is in Chinese. Other game and loader versions, mobile devices and consoles are untested.
 

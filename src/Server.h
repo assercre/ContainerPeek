@@ -139,7 +139,7 @@ public:
         diagnostics=ec ? std::filesystem::path{} : dir/"status.log";
         stages=0;
         counter=0;
-        note(0,"ContainerPeek 1.3.0 server");
+        note(0,"ContainerPeek 1.0.0 server");
         channel=registerChannel(nullptr);
         if (!channel) { note(14,"registration failed"); return false; }
         options.refresh();
