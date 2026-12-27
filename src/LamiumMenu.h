@@ -376,8 +376,9 @@ class Integration {
             card(r);
             optionGlyph(symbol,map({r.x+5,r.y,8,r.h}),on?0xb2e6c6:0xa0adb8,rect);
             label(map({r.x+18,r.y,r.w-56,r.h}),name,ink,false,.94f,13);
-            rect(map({r.x+r.w-35,r.y+3,29,14}),on?(standalone?0x487d31:0x237456):0x16191f);
-            rect(map({r.x+r.w-(on?20:34),r.y+4,13,12}),on?0xf0ffe6:0x9299a2);
+            float switchY=r.y+std::floor((r.h-14)*.5f);
+            rect(map({r.x+r.w-35,switchY,29,14}),on?(standalone?0x487d31:0x237456):0x16191f);
+            rect(map({r.x+r.w-(on?20:34),switchY+1,13,12}),on?0xf0ffe6:0x9299a2);
         };
         rect(map({0,0,404,247}),standalone?0x111214:0x566372);
         rect(map({1,1,402,245}),standalone?0x2b2c30:0x141a22);

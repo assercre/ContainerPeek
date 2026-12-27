@@ -1,3 +1,40 @@
+# ContainerPeek 2.0.8 · 基岩版 1.26.60
+
+## 生物头顶血条
+
+进入 **进阶设置 → 功能扩展 → 第 4 页「村庄与生物」**，在右栏「优先显示血量」下方打开 **生物头顶血条**，再回到设置主页点「保存并完成」。
+
+- **默认关闭**，右下角预览框和 Lamium 的原有血量设置保持不变。旧配置和四张设置卡都能沿用。
+- **开启后**，视野内已加载的动物、怪物和村民会在头顶显示血条，无需瞄准。头顶已绘制时，预览框省去该生物的血量行，其他信息保留。头顶超出画面时，预览框按原设置显示。
+- 不为玩家、盔甲架、隐身或已死亡的生物绘制。按 K 关闭整个预览时，头顶血条也会隐藏。
+- 头顶血量来自个人端可读取的数据。联机时，服务器未同步的血量可能缺失或延迟。此开关不会向服务器索取整片区域的生物数据。
+
+> [!TIP]
+> **性能优化**
+>
+> 关闭时停止血条扫描。开启后，每 125 毫秒更新一次生物列表，每帧最多做 10 次遮挡检查，再把血条合并绘制。密集区域的血条会分批出现或消失。
+
+## 分版本下载
+
+本次将 8 套个人端和服务端拆分为 8 个正式版本。按游戏版本选择，同一行的两端配套使用。原 2.0.0 文件和标签保留。新装服务端默认仅管理员使用服务端预览，升级请保留原配置。
+
+| 基岩版 | 独立发布页 | 个人端 · LL | 服务端 · LL | 服务端目录 | 校验 |
+|---|---|---|---|---|---|
+| **1.26.60.05** | [2.0.8](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.8) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.8/ContainerPeek-Survival-Client-v2.0.8-MC26.60-Windows-x64.mcmod) · 26.60.14 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.8/ContainerPeek-Server-v2.0.8-MC26.60-Windows-x64.zip) · 26.60.7 | mods | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.8/SHA256SUMS.txt) |
+| **1.26.51.01** | [2.0.7](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.7) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.7/ContainerPeek-Survival-Client-v2.0.7-MC26.51-Windows-x64.mcmod) · 26.51.9 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.7/ContainerPeek-Server-v2.0.7-MC26.51-Windows-x64.zip) · 26.51.9 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.7/SHA256SUMS.txt) |
+| **1.26.40.05** | [2.0.6](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.6) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.6/ContainerPeek-Survival-Client-v2.0.6-MC26.40-Windows-x64.mcmod) · 26.40.6 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.6/ContainerPeek-Server-v2.0.6-MC26.40-Windows-x64.zip) · 26.40.6 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.6/SHA256SUMS.txt) |
+| **1.26.32.02** | [2.0.5](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.5) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.5/ContainerPeek-Survival-Client-v2.0.5-MC26.32-Windows-x64.mcmod) · 26.32.4 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.5/ContainerPeek-Server-v2.0.5-MC26.32-Windows-x64.zip) · 26.32.4 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.5/SHA256SUMS.txt) |
+| **1.26.20.04** | [2.0.4](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.4) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.4/ContainerPeek-Survival-Client-v2.0.4-MC26.20-Windows-x64.mcmod) · 26.20.7 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.4/ContainerPeek-Server-v2.0.4-MC26.20-Windows-x64.zip) · 26.20.7 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.4/SHA256SUMS.txt) |
+| **1.26.10.04** | [2.0.3](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.3) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.3/ContainerPeek-Survival-Client-v2.0.3-MC26.10-Windows-x64.mcmod) · 26.10.14 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.3/ContainerPeek-Server-v2.0.3-MC26.10-Windows-x64.zip) · 26.10.14 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.3/SHA256SUMS.txt) |
+| **1.21.132.01** | [2.0.2](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.2) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.2/ContainerPeek-Survival-Client-v2.0.2-MC1.21.132-Windows-x64.mcmod) · 1.9.9 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.2/ContainerPeek-Server-v2.0.2-MC1.21.132-Windows-x64.zip) · 1.9.9 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.2/SHA256SUMS.txt) |
+| **1.21.124.02** | [2.0.1](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.1) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.1/ContainerPeek-Survival-Client-v2.0.1-MC1.21.124-Windows-x64.mcmod) · 1.8.0-rc.2 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.1/ContainerPeek-Server-v2.0.1-MC1.21.124-Windows-x64.zip) · 1.8.0-rc.2 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.1/SHA256SUMS.txt) |
+
+1.26.60 是唯一做过大范围实机测试的游戏版本。本次服务端包已在独立 BDS 中验证加载、运行与退出。新头顶血条已通过场景模拟，尚未做详细实机测试。建议留意村民密集区的帧率、快速切换大箱子、拆箱瞬间和长时间停留设置页的表现。
+
+[提交问题与游戏截图](https://github.com/assercre/ContainerPeek/issues/new?template=bug_report.yml)
+
+---
+
 # ContainerPeek 2.0.0 · 容器预览
 
 **Windows x64 · 8 个游戏版本 · 8 套个人端与服务端**

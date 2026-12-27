@@ -18,19 +18,22 @@ struct Tools {
     // Client presentation only. The legacy wire mask still ends at bit 52.
     bool showChiefBed=false;
     bool preferPreviewHealth=false;
+    bool overheadHealth=false;
     // A separate target HUD should only suppress the preview's own health row
     // when both are showing the same mob and the user has left priority off.
-    bool previewHealth(bool allowHealth,bool lamiumOnTarget)const{
-        return allowHealth && (preferPreviewHealth || !lamiumOnTarget);
+    bool previewHealth(bool allowHealth,bool lamiumOnTarget,bool barDrawn=false)const{
+        return allowHealth && !(overheadHealth && barDrawn) && (preferPreviewHealth || !lamiumOnTarget);
     }
     bool on(int id)const{
         if(id==53)return showChiefBed;
         if(id==54)return preferPreviewHealth;
+        if(id==55)return overheadHealth;
         return enabled(flags&activeToolMask,id);
     }
     void flip(int id){
         if(id==53)showChiefBed=!showChiefBed;
         else if(id==54)preferPreviewHealth=!preferPreviewHealth;
+        else if(id==55)overheadHealth=!overheadHealth;
         else flags^=bit(id)&activeToolMask;
     }
     bool operator==(Tools const&)const=default;

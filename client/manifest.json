@@ -3,7 +3,7 @@
   "entry": "ContainerPeek.dll",
   "type": "native",
   "platform": "client",
-  "version": "2.0.0",
+  "version": "2.0.8",
   "optionalDependencies": [ { "name": "Lamium" } ],
   "description": "容器预览 · 对准就能看容器和装置状态。支持五种语言、设置悬停说明和 Lamium 自由摄像机。适用于基岩版 26.60。"
 }
