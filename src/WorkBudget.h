@@ -64,10 +64,24 @@ struct Ray {
     Stamp stamp{};
     std::optional<camera::Pose> pose;
     Sight ray;
+    int reach{};
+    bool steady{};
     template<class Cast>
-    Sight trace(uint64_t life,uint64_t tick,Clock::time_point now,camera::Pose const& p,Cast&& cast){
-        if(pose && generation==life && stamp.current(tick,now) && same(*pose,p))return ray;
-        ray=cast();generation=life;stamp={tick,now};pose=p;
+    Sight trace(uint64_t life,uint64_t tick,Clock::time_point now,camera::Pose const& p,Cast&& cast,int range=0){
+        // Only extend the interval after TWO equal samples. Moving the camera,
+        // changing distance, rotating even slightly or aiming at an entity
+        // bypasses the slower path. The UI and outline reuse exactly one ray.
+        bool unchanged=pose && generation==life && reach==range && same(*pose,p);
+        if(unchanged){
+            if(stamp.current(tick,now))return ray;
+            if(steady && tick>=stamp.tick && tick-stamp.tick<2 && now>=stamp.at &&
+               now-stamp.at<std::chrono::milliseconds(100))return ray;
+        }
+        auto next=cast();
+        steady=unchanged && now>stamp.at && now-stamp.at<std::chrono::milliseconds(125) &&
+               tick>=stamp.tick && next.direct==ray.direct && next.limit==ray.limit &&
+               (!next.direct || !entityTarget(*next.direct));
+        ray=next;generation=life;stamp={tick,now};pose=p;reach=range;
         return ray;
     }
 };

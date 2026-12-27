@@ -17,6 +17,8 @@ class Vanilla {
     using Texture=std::shared_ptr<BedrockTextureData const>;
     MinecraftUIRenderContext& ui;
     float alpha;
+    Style const* style=nullptr;
+    unsigned tint=0,slotTint=0;
     static constexpr std::array<std::string_view,6> paths{
         "textures/ui/dialog_background_opaque","textures/ui/cell_image",
         "textures/ui/flame_empty_image","textures/ui/flame_full_image",
@@ -43,8 +45,8 @@ class Vanilla {
         if (width<=0 || height<=0) return;
         ui.drawImage(t->mClientTexture.get(),{x,y},{width,height},{u,v},{du,dv},false);
     }
-    void flush() {
-        ui.flushImages(mce::Color{1.f,1.f,1.f,1.f},alpha,HashedString{"ui_textured_and_glcolor"});
+    void flush(unsigned rgb=0xffffff) {
+        ui.flushImages(mce::Color{((rgb>>16)&255)/255.f,((rgb>>8)&255)/255.f,(rgb&255)/255.f,1.f},alpha,HashedString{"ui_textured_and_glcolor"});
     }
     void nine(Texture const& tex,float x,float y,float w,float h,float b,float edge) {
         float X[]{x,x+b,x+w-b,x+w},Y[]{y,y+b,y+h-b,y+h},uv[]{0,edge,1-edge,1};
@@ -76,6 +78,17 @@ public:
             return true;
         }
     };
+    template<class Box,size_t N>
+    bool glyphs(std::string_view path,std::array<Box,N> const& boxes,int count){
+        auto tex=load(path);
+        if(!tex)return false;
+        for(int i=0;i<count;++i){
+            auto const& r=boxes[i];
+            image(tex,r.x,r.y,r.w,r.h);
+        }
+        flush();
+        return true;
+    }
     bool glyph(std::string_view path,float x,float y,float w,float h) {
         auto tex=load(path);
         if(!tex) return false;
@@ -92,21 +105,50 @@ public:
         ui.flushImages(mce::Color{1,1,1,1},1.f,HashedString{"ui_crosshair"});
         return true;
     }
+    // The panel is tinted independently. Leave resource-pack cells at
+    // their source color except for the pre-existing shulker dye treatment.
+    void theme(Style const* appearance,unsigned color,unsigned cellColor) {
+        style=appearance;tint=color;slotTint=cellColor;
+    }
+    void theme(Style const* appearance,unsigned color) {theme(appearance,color,color);}
     bool panel(Grid const& g) {
-        auto bg=load(paths[0]);
+        Texture bg;
+        if(style && !style->panel.empty()) bg=load(style->panel);
+        if(!bg)bg=load(paths[0]);
         if(!bg) return false;
         nine(bg,g.x,g.y,g.w,g.h,4*g.k,.25f);
-        flush();
+        flush(tint?mix(0xffffff,tint,37):0xffffff);
         return true;
     }
-    bool slots(Grid const& g,int count,bool oven) {
-        auto cell=load(paths[1]);
+    bool slots(Grid const& g,int count,bool oven,bool joined=false) {
+        Texture cell;
+        if(style && !style->cell.empty())cell=load(style->cell);
+        bool standard=!cell || style->cell==paths[1];
+        if(!cell && (!style || style->cell!=paths[1]))cell=load(paths[1]);
         if (!cell) return false;
-        for(int i=0;i<count;++i) {
+        // The standard cell has a flat center and a one-unit bevel. Sample
+        // these in strips for both regular and nested storage grids. Retain
+        // the full nine-slice for custom cell art and non-grid layouts.
+        if(joined && standard && !oven && g.columns>1 && g.rows>0 &&
+           count==g.columns*g.rows && count>=4){
+            auto first=slotCell(g,0,false);
+            float x=first.x,y=first.y,k=g.k,w=first.size*g.columns,h=first.size*g.rows;
+            image(cell,x,y,w,h,.2f,.2f,.6f,.6f);
+            for(int col=0;col<g.columns;++col){
+                float at=x+col*first.size;
+                image(cell,at,y,k,h,0,.2f,.2f,.6f);
+                image(cell,at+17*k,y,k,h,.8f,.2f,.2f,.6f);
+            }
+            for(int row=0;row<g.rows;++row){
+                float at=y+row*first.size;
+                image(cell,x,at,w,k,.2f,0,.6f,.2f);
+                image(cell,x,at+17*k,w,k,.2f,.8f,.6f,.2f);
+            }
+        }else for(int i=0;i<count;++i) {
             auto c=slotCell(g,i,oven);
             nine(cell,c.x,c.y,c.size,c.size,g.k,.2f);
         }
-        flush();
+        flush(slotTint?mix(0xffffff,slotTint,13):0xffffff);
         return true;
     }
     bool gauges(Grid const& g,Furnace state) {

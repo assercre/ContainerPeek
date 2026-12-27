@@ -1,120 +1,45 @@
-> This mod was made entirely with AI. I just supplied the ideas. I don’t know how to code any of this.
+# ContainerPeek 2.0.0 · Bedrock Edition
 
-# ContainerPeek 1.1.1
+[简体中文](README.md) · **English** · [Build instructions](BUILD.md)
 
-[简体中文](README.md) · **English** · [In-game screenshots](#in-game-screenshots) · [Release notes](CHANGELOG.md)
+Aim at a chest to see its slots, item counts and remaining space without opening it. Check villager beds and workstations, inspect hoppers, and track mob conversions. Hold **Left Alt** for details, **F8** to pin, **J** for links, and **K** to toggle previews.
 
-Aim at a chest to see what's inside. Hold **Left Alt** to move the pointer over a slot and inspect an item. Release the key to look around again. Looking away dismisses the preview. The preview never opens the container or moves items.
+![ContainerPeek](assets/containerpeek.jpg)
 
-![ContainerPeek illustration of a crosshair on a closed chest with a preview of its contents above it](assets/containerpeek.jpg)
+## Downloads for Windows x64
 
-## Downloads · ContainerPeek 1.1.1
+Install one client package for single player. In multiplayer, the host needs the server package in the same row for live inventory and villager data. LL means LeviLamina.
 
-Choose the package for your game version. For multiplayer, use matching Bedrock builds on both sides.
+| Game build | Client · LL | BDS · LL | Server folder | Source |
+|---|---|---|---|---|
+| **1.26.60.05** | [.mcmod ↓](https://github.com/assercre/ContainerPeek/releases/download/v2.0.0/ContainerPeek-Survival-Client-v2.0.0-MC26.60-Windows-x64.mcmod) · 26.60.14 | [.zip ↓](https://github.com/assercre/ContainerPeek/releases/download/v2.0.0/ContainerPeek-Server-v2.0.0-MC26.60-Windows-x64.zip) · 26.60.7 | `mods/ContainerPeek/` | [2.0.0](https://github.com/assercre/ContainerPeek/tree/v2.0.0) |
+| **1.26.51.01** | [.mcmod ↓](https://github.com/assercre/ContainerPeek/releases/download/v2.0.0/ContainerPeek-Survival-Client-v2.0.0-MC26.51-Windows-x64.mcmod) · 26.51.9 | [.zip ↓](https://github.com/assercre/ContainerPeek/releases/download/v2.0.0/ContainerPeek-Server-v2.0.0-MC26.51-Windows-x64.zip) · 26.51.9 | `plugins/ContainerPeek/` | [2.0.0-mc26.51](https://github.com/assercre/ContainerPeek/tree/v2.0.0-mc26.51) |
+| **1.26.40.05** | [.mcmod ↓](https://github.com/assercre/ContainerPeek/releases/download/v2.0.0/ContainerPeek-Survival-Client-v2.0.0-MC26.40-Windows-x64.mcmod) · 26.40.6 | [.zip ↓](https://github.com/assercre/ContainerPeek/releases/download/v2.0.0/ContainerPeek-Server-v2.0.0-MC26.40-Windows-x64.zip) · 26.40.6 | `plugins/ContainerPeek/` | [2.0.0-mc26.40](https://github.com/assercre/ContainerPeek/tree/v2.0.0-mc26.40) |
+| **1.26.32.02** | [.mcmod ↓](https://github.com/assercre/ContainerPeek/releases/download/v2.0.0/ContainerPeek-Survival-Client-v2.0.0-MC26.32-Windows-x64.mcmod) · 26.32.4 | [.zip ↓](https://github.com/assercre/ContainerPeek/releases/download/v2.0.0/ContainerPeek-Server-v2.0.0-MC26.32-Windows-x64.zip) · 26.32.4 | `plugins/ContainerPeek/` | [2.0.0-mc26.32](https://github.com/assercre/ContainerPeek/tree/v2.0.0-mc26.32) |
+| **1.26.20.04** | [.mcmod ↓](https://github.com/assercre/ContainerPeek/releases/download/v2.0.0/ContainerPeek-Survival-Client-v2.0.0-MC26.20-Windows-x64.mcmod) · 26.20.7 | [.zip ↓](https://github.com/assercre/ContainerPeek/releases/download/v2.0.0/ContainerPeek-Server-v2.0.0-MC26.20-Windows-x64.zip) · 26.20.7 | `plugins/ContainerPeek/` | [2.0.0-mc26.20](https://github.com/assercre/ContainerPeek/tree/v2.0.0-mc26.20) |
+| **1.26.10.04** | [.mcmod ↓](https://github.com/assercre/ContainerPeek/releases/download/v2.0.0/ContainerPeek-Survival-Client-v2.0.0-MC26.10-Windows-x64.mcmod) · 26.10.14 | [.zip ↓](https://github.com/assercre/ContainerPeek/releases/download/v2.0.0/ContainerPeek-Server-v2.0.0-MC26.10-Windows-x64.zip) · 26.10.14 | `plugins/ContainerPeek/` | [2.0.0-mc26.10](https://github.com/assercre/ContainerPeek/tree/v2.0.0-mc26.10) |
+| **1.21.132.01** | [.mcmod ↓](https://github.com/assercre/ContainerPeek/releases/download/v2.0.0/ContainerPeek-Survival-Client-v2.0.0-MC1.21.132-Windows-x64.mcmod) · 1.9.9 | [.zip ↓](https://github.com/assercre/ContainerPeek/releases/download/v2.0.0/ContainerPeek-Server-v2.0.0-MC1.21.132-Windows-x64.zip) · 1.9.9 | `plugins/ContainerPeek/` | [2.0.0-mc1.21.132](https://github.com/assercre/ContainerPeek/tree/v2.0.0-mc1.21.132) |
+| **1.21.124.02** | [.mcmod ↓](https://github.com/assercre/ContainerPeek/releases/download/v2.0.0/ContainerPeek-Survival-Client-v2.0.0-MC1.21.124-Windows-x64.mcmod) · 1.8.0-rc.2 | [.zip ↓](https://github.com/assercre/ContainerPeek/releases/download/v2.0.0/ContainerPeek-Server-v2.0.0-MC1.21.124-Windows-x64.zip) · 1.8.0-rc.2 | `plugins/ContainerPeek/` | [2.0.0-mc1.21.124](https://github.com/assercre/ContainerPeek/tree/v2.0.0-mc1.21.124) |
 
-### Bedrock 26.60 · Recommended downloads
+In LeviLauncher, choose your game instance and search for ContainerPeek. Compatibility tags may appear under prereleases. You can also import the matching .mcmod directly. To upgrade a server, stop it, back up the instance and extract the ZIP at the server root. Keep the existing config directory.
 
-| Package | Install on | Windows x64 requirements |
-| --- | --- | --- |
-| **[Survival Client 1.1.1 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-Survival-Client-v1.1.1-MC26.60-Windows-x64.mcmod)** | Each player's PC, including single-player | Bedrock 26.60 · LeviLamina 26.60.14 |
-| **[Server 1.1.1 ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-Server-v1.1.1-MC26.60-Windows-x64.zip)** | The server host | BDS 26.60 · LeviLamina 26.60.7 |
+> [!IMPORTANT]
+> Fresh server installs restrict previews to operators. Setting operatorsOnly to false allows ordinary players with the client mod to inspect other players’ chests. The plugin does not check claims or chest locks. Camera positions are reported by the client. Default reach is 6 blocks for the player and 15 from the camera, with no limit on the distance between the player and the camera.
 
-**Playing solo?** Install the Survival Client. On a multiplayer server, the host installs Server and each player who wants previews installs the Survival Client. The client works in Creative mode too.
+## Lamium
 
-### Compatibility builds for 26.51
+Choose the green **Container Preview** button at the top, immediately left of Search. The switch under Items controls Lamium's own inventory tooltips. Without Lamium use the lower-right entry in the pause menu.
 
-Use these packages only with **Bedrock 26.51** and **LeviLamina 26.51.9**. Both packages are **ContainerPeek 1.1.1**. [26.51 guide and source](https://github.com/assercre/ContainerPeek/tree/compat/26.51#english)
+![Top-center container preview settings button](docs/images/lamium-containerpeek-entry.png)
 
-| Windows x64 package | Test status |
-| --- | --- |
-| [26.51 Survival Client ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-Survival-Client-v1.1.1-MC26.51-Windows-x64.mcmod) | **Client tested**. UI and preview simulations passed. |
-| [26.51 Server ↓](https://github.com/assercre/ContainerPeek/releases/download/v1.1.1/ContainerPeek-Server-v1.1.1-MC26.51-Windows-x64.zip) | **Server untested**. Build and package checks only. |
+Enable **Keep health in preview** on page 4 of the advanced tools, under Villages and mobs. Leave Mob health enabled in the object filter. This keeps both health displays visible.
 
-## In-game screenshots
+## Compatibility
 
-**Double chest** — Aim at either half to see all 54 slots in one 9×6 grid. Hold **Left Alt** and hover over a shulker box to see what's inside.
+Bedrock 26.60 supports both transports. Older versions use the script channel. Start the built-in camera in first person on 26.10 and 26.20. Bedrock 1.21.132 may show different growth and hover states. On 1.21.124 use the pause menu and player view. Items use 2D textures or labels. The camera and custom outlines are unavailable, and changing the field of view may shift links.
 
-![All 54 double chest slots with the contents of the selected shulker box on the right](assets/double-chest-shulker.png)
+All packages were compiled and checked. The 26.60 server package was run in an isolated BDS. Older ports underwent simulated protocol and HUD checks. Full in-game coverage is still pending.
 
-**Minecart with chest** — Aim at the minecart to preview its cargo. Here the pointer is over the second shulker box, and its contents appear on the right.
+![Double chest preview](assets/double-chest-shulker.png)
 
-![A chest minecart's 27 slots and the contents of the second shulker box](assets/chest-minecart-shulker.png)
-
-## Changes in 1.1.1
-
-Turning previews off with **K** or in settings stops texture preloading and retries. The client also skips local container sampling and decoding incoming previews. Preloading resumes when previews are enabled and the in-game crosshair is visible. A stationary camera uses fewer hit tests and sends fewer position updates.
-
-### `Lamium` Free Camera
-
-Turn on **Free Camera** in `Lamium` and aim the center crosshair at a chest. A white outline marks the targeted block. Aim at empty space to hide both the outline and the preview. Turn Free Camera off to return to your character’s crosshair.
-
-- **Range** — Free Camera checks the first target within **15 blocks** by default. Your character’s crosshair still reaches **six blocks**. Blocks between the camera and the target obstruct the preview. The camera can travel any distance from the player. Only loaded areas in the current dimension are available.
-- **Multiplayer** — Update both packages to 1.1.1 for 15-block Free Camera previews on servers. The client draws the crosshair and outline. Standard previews work without `Lamium`.
-
-## Installation
-
-### Survival client
-
-1. In [LeviLauncher](https://github.com/LiteLDev/LeviLauncher), select the Bedrock instance and check the LeviLamina version against the table. Close Minecraft.
-2. Open **Manage Mods** for that instance, choose **Import Resources** and select the downloaded `.mcmod` file. Enable ContainerPeek.
-3. Start a world or join a compatible server. Stand a few blocks away from a chest with items and point the crosshair at it.
-
-### Dedicated server
-
-The plugin folder is `mods/ContainerPeek/` on **26.60** and `plugins/ContainerPeek/` on **26.51**.
-
-1. Enter `stop` in the console. Wait for shutdown and back up the server directory. When updating, keep a copy of `config/config.json` from the plugin folder.
-2. Extract the Server ZIP into the server root. Check that the plugin folder contains `ContainerPeek.dll` and `manifest.json`. Restore the saved configuration if upgrading.
-3. Review the permission settings below, start the server and test with a player who has the client installed.
-
-On **26.60 only**, you can also use [lip](https://levimc.org/lip/) in a server directory with the matching LeviLamina version. Choose one installation method.
-
-```powershell
-lip install github.com/assercre/ContainerPeek@1.1.1
-```
-
-## Controls and layout
-
-| Action | Result |
-| --- | --- |
-| Aim at a container | See its icon, name, item counts and durability bars. Both halves of a double chest share one continuous 9×6 grid, including at the seam. |
-| Hold Left Alt and hover | Inspect names, durability, enchantments and lore. Hover over a shulker box or bundle to see one level inside. |
-| Press K | Toggle previews. Rebind under 开关键. Ctrl, Shift and Alt combinations are supported. |
-| Open your inventory or a chest | Hover over a shulker box to see its grid without Left Alt. Normal pickup animations remain enabled. |
-
-### Move and resize the preview
-
-- **Standalone** — Press Esc and choose 容器预览 (Container Preview) at the bottom right. Select 调整布局 (Edit Layout). Use the arrows to switch examples, drag to move the panel and scroll to resize it. Releasing the mouse saves the position. Choose 保存并完成 (Save and Finish) to return to the pause menu.
-- **With `Lamium`** — Press L and select 容器预览 to the left of the search box. Move and resize the panel in HUD 布局 (HUD Layout). The standalone button stays hidden while the integration is active. Integration with `Lamium` 0.11.0 was tested on 26.60. The integration remains unverified on 26.51.
-- **Fine adjustments** — Drag a number horizontally or use the scroll wheel. Hold Shift for larger steps. You can also click a number and type a value. Press Enter to confirm or Esc to cancel.
-
-`Lamium` is optional. When both mods are active, ContainerPeek checks for conflicting shortcuts, and `Lamium` handles shulker box and bundle previews in the inventory. ContainerPeek saves its settings separately.
-
-## What you can inspect
-
-- **Storage and transport** — Chests, trapped chests, barrels, shulker boxes, hoppers, dispensers and droppers. Ender chests only show the viewer's items.
-- **Processing and displays** — Furnaces, blast furnaces and smokers show input, fuel, flame, progress and output. Also supports normal and glow item frames, shelves, chiseled bookshelves, jukeboxes, lecterns, campfires and decorated pots.
-- **Entities** — Chest and hopper minecarts, chest boats and rafts, chested donkeys and llamas, and armor stands. Other players' inventories are excluded.
-- **Nested items** — Shulker boxes keep all 27 slots. Bundles can show up to 64 stacks. Only data available from the game or server can be displayed. Previewing a loot container never generates its loot.
-
-## Server permissions and compatibility
-
-**Server previews are restricted to operators by default.** Edit `config/config.json` in the server plugin folder. With `"operatorsOnly": false`, players with the client can see inside other players' chests.
-
-**Before upgrading**, review `operatorsOnly` in any existing configuration. The server uses the client’s camera position and direction to check the target in the current dimension. The camera can travel any distance from the player. If your old configuration has no `cameraDistance` entry, the new default is 15 blocks. Add `"cameraDistance": 6` to keep the old range. Authorized players can see inside containers beyond their character’s line of sight. ContainerPeek does not check land claims or chest locks.
-
-| Setting | Packaged default | Purpose |
-| --- | --- | --- |
-| `enabled` | `true` | Enable the server plugin's previews |
-| `operatorsOnly` | `true` | Restrict previews to operators |
-| `maxDistance` | `6` | Character crosshair range, 1–6 blocks |
-| `cameraDistance` | `15` | Free Camera crosshair range, 1–15 blocks |
-| `intervalTicks` | `2` | Check interval, from 1 to 10 game ticks |
-
-- For multiplayer previews of blocks, entities and bundle contents, use ContainerPeek 1.1.1 on both sides.
-- Remote chest contents require the server plugin. Some item frames and shelves can use data already synchronized to the client. Server permissions only govern data sent by this plugin.
-- The preview uses textures from the active resource pack and simple colored slots while textures load. The settings UI is in Chinese. Other game and loader versions, mobile devices and consoles are untested.
-
-If a preview is missing, check K, distance, versions and permissions. If single-player works but multiplayer does not, check that the host loaded the Server plugin.
-
-[Build and verification](BUILD.md) · [Third-party notices](THIRD_PARTY_NOTICES.txt)
+![Chest minecart preview](assets/chest-minecart-shulker.png)

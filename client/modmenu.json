@@ -1,6 +1,6 @@
 {
     "$schema": "https://raw.githubusercontent.com/AFAlimru/ModMenuBE/main/schema/modmenu.schema.json",
-    "description": "对准容器、物品展示框或展示架时预览物品，移开后自动隐藏。展示框和展示架使用客户端已同步的物品信息。",
+    "description": "查看容器、红石装置、植物和动物状态。「预览对象」支持搜索和收藏，「进阶设置」可调整显示模式、自由摄像机和固定预览，默认按 F8 固定或取消。",
     "config": {
         "files": [
             {
@@ -13,11 +13,22 @@
                         "options": [
                             { "key": "enabled", "label": "显示容器预览", "description": "默认按 K 切换。打开「容器预览」设置，在「开关键」处录入新键并保存。" },
                             { "key": "showHeader", "label": "图标和名称", "description": "在预览框左上角显示容器缩略图和名称。" },
+                            { "key": "showProgress", "label": "进度查询", "description": "控制植物生长、动物成长、堆肥进度和炼药锅内容。关闭后仍能查看信标效果。" },
+                            { "key": "adaptiveColors", "label": "界面配色", "description": "匹配资源包中的容器贴图，让底色跟随容器或生物。可在容器预览设置里自选颜色。" },
                             { "key": "inspectKey", "label": "按住查看详情", "description": "仅预览可见时使用，松开恢复视角。", "choices": [
                                 { "value": 164, "label": "左 Alt" }, { "value": 162, "label": "左 Ctrl" }, { "value": 86, "label": "V" }, { "value": 0, "label": "关闭" }
                             ] },
                             { "key": "scale", "label": "格子大小", "min": 0.35, "max": 1.5, "step": 0.01, "format": "%.2f", "description": "默认 0.72。1.00 对应原版物品栏的格子大小。" },
                             { "key": "opacity", "label": "背景不透明度", "min": 0.2, "max": 1.0, "step": 0.05, "format": "%.2f" }
+                        ]
+                    },
+                    {
+                        "title": "自由摄像机",
+                        "options": [
+                            { "key": "cameraMode", "label": "摄像机选择", "description": "自动模式优先用已启用的 Lamium。使用内置摄像机时默认按 F4 开关，也可以在「进阶设置」里改键。", "choices": [
+                                { "value": 0, "label": "自动（优先 Lamium）" }, { "value": 1, "label": "内置摄像机" }, { "value": 2, "label": "仅 Lamium" }
+                            ] },
+                            { "key": "flightSpeed", "label": "内置飞行速度", "description": "每秒飞多少格。按住 Ctrl 临时加速。", "min": 1, "max": 40, "step": 1, "format": "%.0f" }
                         ]
                     },
                     {

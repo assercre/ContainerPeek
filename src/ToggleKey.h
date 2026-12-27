@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <atomic>
 #ifdef LL_PLAT_C
@@ -17,6 +18,13 @@ inline int heldModifiers() {
            ((GetAsyncKeyState(VK_MENU)&0x8000)?4:0);
 }
 #endif
+inline constexpr bool flightKeyReserved(int key){
+    return key=='W' || key=='A' || key=='S' || key=='D' || key==32;
+}
+// Bedrock ActionX1 and ActionX2 are 5 and 6. ActionWheel is 4.
+// These match the Windows XBUTTON virtual keys, not mouse button labels.
+inline constexpr bool flightMouseKey(int key){return key==5 || key==6;}
+inline constexpr int flightMouseVk(int button){return flightMouseKey(button)?button:0;}
 inline int modBit(int k) {
     if(k==17 || k==162 || k==163) return 1;
     if(k==16 || k==160 || k==161) return 2;
@@ -36,6 +44,7 @@ struct Shortcut {
         if(key>=112 && key<=135) return n+"F"+std::to_string(key-111);
         if(key>=96 && key<=105) return n+"Num"+std::to_string(key-96);
         switch(key) {
+            case 5:return n+"Mouse 4";case 6:return n+"Mouse 5";
             case 9:return n+"Tab";case 13:return n+"Enter";case 32:return n+"空格";
             case 33:return n+"PgUp";case 34:return n+"PgDn";case 35:return n+"End";case 36:return n+"Home";
             case 37:return n+"左";case 38:return n+"上";case 39:return n+"右";case 40:return n+"下";
@@ -50,6 +59,9 @@ struct Shortcut {
                key!=122 && !(key==115 && (mods&4)) && mods>=0 && mods<=7;
     }
 };
+inline bool validFlightKey(int key){
+    return flightMouseKey(key) || (!flightKeyReserved(key) && Shortcut{key,0}.valid());
+}
 struct KeyCheck {bool blocked=false;std::string message;};
 class LamiumKeys {
     struct Binding {
@@ -63,6 +75,24 @@ class LamiumKeys {
     std::filesystem::file_time_type last{};
     Clock::time_point next{};
     bool unreadable=false,loaded=false;
+    double healthReach=0;
+    std::string cameraText;
+    // Lamium 0.11: targetHealth 0/1/2 means hearts/bar/number. None of
+    // these disables health. The target card owns it even without extra
+    // mob rows (targetStates) or the separate information HUD (hud).
+    static double targetHealthReach(nlohmann::json const& settings){
+        auto info=settings.find("information");
+        if(info==settings.end() || !info->is_object())return 0;
+        auto flag=[&](char const* key,bool defaultValue=false){
+            auto v=info->find(key);
+            return v!=info->end() && v->is_boolean()?v->get<bool>():defaultValue;
+        };
+        if(!flag("target") || (flag("debug") && flag("debugHideTarget",true)))return 0;
+        if(flag("targetFullRange"))return std::numeric_limits<double>::infinity();
+        auto range=info->find("targetDistance");
+        double blocks=range!=info->end() && range->is_number()?range->get<double>():6.;
+        return std::isfinite(blocks)?std::clamp(std::round(blocks),2.,64.):6.;
+    }
     static bool inventoryOnly(std::string_view id) {
         for(auto name:{"sort","masscraft","showrecipes","showuses","recipefavorite","recipewanted",
                        "focussearch","takeone","takestack","recipeback"}) if(id==name)return true;
@@ -85,8 +115,15 @@ class LamiumKeys {
     }
 public:
     bool connected() const {return !source.empty();}
+    bool showsHealth(double distance=0.)const{
+        return connected() && loaded && !unreadable && healthReach>0 && distance>=0 && distance<=healthReach;
+    }
+    std::string_view cameraName()const{
+        if(unreadable)return "暂时无法读取";
+        return cameraText.empty()?"未绑定":std::string_view(cameraText);
+    }
     void connect(std::filesystem::path path) {
-        source=std::move(path);last={};next={};slots.clear();loaded=unreadable=false;
+        source=std::move(path);last={};next={};slots.clear();cameraText.clear();loaded=unreadable=false;healthReach=0;
         refresh(true);
     }
     bool refresh(bool force=false) {
@@ -117,7 +154,9 @@ public:
             {"swapoffhand",{'F'}},{"playerlist",{9}},{"chunkborders",{114,'G'}},{"hitboxes",{114,'B'}},
             {"showrecipes",{'R'}},{"showuses",{'U'}},{"recipeback",{8}},{"recipefavorite",{'A'}},
             {"recipewanted",{'W'}},{"focussearch",{17,'F'}}};
+        cameraText.clear();
         if(j.contains("bindings")) for(auto const& [id,tokens]:j["bindings"].items()) {
+            if(id=="freecamera" && (!tokens.is_array() || tokens.size()>8))cameraText="暂时无法读取";
             if(!tokens.is_array() || tokens.size()>8 || (tokens.empty() && id=="settings") ||
                id=="capturebreaking" || id=="resetbreaking" || id=="bossbarposition")continue;
             bool good=true;int wheels=0;
@@ -126,9 +165,28 @@ public:
                 if(!t.is_object() || !t.contains("device") || !t.contains("code") || !t["code"].is_number_integer()) {good=false;break;}
                 int k=t["code"].get<int>();
                 if(t["device"]=="key" && k>=1 && k<=255)chord.push_back(k);
-                else if(t["device"]=="mouse" && k>=1 && k<=5)chord.push_back(-1);
+                // Lamium serializes mouse buttons as 1..5. Wheel has its
+                // own device code. Keep both side buttons distinct.
+                else if(t["device"]=="mouse" && k>=1 && k<=5)chord.push_back(k>=4?k+1:-1);
                 else if(t["device"]=="wheel" && (k==1 || k==-1) && ++wheels==1 && id!="zoom" && id!="playerlist")chord.push_back(-1);
                 else {good=false;break;}
+            }
+            if(id=="freecamera"){
+                if(!good)cameraText="暂时无法读取";
+                else if(!chord.empty()){
+                    int mods=0;
+                    std::string names;
+                    for(size_t i=0;i<chord.size();++i){
+                        int k=chord[i];
+                        if(int m=modBit(k)){mods|=m;continue;}
+                        if(!names.empty())names+="+";
+                        if(k>0)names+=Shortcut{k,0}.name();
+                        else if(tokens[i]["device"]=="wheel")names+=tokens[i]["code"]==1?"Wheel Up":"Wheel Down";
+                        else names+="Mouse "+std::to_string(tokens[i]["code"].get<int>());
+                    }
+                    cameraText=std::string(mods&1?"Ctrl+":"")+(mods&2?"Shift+":"")+(mods&4?"Alt+":"")+names;
+                    if(cameraText.ends_with('+'))cameraText.pop_back();
+                }
             }
             if(good) keys[id]=std::move(chord);
         }
@@ -143,12 +201,23 @@ public:
             }
             slots.push_back(std::move(b));
         }
+        healthReach=targetHealthReach(j);
         last=stamp; loaded=true;unreadable=false;
         return true;
     }
     KeyCheck check(Shortcut s,int inspect) const {
-        if(!s.key) return {};
+        if(!s.key)return {};
         if(!s.valid())return {true,"该键不能单独绑定"};
+        return checkBinding(s,inspect);
+    }
+    KeyCheck checkFlight(int key,int inspect) const{
+        if(!key)return {};
+        if(flightKeyReserved(key))return {true,"请避开移动键"};
+        if(!validFlightKey(key))return {true,"该键不能单独绑定"};
+        return checkBinding({key,0},inspect);
+    }
+private:
+    KeyCheck checkBinding(Shortcut s,int inspect)const{
         if(s.key==inspect) return {true,"与按住查看详情冲突"};
         if(unreadable)return {true,"Lamium 键位读取失败，暂缓使用"};
         KeyCheck warning;
@@ -174,11 +243,16 @@ public:
 // The game HUD thread validates it and writes the switch to the config.
 class TogglePress {
     std::atomic_int watch=0,request=0,down=0;
-    static int packed(Shortcut s) {return s.valid()?s.key|(s.mods<<8):0;}
+    bool flight=false;
+    int packed(Shortcut s)const{
+        bool valid=flight?!s.mods && validFlightKey(s.key):s.valid();
+        return valid?s.key|(s.mods<<8):0;
+    }
 public:
+    explicit TogglePress(bool forFlight=false):flight(forFlight){}
     void bind(Shortcut s) {
         int code=packed(s);
-        if(watch.exchange(code)!=code){request=0;down=0;}
+        if(watch.load()!=code && watch.exchange(code)!=code){request=0;down=0;}
     }
     bool matches(int key) const {return key>0 && (watch.load()&255)==key;}
     void observe(int key,bool pressed,int mods,bool playing) {
@@ -188,27 +262,44 @@ public:
         if(playing && (expected>>8)==mods)request=expected;
     }
     bool take(Shortcut s) {
+        if(!request.load())return false;
         int code=request.exchange(0);
         return code && code==packed(s);
     }
     void clear() {watch=0;down=0;request=0;}
 };
-inline bool saveEnabled(std::filesystem::path const& path,Shortcut key,bool enabled) {
+inline bool saveSwitch(std::filesystem::path const& path,Shortcut key,bool enabled,bool link) {
     std::error_code ec;
-    if(std::filesystem::file_size(path,ec)>8192 || ec) return false;
+    if(std::filesystem::file_size(path,ec)>16384 || ec) return false;
     std::ifstream in(path);
     auto j=nlohmann::json::parse(in,nullptr,false,true);
     in.close();
-    if(!j.is_object() || (j.contains("toggleKey") && j["toggleKey"]!=key.key)
-       || (j.contains("toggleModifiers") && j["toggleModifiers"]!=key.mods))return false;
-    j["enabled"]=enabled;
+    if(!j.is_object())return false;
+    if(link){
+        if((j.contains("villageKey") && j["villageKey"]!=key.key) ||
+           (!j.contains("villageKey") && key.key!='J'))return false;
+        // Preserve the old shared preference on the first villager shortcut.
+        if(!j.contains("creakingLine"))
+            j["creakingLine"]=j.contains("villageLine") && j["villageLine"].is_boolean()?j["villageLine"].get<bool>():true;
+        j["villageLine"]=enabled;
+    }else{
+        if((j.contains("toggleKey") && j["toggleKey"]!=key.key) ||
+           (j.contains("toggleModifiers") && j["toggleModifiers"]!=key.mods))return false;
+        j["enabled"]=enabled;
+    }
     auto s=j.dump(4)+"\n";
-    if(s.size()>8192)return false;
+    if(s.size()>16384)return false;
     auto tmp=path;tmp+=".toggle.tmp";
     std::ofstream out(tmp,std::ios::binary|std::ios::trunc);
     out<<s;out.close();
     if(!out)return false;
     std::filesystem::rename(tmp,path,ec);
     return !ec;
+}
+inline bool saveEnabled(std::filesystem::path const& path,Shortcut key,bool enabled){
+    return saveSwitch(path,key,enabled,false);
+}
+inline bool saveVillageLine(std::filesystem::path const& path,Shortcut key,bool enabled){
+    return saveSwitch(path,key,enabled,true);
 }
 } // namespace peek

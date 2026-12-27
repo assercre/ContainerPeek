@@ -11,6 +11,8 @@ sync = client[client.index('    void syncPreviewState()'):client.index('    void
 frame = client[client.index('        toggleFrame(ui,'):client.index('        if (!sawHud)')]
 test = r"""
 #include <atomic>
+#include <mutex>
+#include "PreviewStream.h"
 #include "Panel.h"
 #include <cassert>
 #include <iostream>
@@ -77,10 +79,15 @@ struct MinecraftUIRenderContext {
 namespace peek::camera {
 """ + guide[guide.index('inline bool cursor('):] + r"""
 namespace peek {
+namespace script { std::vector<std::string> commands;void sendInterest(std::string s){commands.push_back(s);} }
 namespace inventoryTip { int resets=0; void reset(){++resets;} }
 struct FrameTest {
-    struct {struct {bool enabled=false;} layout;} options;
+    struct {Layout layout;} options;
+    FrameTest(){options.layout.enabled=false;}
+    bool route=false;
+""" + client[client.index('    bool showOtherChiefBed() const'):client.index('    void forgetTools()')] + r"""
     struct {void clear(){}} inventoryHud;
+    struct {int count=0;void reset(){++count;}} history;
     struct {float x=640,y=480;} dimensions;
     struct {decltype(dimensions)* mSize;} screen{&dimensions};
     enum class HudElement { Crosshair };
@@ -98,7 +105,13 @@ struct FrameTest {
         key=false;
     }
     void note(int,const char*){}
+    std::mutex mutex;
+    std::optional<int> latest;
+    std::atomic_bool streamOffered=false;
+    PreviewStream stream;bool renewStream=false;
+""" + client[client.index('    void updateInterest(bool enabled)'):client.index('    mutable std::shared_ptr<Preview const> latest;')] + r"""
     void clear(){++clears;}
+    void suspendHud(){clear();}
 """ + sync + r"""
     void paint(MinecraftUIRenderContext& ui,bool playing=true){
 """ + frame + r"""
@@ -109,6 +122,41 @@ int main(){
     using namespace peek;
     using namespace std::chrono_literals;
     MinecraftUIRenderContext ui;
+    {
+        FrameTest opt;
+        auto& l=opt.options.layout;
+        l.tools.flags &= ~extra::bit(22);
+        l.villageLine=true;
+        assert(!opt.showOtherChiefBed() && !(opt.featureMask() & extra::bit(22)));
+        l.tools.showChiefBed=true;
+        assert(opt.showOtherChiefBed() && (opt.featureMask() & extra::bit(22)));
+        assert(!(l.tools.flags & extra::bit(22)));
+        l.villageLine=false;
+        assert(!opt.showOtherChiefBed() && !(opt.featureMask() & extra::bit(22)));
+        FrameTest remote;
+        remote.syncPreviewState();assert(script::commands.empty());
+        remote.streamOffered=true;remote.syncPreviewState();
+        PreviewStream server;assert(server.apply(script::commands.at(0)) && server.paused);
+        for(int i=0;i<2000;++i)remote.syncPreviewState();
+        assert(script::commands.size()==1);
+        remote.options.layout.enabled=true;remote.syncPreviewState();
+        assert(server.apply(script::commands.at(1)) && !server.paused);
+        remote.options.layout.enabled=false;remote.syncPreviewState();
+        assert(server.apply(script::commands.at(2)) && server.paused);
+        assert(inventoryTip::resets==1 && remote.clears==1 && remote.history.count==1);
+        inventoryTip::resets=0;
+        remote.stream.extras=true;remote.streamOffered=true;
+        remote.options.layout.enabled=true;remote.syncPreviewState();
+        assert(server.apply(script::commands.back()) && server.extras && !(server.features&extra::bit(19)));
+        remote.route=true;remote.syncPreviewState();
+        assert(server.apply(script::commands.back()) && (server.features&extra::bit(19)));
+        auto old=script::commands.size();
+        for(int i=0;i<1000;++i)remote.syncPreviewState();
+        assert(script::commands.size()==old);
+        remote.options.layout.machineDetails=false;remote.syncPreviewState();
+        assert(server.apply(script::commands.back()) && !(server.features&extra::bit(19)));
+        std::cout<<"PASS: negotiated feature mask, route toggle, disabled machines and stable subscription\n";
+    }
     Vanilla::Warmup warm;
     Vanilla skin(ui,1.f);
     auto now=Clock::time_point{};
@@ -128,7 +176,7 @@ int main(){
         f.paint(ctx);
         for(int i=0;i<1440;i++)f.paint(ctx);
         assert(ctx.requests==6 && !f.acceptPreviews && !f.textures.pending);
-        assert(f.clears==1 && inventoryTip::resets==1);
+        assert(f.clears==1 && inventoryTip::resets==1 && f.history.count==1);
         f.textures={};
         f.paint(ctx);
         assert(ctx.requests==6 && !f.acceptPreviews);
@@ -205,6 +253,32 @@ int main(){
     p->mClientTexture={};
     assert(skin.panel(g) && ui.drawn==9 && ui.batches==1 && ui.last==1);
     assert(skin.slots(g,27,false) && ui.drawn==9*28 && ui.batches==2);
+    {
+        MinecraftUIRenderContext preview;
+        Vanilla batch(preview,.85f);
+        auto& plain=preview.resources["textures/ui/cell_image"];
+        plain=std::make_shared<BedrockTextureData>();
+        plain->mTextureLoadState=TextureLoadState::LoadedBit;
+        for(float scale:{.45f,.75f,1.f,1.45f})for(int count:{27,54}){
+            Layout l;l.scale=scale;
+            auto box=arrange(count,720,460,l).body();
+            int n=preview.drawn;
+            assert(batch.slots(box,count,false,true));
+            assert(preview.drawn-n==(count==27?25:31));
+            auto bottom=slotCell(box,count-1,false);
+            assert(std::abs(preview.pos.y+preview.span.y-bottom.y-bottom.size)<.001f);
+            assert(std::abs(preview.pos.x+preview.span.x-bottom.x-bottom.size)<.001f);
+        }
+        auto n=preview.drawn;
+        plain->mTextureLoadState=TextureLoadState::PendingBit;
+        assert(!batch.slots(g,27,false,true) && preview.drawn==n);
+        plain->mTextureLoadState=TextureLoadState::LoadedBit;
+        Style custom;custom.cell="textures/ui/special_cell";
+        preview.resources[custom.cell]=plain;
+        batch.theme(&custom,0x6273af);
+        assert(batch.slots(g,27,false,true) && preview.drawn==n+243);
+        std::cout<<"PASS: Alt nested grids 243 -> 25 and 486 -> 31 image submissions, geometry, custom art, reload\n";
+    }
     // Reloading assets must discard stale handles even after warmup stops.
     p=std::make_shared<BedrockTextureData>();
     c->mTextureLoadState=TextureLoadState::PendingBit;
@@ -239,6 +313,32 @@ int main(){
        }
     pack->mIsMissingTexture=IsMissingTexture::Yes;
     assert(!camera::cursor(hud,640,480) && hud.drawn==48 && hud.fills.size()==12);
+    {
+        MinecraftUIRenderContext ctx;
+        Vanilla icons(ctx,1.f);
+        auto g=infoPanel(beaconInfo(4,3,10),640,320,Layout{});
+        drawBeaconIcons(g,beaconInfo(0,0,0),icons);
+        assert(!ctx.requests);
+        for(int id:{1,3,5,8,10,11}){
+            auto sprite=beaconSprite(id);
+            auto n=ctx.drawn;
+            drawBeaconIcons(g,beaconInfo(4,id,0),icons);
+            assert(ctx.drawn==n);
+            auto alt=ctx.resources.at(std::string(sprite.alternate));
+            alt->mTextureLoadState=TextureLoadState::LoadedBit;
+            drawBeaconIcons(g,beaconInfo(4,id,0),icons);
+            assert(ctx.drawn==n+1);
+            auto tex=ctx.resources.at(std::string(sprite.hud));
+            tex->mTextureLoadState=TextureLoadState::LoadedBit;
+            alt->mIsMissingTexture=IsMissingTexture::Yes;
+            drawBeaconIcons(g,beaconInfo(4,id,id),icons);
+            assert(ctx.drawn==n+2);
+        }
+        auto n=ctx.drawn;
+        drawBeaconIcons(g,beaconInfo(4,3,10),icons);
+        assert(ctx.drawn==n+2);
+        std::cout<<"PASS: six native effect sprites, delayed loads, alternate pack paths, level II and regeneration\n";
+    }
     std::cout<<"PASS: centered camera crosshair, 48 layout/pack cases, fallback and resource reload\n";
     std::cout<<"PASS: first HUD, 6 deferred textures, no placeholder draws, 27 cells, furnace, reload, bounded retries and late recovery\n";
 }

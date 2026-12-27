@@ -24,12 +24,12 @@ public:
         std::lock_guard guard(lock);
         key=0;
     }
-    std::optional<Pointer> frame(int vk,Grid const& g,float w,float h,float scale) {
+    std::optional<Pointer> frame(int vk,Grid const& g,float w,float h,float scale,std::optional<Pointer> focus={}) {
         std::lock_guard guard(lock);
         if (!holding(vk)) { key=0; return {}; }
         auto now=Clock::now();
         if (key!=vk || now>=until || w!=width || h!=height) {
-            point=initialPointer(g);
+            point=focus.value_or(initialPointer(g));
         }
         key=vk; width=w; height=h;
         invScale=std::clamp(scale,.05f,1.f);

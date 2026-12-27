@@ -1,6 +1,7 @@
 #pragma once
 #include "Sdk.h"
 #include "Preview.h"
+#include "Localize.h"
 #include <mc/deps/nbt/CompoundTagVariant.h>
 #include <mc/safety/RedactableString.h>
 #include <mc/world/item/Item.h>
@@ -56,7 +57,7 @@ struct HoverText {
     std::vector<std::string> rows;
     bool lamiumGrid=false;
 };
-inline HoverText describe(ItemStack* item,Slot const& src,Level& level,bool standalone) {
+inline HoverText describe(ItemStack* item,Slot const& src,Level& level,bool standalone,loc::Lang lang=loc::Lang::Chinese) {
     HoverText result;
     std::string raw;
     bool shulker=src.id.ends_with("shulker_box");
@@ -91,19 +92,25 @@ inline HoverText describe(ItemStack* item,Slot const& src,Level& level,bool stan
     }
     if (result.rows.empty()) result.rows.push_back(src.title.empty()?src.id:src.title);
     if(standalone && shulker) {
-        auto& lang=getI18n();
-        auto category=lang.get("tile.storage.tooltip",lang.getCurrentLanguage());
+        auto& gameLang=getI18n();
+        auto category=gameLang.get("tile.storage.tooltip",gameLang.getCurrentLanguage());
         if(!category.empty() && category!="tile.storage.tooltip" && raw.find(category)==std::string::npos)
             result.rows.insert(result.rows.begin()+1,"§9"+category);
     }
     if (src.maximum) {
         auto left=std::to_string(src.maximum-src.damage), max=std::to_string(src.maximum);
         if (raw.find(left+" / "+max)==std::string::npos && raw.find(left+"/"+max)==std::string::npos)
-            result.rows.push_back("§7耐久 "+left+" / "+max);
+            result.rows.push_back(loc::text("§7耐久 ",lang)+left+" / "+max);
     }
-    if (src.unbreakable && raw.find("无法破坏")==std::string::npos) result.rows.emplace_back("§9无法破坏");
+    if(src.unbreakable){
+        auto term=loc::catalog().find("无法破坏");
+        bool present=false;
+        if(term)for(size_t i=0;i<loc::codes.size();++i)
+            if(raw.find(term->get(loc::Lang(i)))!=std::string::npos){present=true;break;}
+        if(!present)result.rows.emplace_back(loc::word("§9无法破坏",lang));
+    }
     if (raw.empty()) {
-        for (auto e:src.enchants) result.rows.push_back("§7附魔 #"+std::to_string(e.id)+"  "+std::to_string(e.level));
+        for (auto e:src.enchants) result.rows.push_back(loc::text("§7附魔 #",lang)+std::to_string(e.id)+"  "+std::to_string(e.level));
         for (auto& line:splitLines(src.lore)) result.rows.push_back("§5"+line);
     }
     if (raw.find(src.id)==std::string::npos && result.rows.front()!=src.id)

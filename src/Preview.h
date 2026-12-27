@@ -1,4 +1,10 @@
 #pragma once
+#include "BlockInfo.h"
+#include "ExtraData.h"
+#include "PreviewTypes.h"
+#include "MachineInfo.h"
+#include "LiveReadout.h"
+#include "Preferences.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -38,13 +44,15 @@ inline unsigned nestedLimit(std::string_view id) {
     if (id.ends_with(":decorated_pot") || id.ends_with(":jukebox") || id.ends_with(":lectern")) return 1;
     return 0;
 }
+struct Slot;
 struct StoredItem {
     uint8_t index{};
     std::string id;
     uint8_t count{};
     int16_t aux{};
     bool foil{};
-    bool operator==(StoredItem const&) const = default;
+    std::vector<Slot> nestedDetail; // Optional full detail from the local world only.
+    bool operator==(StoredItem const&) const;
 };
 struct Enchantment {
     int16_t id{}, level{};
@@ -61,12 +69,15 @@ struct Slot {
     std::string title,lore;
     std::vector<Enchantment> enchants;
     std::vector<StoredItem> contents;
+    uint16_t maxStack{}; // Client-local, classic payloads do not carry it.
+    bool deferred=false; // Only local world reads can defer the nested item list.
     bool detailed() const {
         return maximum || repair || unbreakable || !title.empty() || !lore.empty()
             || !enchants.empty() || !contents.empty();
     }
     bool operator==(Slot const&) const = default;
 };
+inline bool StoredItem::operator==(StoredItem const&)const=default;
 struct Furnace {
     uint8_t fire{}, cook{};
     bool operator==(Furnace const&) const = default;
@@ -90,15 +101,96 @@ inline std::optional<Target> neighbor(Target a,unsigned dir) {
     if (dir<1 || dir>4 || x<INT32_MIN || x>INT32_MAX || z<INT32_MIN || z>INT32_MAX) return {};
     return Target{a.dim,int32_t(x),a.y,int32_t(z)};
 }
+struct VillagerSites {
+    std::optional<Target> job,bed;
+    bool operator==(VillagerSites const&)const=default;
+    bool valid(int dim)const{
+        for(auto const& t:{job,bed})
+            if(t && (t->dim!=dim || t->x< -30000000 || t->x>30000000 ||
+                t->z< -30000000 || t->z>30000000 || t->y< -32768 || t->y>32767))return false;
+        return !job || job!=bed;
+    }
+};
+struct Health {
+    int current{},maximum{};
+    bool operator==(Health const&)const=default;
+    bool valid()const{return maximum>0 && maximum<=1000000 && current>=0 && current<=maximum;}
+    float fraction()const{return valid()?float(current)/maximum:0.f;}
+};
 struct Preview {
     Target target;
     bool pendingLoot{};
     std::vector<Slot> slots;
     std::optional<Target> mate;
     std::optional<Furnace> furnace;
+    std::optional<BlockInfo> info;
+    std::optional<BlockInfo> localAge; // Carried animals. Never sent to legacy clients.
+    MachineInfo machine{};
+    std::optional<village::Info> resident;
+    VillagerSites sites;
+    std::optional<Health> health;
+    ExtraData extra;
     bool operator==(Preview const&) const = default;
 };
+namespace livestock {
+inline bool nautilus(std::string_view id){
+    id=types::base(id);return id=="zombie_nautilus" || id=="nautilus";
+}
+inline bool camel(std::string_view id){
+    id=types::base(id);return id=="camel" || id=="camel_husk";
+}
+inline bool packMount(std::string_view id){
+    id=types::base(id);
+    return id=="llama" || id=="trader_llama" || id=="donkey" || id=="mule";
+}
+inline bool saddleMount(std::string_view id){
+    id=types::base(id);
+    return id=="donkey" || id=="mule";
+}
+inline bool saddle(Slot const& s){return s.count && types::base(s.id)=="saddle";}
+// Discard hidden cargo without copying any of its item data, even with a
+// pre-update host. Preserve the independent saddle and the animal's state.
+inline Preview withoutCargo(Preview const& src,std::string_view type,std::optional<BlockInfo> seenAge){
+    Preview out{src.target};
+    if(!src.slots.empty() && (camel(type) || (saddleMount(type) && saddle(src.slots[0]))))
+        out.slots.push_back(src.slots[0]);
+    auto age=src.localAge?src.localAge:seenAge;
+    if(out.slots.empty())out.info=age;else out.localAge=age;
+    out.health=src.health;out.machine=src.machine;out.extra=src.extra;
+    return out;
+}
+}
 constexpr size_t maxSlots = 54, maxName = 128;
+struct DetailRead {
+    static constexpr int all=-2, outer=-1;
+    int slot=all;
+    bool wants(int i)const{return slot==all || i==slot;}
+    bool missing(Preview const& p)const{
+        if(slot==all)return std::any_of(p.slots.begin(),p.slots.end(),[](auto const& s){return s.deferred;});
+        return slot>=0 && size_t(slot)<p.slots.size() && p.slots[slot].deferred;
+    }
+    // Freeze only the original container. Keep its outer contents and metadata.
+    static bool completePin(Preview& full,Preview const& original){
+        if(full.target!=original.target || full.mate!=original.mate || full.pendingLoot ||
+           full.slots.size()!=original.slots.size())return false;
+        for(size_t i=0;i<full.slots.size();++i){
+            auto const& prior=original.slots[i];
+            auto& field=full.slots[i];
+            if(field.deferred)return false;
+            if(!prior.deferred){
+                if(field!=prior)return false;
+            }else{
+                auto inner=std::move(field.contents);
+                field.contents.clear();field.deferred=true;
+                if(field!=prior)return false;
+                field.deferred=false;field.contents=std::move(inner);
+            }
+        }
+        full.resident=original.resident;full.machine=original.machine;full.extra=original.extra;
+        full.info=original.info;full.localAge=original.localAge;full.furnace=original.furnace;
+        return true;
+    }
+};
 constexpr size_t maxWire = 300*1024;
 inline bool validId(std::string_view id) {
     if (id.empty() || id.size() > maxName || id.front()==':' || id.back()==':') return false;
@@ -112,8 +204,22 @@ inline bool validId(std::string_view id) {
     return true;
 }
 // Little-endian, only a visible slot description. Never transmit an item's NBT.
-inline std::string encode(Preview const& p,bool enhanced=true,bool extended=true) {
-    if (p.slots.empty() || p.slots.size()>maxSlots || (entityTarget(p.target) && (p.furnace || !runtimeId(p.target)))) return {};
+inline std::string encode(Preview const& p,bool enhanced=true,bool extended=true,bool negotiated=false,bool villageCap=false,bool links=false,bool vitals=false) {
+    bool actor=entityTarget(p.target);
+    bool withHealth=vitals && links && villageCap && negotiated && enhanced && extended && p.health.has_value();
+    if(withHealth && (!actor || !p.health->valid() || p.pendingLoot))return {};
+    bool extraVillage=villageCap && negotiated && enhanced && extended && p.resident.has_value();
+    if(extraVillage && (!p.resident->valid(actor) || p.mate || p.pendingLoot ||
+       (actor && (!p.slots.empty() || p.info || p.localAge || p.machine.readout.kind!=Meter::Idle))))return {};
+    auto age=negotiated?(p.slots.empty()?p.info:p.localAge):std::nullopt;
+    if(age && !age->animal())age.reset();
+    auto const& meter=p.machine.readout;
+    bool data=negotiated && !p.machine.summary.empty() && meter.kind!=Meter::Idle;
+    if((age || data) && (!extended || !enhanced || p.pendingLoot || p.mate || (p.info && !age)))return {};
+    if(age && (!actor || !live::ageValid(*age) || (p.info && !p.slots.empty())))return {};
+    if(data && (!live::valid(meter,actor,p.slots.size()) || (actor && (meter.kind==Meter::Cart?bool(age):(!age || age->level)))))return {};
+    if (p.info && !age && (!enhanced || !extended || p.pendingLoot || p.mate || p.furnace || entityTarget(p.target) || !p.info->valid(p.slots.size()))) return {};
+    if ((!p.info && p.slots.empty() && !data && !extraVillage && !withHealth) || p.slots.size()>maxSlots || (entityTarget(p.target) && (p.furnace || !runtimeId(p.target)))) return {};
     unsigned dir=p.mate?pairDirection(p.target,*p.mate):0;
     if (p.mate && (p.slots.size()!=54 || !dir)) return {};
     if (p.furnace && (p.pendingLoot || p.slots.size()!=3 ||
@@ -123,8 +229,33 @@ inline std::string encode(Preview const& p,bool enhanced=true,bool extended=true
         for (int i=0; i<bytes; ++i) b.push_back(static_cast<char>((v>>(8*i))&255u));
     };
     for (auto v : {p.target.dim,p.target.x,p.target.y,p.target.z}) put(v,4);
-    put(unsigned(p.pendingLoot) | (enhanced ? ((dir<<1) | (p.furnace?16u:0u)) : 0u),1);
-    put(static_cast<uint32_t>(p.slots.size()),1);
+    put(unsigned(p.pendingLoot) | (age?128u:p.info?32u:0u) | (data?64u:0u) | (enhanced ? ((dir<<1) | (p.furnace?16u:0u)) : 0u),1);
+    // v7 uses the high size bit only on the negotiated village channel.
+    put(static_cast<uint32_t>(p.slots.size())|(extraVillage?128u:0u)|(withHealth?64u:0u),1);
+    if(withHealth){put(p.health->current,4);put(p.health->maximum,4);}
+    if(extraVillage){
+        auto const& r=*p.resident;
+        unsigned mask=links?((p.sites.job?64u:0u)|(p.sites.bed?128u:0u)):0u;
+        if(mask && (!actor || r.state!=village::State::Resident || !p.sites.valid(p.target.dim)))return {};
+        put(unsigned(r.state)|mask,1);put(r.job,1);put(r.seconds,2);
+        put(r.x,4);put(r.y,4);put(r.z,4);
+        put(r.rank,4);put(r.claimed,4);put(r.population,4);
+        put(uint32_t(r.runtime),4);put(uint32_t(r.runtime>>32),4);
+        if(mask)for(auto const& site:{p.sites.job,p.sites.bed}){
+            if(!site)continue;
+            put(site->x,4);put(site->y,4);put(site->z,4);
+        }
+    }
+    if(age){put(age->level,1);put(age->a,1);put(age->color,3);}
+    if(data){
+        put(unsigned(meter.kind),1);
+        for(auto value:meter.values)put(uint32_t(value),4);
+        put(unsigned(meter.species.size()),1);b+=meter.species;
+    }
+    if(p.info && !age) {
+        auto s=*p.info;
+        put(unsigned(s.kind),1);put(s.level,1);put(s.a,1);put(s.b,1);put(s.color,3);
+    }
     if (enhanced && p.furnace) {
         put(p.furnace->fire,1);
         put(p.furnace->cook,1);
@@ -132,7 +263,7 @@ inline std::string encode(Preview const& p,bool enhanced=true,bool extended=true
     for (auto const& s : p.slots) {
         put(s.count,1);
         if (!s.count) continue;
-        if (!validId(s.id) || p.pendingLoot) return {};
+        if (!validId(s.id) || p.pendingLoot || s.deferred) return {};
         put(static_cast<uint16_t>(s.aux),2);
         bool extra=enhanced && s.detailed();
         put(unsigned(s.foil)|(extra?2:0),1);
@@ -158,7 +289,7 @@ inline std::string encode(Preview const& p,bool enhanced=true,bool extended=true
     if (b.size()>maxWire) return {};
     return b;
 }
-inline std::optional<Preview> decode(std::string_view b) {
+inline std::optional<Preview> decode(std::string_view b,bool negotiated=false,bool villageCap=false,bool links=false,bool vitals=false) {
     if (b.size()<18 || b.size()>maxWire) return {};
     auto get = [&](int bytes) {
         uint32_t n=0;
@@ -169,7 +300,60 @@ inline std::optional<Preview> decode(std::string_view b) {
     Preview p{};
     for (auto v : {&p.target.dim,&p.target.x,&p.target.y,&p.target.z}) *v=std::bit_cast<int32_t>(get(4));
     auto flags=get(1), size=get(1), dir=(flags>>1)&7u;
-    if (flags>31 || !size || size>maxSlots || (entityTarget(p.target) && (flags>1 || !runtimeId(p.target)))) return {};
+    bool age=(flags&128)!=0, data=(flags&64)!=0, actor=entityTarget(p.target);
+    flags&=63;
+    if(size&64u){
+        if(!vitals || !links || !villageCap || !negotiated || !actor || flags || b.size()<8)return {};
+        Health hp{std::bit_cast<int32_t>(get(4)),std::bit_cast<int32_t>(get(4))};
+        if(!hp.valid())return {};
+        p.health=hp;size&=~64u;
+    }
+    if(size&128u){
+        if(!villageCap || !negotiated || b.size()<36 || dir || (flags&1) || (actor && (age || data || flags || size!=128)))return {};
+        size&=127u;
+        village::Info r;
+        unsigned state=get(1),mask=state&192u;
+        r.state=village::State(state&63u);r.job=uint8_t(get(1));r.seconds=uint16_t(get(2));
+        r.x=std::bit_cast<int32_t>(get(4));r.y=std::bit_cast<int32_t>(get(4));r.z=std::bit_cast<int32_t>(get(4));
+        r.rank=get(4);r.claimed=get(4);r.population=get(4);
+        r.runtime=get(4);r.runtime|=uint64_t(get(4))<<32;
+        if(!r.valid(actor))return {};
+        if(mask){
+            if(!links || !actor || r.state!=village::State::Resident ||
+               b.size()!=12u*std::popcount(mask))return {};
+            auto point=[&](){return Target{p.target.dim,std::bit_cast<int32_t>(get(4)),
+                  std::bit_cast<int32_t>(get(4)),std::bit_cast<int32_t>(get(4))};};
+            if(mask&64u)p.sites.job=point();
+            if(mask&128u)p.sites.bed=point();
+            if(!p.sites.valid(p.target.dim))return {};
+        }
+        p.resident=r;
+    }
+    if((age || data) && (!negotiated || (flags!=0 && flags!=16)))return {};
+    if ((flags>31 && flags!=32) || (!size && flags!=32 && !data && !age && !p.resident && !p.health) || size>maxSlots || (actor && (flags>1 || !runtimeId(p.target)))) return {};
+    if(age){
+        if(!actor || b.size()<5)return {};
+        BlockInfo a{InfoKind::Animal,uint8_t(get(1)),uint8_t(get(1)),0,get(3)};
+        if(!live::ageValid(a) || (data && a.level))return {};
+        if(size)p.localAge=a;else p.info=a;
+    }
+    if(data){
+        if(b.size()<18)return {};
+        Readout read;
+        read.kind=Meter(get(1));
+        for(auto& v:read.values)v=std::bit_cast<int32_t>(get(4));
+        auto n=get(1);
+        if(n>64 || b.size()<n)return {};
+        read.species=b.substr(0,n);b.remove_prefix(n);
+        if(!live::valid(read,actor,size) || (actor && ((read.kind==Meter::Cart)==age)))return {};
+        p.machine=live::format(read);
+        if(p.machine.summary.empty() || p.machine.readout!=read)return {};
+    }
+    if(flags==32) {
+        if(b.size()<7) return {};
+        p.info=BlockInfo{InfoKind(get(1)),uint8_t(get(1)),uint8_t(get(1)),uint8_t(get(1)),get(3)};
+        if(!p.info->valid(size)) return {};
+    }
     p.pendingLoot=(flags&1)!=0;
     if (dir) {
         if (size!=54) return {};
@@ -245,7 +429,7 @@ inline std::string toText(std::string_view data) {
     }
     return result;
 }
-inline std::optional<Preview> fromText(std::string_view text) {
+inline std::optional<Preview> fromText(std::string_view text,bool negotiated=false,bool villageCap=false,bool links=false,bool vitals=false) {
     if (text.size()<36 || text.size()>2*maxWire || text.size()%2) return {};
     auto digit=[](char c) -> int {
         if (c>='0' && c<='9') return c-'0';
@@ -259,25 +443,34 @@ inline std::optional<Preview> fromText(std::string_view text) {
         if (hi<0 || lo<0) return {};
         data.push_back(static_cast<char>((hi<<4)|lo));
     }
-    return decode(data);
+    return decode(data,negotiated,villageCap,links,vitals);
 }
 
-struct Layout {
+inline constexpr int maxViewDistance=64;
+struct Layout : Preferences {
     bool enabled=true;
     float x=.5f, y=.5f, pivotX=.5f, pivotY=1.f, dx=0, dy=-10, scale=.72f, opacity=.95f;
-    bool showHeader=true;
+    bool showHeader=true, showProgress=true, adaptiveColors=true;
+    types::Filter filters;
+    float freeCameraDistance=15.f;
 };
 struct Grid {
     float x,y,w,h,k;
     int columns,rows;
     float head=0;
-    Grid body() const { return {x,y+head,w,h-head,k,columns,rows}; }
+    bool focusBottle=false;
+    bool saddleChest=false; // columns and rows describe the cargo alone.
+    Grid body() const { return {x,y+head,w,h-head,k,columns,rows,0,focusBottle,saddleChest}; }
 };
-inline Grid arrange(int n,float w,float h,Layout const& l,bool furnace=false) {
+inline constexpr float saddleChestOffset=18.f+10.f; // One saddle well and the clear gap.
+inline Grid arrange(int n,float w,float h,Layout const& l,bool furnace=false,bool saddleChest=false) {
     n=std::clamp(n,1,54);
+    saddleChest=saddleChest && !furnace && n==16;
+    if(saddleChest)--n;
     int cols=n==9 || n==6 ? 3 : n==4 ? 2 : n==15 || n==10 ? 5 : n==16 ? 8 : std::min(9,n);
     int rows=(n+cols-1)/cols;
     float width=18.f*cols+8, height=18.f*rows+8;
+    if(saddleChest)width+=saddleChestOffset;
     if (furnace && n==3) { width=90; height=63; }
     float header=l.showHeader?17.f:0.f;
     if(n==1 && l.showHeader) { width=126.f; header=0; }
@@ -288,7 +481,7 @@ inline Grid arrange(int n,float w,float h,Layout const& l,bool furnace=false) {
     height*=k;
     float x=std::clamp(std::round(w*l.x+l.dx-width*l.pivotX),2.f,std::max(2.f,w-2-width));
     float y=std::clamp(std::round(h*l.y+l.dy-height*l.pivotY),2.f,std::max(2.f,h-2-height));
-    return {x,y,width,height,k,cols,rows,k*header};
+    return {x,y,width,height,k,cols,rows,k*header,false,saddleChest};
 }
 inline bool isCurrent(Target const& previous,Target const& target,Clock::time_point arrived,Clock::time_point now) {
     return previous==target && now-arrived<std::chrono::milliseconds(1250);

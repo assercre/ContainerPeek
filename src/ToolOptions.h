@@ -1,0 +1,38 @@
+#pragma once
+#include "ExtraData.h"
+#include <array>
+#include <algorithm>
+namespace peek::extra {
+// Saved settings and the wire format keep the original bit positions.
+inline constexpr uint64_t retiredTools=bit(1)|bit(5);
+inline constexpr uint64_t activeToolMask=all&~retiredTools;
+struct Tools {
+    // Keep discovery available, but noisy overlays and area scans opt-in.
+#ifdef LL_PLAT_S
+    uint64_t flags=activeToolMask;
+#else
+    uint64_t flags=activeToolMask&~(bit(6)|bit(11)|bit(12)|bit(21)|bit(23)|bit(29)|bit(35)|bit(40)|bit(41)|bit(42)|bit(51));
+#endif
+    std::array<int,3> times{108,116,105};
+    std::array<std::array<int,3>,4> places{{{96,85,75},{96,72,75},{92,68,75},{90,58,75}}};
+    // Client presentation only. The legacy wire mask still ends at bit 52.
+    bool showChiefBed=false;
+    bool preferPreviewHealth=false;
+    // A separate target HUD should only suppress the preview's own health row
+    // when both are showing the same mob and the user has left priority off.
+    bool previewHealth(bool allowHealth,bool lamiumOnTarget)const{
+        return allowHealth && (preferPreviewHealth || !lamiumOnTarget);
+    }
+    bool on(int id)const{
+        if(id==53)return showChiefBed;
+        if(id==54)return preferPreviewHealth;
+        return enabled(flags&activeToolMask,id);
+    }
+    void flip(int id){
+        if(id==53)showChiefBed=!showChiefBed;
+        else if(id==54)preferPreviewHealth=!preferPreviewHealth;
+        else flags^=bit(id)&activeToolMask;
+    }
+    bool operator==(Tools const&)const=default;
+};
+}

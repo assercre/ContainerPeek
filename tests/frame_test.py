@@ -45,6 +45,8 @@ struct BlockSource {
         return actor;
     }
 };
+// This fixture models an already-loaded display. live_container_test covers detach and replacement.
+BlockActor const* liveActor(BlockSource const& region,BlockPos pos){return region.getBlockEntity(pos);}
 void readDisplay(ItemStackBase const&,Slot& slot) {
     slot.title="Named item";slot.damage=12;slot.maximum=100;
     slot.enchants.push_back({1,3});

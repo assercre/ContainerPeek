@@ -33,6 +33,15 @@ inline std::string serialize(Pose const& p) {
     for(auto v:{p.eye,p.forward}) for(auto a:v)append(std::bit_cast<uint32_t>(float(a)));
     return toText(data);
 }
+// Only negotiated peers use the extra two hex digits. The server still
+// traces its own ray and applies its configured distance ceiling.
+inline std::string serializeRange(Pose const& p,int reach){
+    if(reach<1 || reach>maxViewDistance)return {};
+    auto out=serialize(p);if(out.empty())return {};
+    constexpr char hex[]="0123456789abcdef";
+    out+=hex[reach>>4];out+=hex[reach&15];
+    return out;
+}
 inline std::optional<Pose> parse(std::string_view wire) {
     if(wire.size()!=56)return {};
     uint32_t words[7]{};
@@ -52,12 +61,22 @@ inline std::optional<Pose> parse(std::string_view wire) {
 struct Lease {
     std::optional<Pose> pose;
     Clock::time_point changed{};
-    bool update(std::string_view wire,Clock::time_point now) {
+    int reach=15;
+    bool update(std::string_view wire,Clock::time_point now,bool negotiated=false) {
         if(wire=="off"){pose.reset();return true;}
         if(pose && now-changed<std::chrono::milliseconds(30))return false;
+        int requested=15;
+        if(negotiated && wire.size()==58){
+            constexpr std::string_view hex="0123456789abcdef";
+            auto hi=hex.find(wire[56]),lo=hex.find(wire[57]);
+            if(hi==hex.npos || lo==hex.npos)return false;
+            requested=int(hi*16+lo);
+            if(requested<1 || requested>maxViewDistance)return false;
+            wire.remove_suffix(2);
+        }
         auto v=parse(wire);
         if(!v)return false;
-        pose=v;changed=now;return true;
+        pose=v;reach=requested;changed=now;return true;
     }
     bool active(Clock::time_point now) const {
         return pose && now>=changed && now-changed<std::chrono::milliseconds(450);

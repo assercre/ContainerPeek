@@ -3,6 +3,7 @@
 #include <ll/api/event/player/PlayerDisconnectEvent.h>
 #include "CameraPick.h"
 #include "Settings.h"
+#include "ExtraWire.h"
 #include <ll/api/event/player/PlayerJoinEvent.h>
 
 namespace peek {
@@ -14,13 +15,64 @@ class Server : public script::Sink {
     ll::event::ListenerPtr tick,join,leave;
     struct Pending {
         unsigned after,attempts;
-        bool confirmed=false,enhanced=false,extended=false;
-        bool offered=false;
+        bool confirmed=false,enhanced=false,extended=false,info=false,realtime=false,transport=false,villageCap=false;
+        bool offered=false,streamOffered=false;
+        PreviewStream stream;
         camera::Lease view;
+        wire52::Sender output;
+        wire52::Poll cadence;
+        wire52::Backoff failures,extraFailures;
+        bool fast=false;
     };
     std::unordered_map<int64_t,Pending> waiting;
     bool channel=false;
     unsigned counter=0;
+    bool faultReported=false;
+    void fault() noexcept {
+        if(faultReported)return;
+        faultReported=true;
+        try{
+            ll::mod::NativeMod::current()->getLogger().warn("ContainerPeek isolated a failed preview sample");
+        }catch(...){}
+    }
+    struct NestScope {
+        int saved=NestedBudget::levels;
+        explicit NestScope(bool deep){NestedBudget::levels=deep?3:1;}
+        ~NestScope(){NestedBudget::levels=saved;}
+    };
+    static wire52::PublicKind shareable(BlockSource& region,Target t){
+        using K=wire52::PublicKind;
+        using T=BlockActorType;
+        if(entityTarget(t))return K::None;
+        BlockPos pos{t.x,t.y,t.z};
+        if(!region.getChunkAt(pos))return K::None;
+        auto kind=wire52::publicKind(region.getBlock(pos).getTypeName());
+        if(kind==K::None)return kind;
+        auto block=liveActor(region,pos);
+        if(!block || pendingLoot(*block))return K::None;
+        auto type=block->getType();
+        switch(kind){
+        case K::Chest:
+            if(type==T::Chest){
+                auto const& chest=static_cast<ChestBlockActor const&>(*block);
+                if(!chest.mLargeChestPaired)return kind;
+                auto mate=livePartner(region,chest);
+                if(mate && !pendingLoot(*mate))return kind;
+            }
+            break;
+        case K::Barrel:if(type==T::BarrelBlock)return kind;break;
+        case K::Box:if(type==T::ShulkerBox)return kind;break;
+        case K::Hopper:if(type==T::Hopper)return kind;break;
+        case K::Dropper:if(type==T::Dropper)return kind;break;
+        case K::Dispenser:if(type==T::Dispenser)return kind;break;
+        case K::Crafter:if(type==T::Crafter)return kind;break;
+        case K::Furnace:
+            if(type==T::Furnace || type==T::Smoker || type==T::BlastFurnace)return kind;
+            break;
+        default:break;
+        }
+        return K::None;
+    }
     std::filesystem::path diagnostics;
     // One short entry per stage per server run. No player identifiers, items
     // or coordinates. Flush independently of the loader's buffered log.
@@ -35,26 +87,38 @@ class Server : public script::Sink {
     }
     // Accept poses only after negotiating with this exact connection. Server
     // ticks independently check permissions, dimensions, reach and the first hit.
+    void subscription(Player& player,std::string_view request) override {
+        auto id=player.getOrCreateUniqueID().rawID;
+        auto it=waiting.find(id);
+        if(it==waiting.end() || !it->second.streamOffered || !it->second.stream.apply(request))return;
+        if(it->second.stream.paused)it->second.view={};
+        it->second.output={};it->second.cadence={};it->second.fast=false;
+        sent.erase(id);
+    }
     void cameraView(Player& player,std::string_view wire) override {
         auto it=waiting.find(player.getOrCreateUniqueID().rawID);
-        if(it==waiting.end() || !it->second.offered)return;
-        if(it->second.view.update(wire,Clock::now()) && wire!="off")note(27,"camera pose received");
+        if(it==waiting.end() || !it->second.offered || it->second.stream.paused)return;
+        if(it->second.view.update(wire,Clock::now(),it->second.realtime) && wire!="off")note(27,"camera pose received");
     }
-    void connected(Player& player,bool enhanced,bool extended) override {
+    void connected(Player& player,bool enhanced,bool extended,bool info,bool realtime,bool transport,bool villageCap) override {
         auto it=waiting.find(player.getOrCreateUniqueID().rawID);
         if (it==waiting.end() || !it->second.attempts || it->second.confirmed) return;
         it->second.confirmed=true;
         it->second.enhanced=enhanced;
         it->second.extended=extended;
+        it->second.info=info;
+        it->second.realtime=realtime;
+        it->second.transport=transport;
+        it->second.villageCap=villageCap;
         note(18,"client confirmed script channel");
     }
     bool scriptReady(Player& player,int64_t id) {
         auto& state=waiting.try_emplace(id,Pending{counter+12,0}).first->second;
         if (state.confirmed) return true;
-        if (counter>=state.after && state.attempts<3) {
+        if (counter>=state.after && state.attempts<7) {
             ++state.attempts;
             state.after=counter+60;
-            script::send(player,script::hello,state.attempts==1?script::version:state.attempts==2?"2":"1");
+            script::send(player,script::hello,std::to_string(8-state.attempts));
             note(16,"script greeting sent");
         }
         return false;
@@ -62,16 +126,30 @@ class Server : public script::Sink {
     void update(Level& level) {
         options.refresh();
         if (!options.layout.enabled) { note(1,"preview disabled in config"); sent.clear(); return; }
-        if (++counter % unsigned(options.interval)) return;
+        bool regular=(++counter % unsigned(options.interval))==0;
+        // The standard cadence remains the ceiling for custom server intervals.
+        // At the default two-tick interval, fast devices may sample each tick.
+        if(!regular && (options.interval!=2 || std::none_of(waiting.begin(),waiting.end(),
+            [](auto& entry){return entry.second.fast;})))return;
         note(2,"server tick active");
         auto now=Clock::now();
         std::erase_if(sent,[&](auto const& row){return now-row.second.arrived>std::chrono::seconds(2);});
+        wire52::TickCache cache;
         level.forEachPlayer([&](Player& player) {
+            int64_t id{};
+            std::optional<Target> target;
+            try {
             if (player.isSimulated()) return true;
+            id=player.getOrCreateUniqueID().rawID;
+            auto current=waiting.find(id);
+            if(!regular && (current==waiting.end() || !current->second.fast))return true;
+            if(current!=waiting.end())current->second.fast=false;
             note(3,"player present");
             if (!player.isAlive() || !player.isPlayerInitialized()) return true;
             note(4,"player initialized");
-            bool extended=net::Packet::canSendTo(StoragePacket::id,player);
+            bool realtime=net::Packet::canSendTo(LivePacket::id,player);
+            bool info=realtime || net::Packet::canSendTo(InfoPacket::id,player);
+            bool extended=info || net::Packet::canSendTo(StoragePacket::id,player);
             bool enhanced=extended || net::Packet::canSendTo(DetailsPacket::id,player);
             bool ready=enhanced || net::Packet::canSendTo(SnapshotPacket::id,player);
             if (enhanced) note(21,"client recognizes containerpeek:details");
@@ -86,21 +164,30 @@ class Server : public script::Sink {
             }
             if(op)note(9,"operator role confirmed by player permission");
             note(10,"permission accepted");
-            auto id=player.getOrCreateUniqueID().rawID;
             if (!ready && !scriptReady(player,id)) return true;
             if (!ready) {
                 enhanced=waiting.at(id).enhanced;
                 extended=waiting.at(id).extended;
+                info=waiting.at(id).info;
+                realtime=waiting.at(id).realtime;
             }
             if(extended) note(25,"client supports storage previews");
             auto& state=waiting.try_emplace(id,Pending{counter+12,0}).first->second;
             if(extended && !state.offered){
+                state.realtime=realtime;
                 state.offered=true;
-                script::send(player,script::offer,"1");
+                script::send(player,script::offer,realtime?"2":"1");
                 note(26,"camera relay offered");
             }
+            bool villageCap=realtime && (ready?net::Packet::canSendTo(VillagePacket::id,player):state.villageCap);
+            if(villageCap && !state.streamOffered){
+                state.streamOffered=true;
+                script::send(player,script::interest,"?");
+                script::send(player,script::interest,"?h");
+                script::send(player,script::interest,"?x");
+            }
+            if(state.stream.paused || (state.stream.active() && !villageCap))return true;
             auto& region=player.getDimensionBlockSource();
-            std::optional<Target> target;
             bool detached=extended && state.view.active(now);
             if(detached) {
                 auto const& pose=*state.view.pose;
@@ -109,7 +196,7 @@ class Server : public script::Sink {
                     note(28,"camera world mismatch");
                     return true;
                 }
-                auto selected=camera::pick(player,pose,options.cameraRange);
+                auto selected=camera::pick(player,pose,std::min(options.cameraRange,float(state.view.reach)));
                 target=selected.direct;
             } else {
                 auto hit=player.traceRay(options.range,true,true);
@@ -118,13 +205,66 @@ class Server : public script::Sink {
             if (!target) { sent.erase(id); return true; }
             if(entityTarget(*target) && !extended) {sent.erase(id);return true;}
             note(11,"visible target found");
-            auto p=inspect(player,*target);
+            uint64_t features=state.stream.extras?(options.layout.tools.flags&state.stream.features):0;
+            if(extra::enabled(features,52) && state.failures.skip(*target,now))return true;
+            bool adaptive=extra::enabled(features,45);
+            bool fullDue=state.stream.extras && state.output.due(now);
+            bool shared=extra::enabled(features,49) && waiting.size()>1;
+            auto kind=(adaptive || shared)?shareable(region,*target):wire52::PublicKind::None;
+            if(adaptive && !fullDue){
+                auto prev=sent.find(id);
+                bool recent=prev!=sent.end() && prev->second.visible(*target,now) &&
+                            !prev->second.value->pendingLoot && now-prev->second.arrived<std::chrono::milliseconds(550);
+                if(state.cadence.defer(*target,kind,now,recent))return true;
+            }
+            bool deep=extra::enabled(features,4);
+            unsigned profile=unsigned(info)|(unsigned(realtime)<<1)|(unsigned(villageCap)<<2)|(unsigned(deep)<<3);
+            auto p=cache.get(*target,shared?kind:wire52::PublicKind::None,profile,[&]{
+                NestScope nesting(deep);
+                return inspect(player,*target,info,realtime,villageCap);
+            });
+            if(p && p->resident && p->resident->transforming() && !state.stream.vitals)p.reset();
+            if(realtime && entityTarget(*target) && (state.stream.vitals || !p || !p->resident)){
+                auto uid=runtimeId(*target);
+                auto animal=level.getRuntimeEntity(ActorRuntimeID{uid},false);
+                if(animal && animal->getRuntimeID().rawID==uid && int(animal->getDimensionId())==target->dim){
+                    if(!p || !p->resident)if(auto age=animalData(*animal,true)){
+                        if(!p){p=Preview{*target,false,{}};p->info=age;}
+                        else if(!p->pendingLoot)p->localAge=age;
+                        if(!age->level && !p->pendingLoot)addBreedInfo(*animal,p->machine);
+                    }
+                    if(state.stream.vitals)attachHealth(p,*animal,*target);
+                }
+            }
+            if(features && (!p || !p->pendingLoot) &&
+               !(extra::enabled(features,52) && state.extraFailures.skip(*target,now))){
+                try{extra::enrich(player,*target,p,features);}
+                catch(...){
+                    // A bad optional reader should not interrupt an otherwise
+                    // valid inventory, including subsequent reads while waiting.
+                    state.extraFailures.failed(*target,now);
+                    fault();
+                    if(p)p->extra={};
+                }
+            }
             if (!p) { sent.erase(id); return true; }
+            if(adaptive){
+                auto m=p->machine.readout.kind;
+                state.fast=entityTarget(*target) || m==Meter::Transfer || m==Meter::Dust ||
+                           m==Meter::Repeat || m==Meter::Compare || m==Meter::Rail ||
+                           m==Meter::Craft || p->extra.signal>=0;
+            }
             if(detached) note(op?30:29,op?"operator camera preview ready":"member camera preview ready");
             note(12,"container read");
             if(entityTarget(*target)) note(22,"entity preview ready");
+            bool transport=p->machine.readout.kind==Meter::Cart || p->machine.readout.kind==Meter::Rail;
+            if(transport && (!realtime || !(ready?net::Packet::canSendTo(TransportPacket::id,player):state.transport))){
+                if(p->slots.empty()){sent.erase(id);return true;}
+                p->machine={};
+                transport=false;
+            }
             auto& previous=sent[id];
-            if (previous.needsUpdate(*p,now)) {
+            if (fullDue || previous.needsUpdate(*p,now)) {
                 // Diagnostics should not scan a stable inventory on every tick.
                 constexpr unsigned bundleNotes=(1u<<23)|(1u<<24);
                 if((stages&bundleNotes)!=bundleNotes)
@@ -132,10 +272,32 @@ class Server : public script::Sink {
                         if(!s.contents.empty()) note(23,"bundle contents resolved");
                         else note(24,"bundle without visible contents");
                     }
-                auto bytes=encode(*p,enhanced,extended);
+                auto bytes=state.stream.extras?
+                    state.output.write(*p,previous.value?&*previous.value:nullptr,now,features):
+                    encode(*p,enhanced,extended,realtime,villageCap,state.stream.active(),state.stream.vitals);
+                // A modded machine may use a non-standard number of slots.
+                // Preserve a valid inventory even when its extra fields do not fit.
+                if(bytes.empty() && !state.stream.extras && realtime && !p->slots.empty())bytes=encode(*p,enhanced,extended);
                 if (bytes.empty()) return true;
                 if (ready) {
-                    if (extended) {
+                    if(state.stream.active() || (villageCap && (uint8_t(bytes[17])&128u))){
+                        if(state.stream.active())bytes.insert(0,state.stream.token());
+                        VillagePacket packet;
+                        packet.data=std::move(bytes);
+                        packet.sendTo(player);
+                    } else if(transport){
+                        TransportPacket packet;
+                        packet.data=std::move(bytes);
+                        packet.sendTo(player);
+                    } else if(realtime && (uint8_t(bytes[16])&0xc0)){
+                        LivePacket packet;
+                        packet.data=std::move(bytes);
+                        packet.sendTo(player);
+                    } else if (p->info && info) {
+                        InfoPacket packet;
+                        packet.data=std::move(bytes);
+                        packet.sendTo(player);
+                    } else if (extended) {
                         StoragePacket packet;
                         packet.data=std::move(bytes);
                         packet.sendTo(player);
@@ -150,10 +312,22 @@ class Server : public script::Sink {
                     }
                     note(13,"preview submitted to LeviLamina");
                 } else {
-                    script::send(player,script::slots,toText(bytes));
+                    auto body=toText(bytes);
+                    if(state.stream.active())body.insert(0,state.stream.token());
+                    script::send(player,script::slots,body);
                     note(20,"preview submitted via script channel");
                 }
                 sent[id]={std::move(p),now};
+            }
+            }catch(...){
+                // Contain C++ exceptions to this player and target. Never let
+                // a broken add-on container cancel other players' updates.
+                fault();
+                sent.erase(id);
+                if(auto it=waiting.find(id);it!=waiting.end()){
+                    it->second.fast=false;
+                    if(target)it->second.failures.failed(*target,now);
+                }
             }
             return true;
         });
@@ -169,8 +343,8 @@ public:
         std::filesystem::create_directories(dir,ec);
         diagnostics=ec ? std::filesystem::path{} : dir/"status.log";
         stages=0;
-        counter=0;
-        note(0,"ContainerPeek 1.1.1 server");
+        counter=0;faultReported=false;
+        note(0,"ContainerPeek 2.0.0 server");
         channel=registerChannel(nullptr);
         if (!channel) { note(14,"registration failed"); return false; }
         options.refresh();
@@ -186,12 +360,14 @@ public:
             [this](auto& e){
                 auto& player=e.self();
                 if (!player.isSimulated()) {
-                    waiting[player.getOrCreateUniqueID().rawID]={counter+12,0};
+                    auto id=player.getOrCreateUniqueID().rawID;
+                    sent.erase(id);
+                    waiting[id]={counter+12,0};
                     note(19,"join observed");
                 }
             });
         tick=ll::event::EventBus::getInstance().emplaceListener<ll::event::ServerLevelTickEvent>(
-            [this](auto& e){update(e.level());});
+            [this](auto& e){try{update(e.level());}catch(...){fault();}});
         if (!tick || !join || !leave) { disable(); return false; }
         ll::mod::NativeMod::current()->getLogger().info(std::string("ContainerPeek server enabled | ")+
             (options.operatorsOnly?"operators only":"all compatible players"));
@@ -205,6 +381,7 @@ public:
         if (channel) { unregisterChannel(); channel=false; }
         sent.clear();
         waiting.clear();
+        extra::clearSignalCaches();extra::clearNatureCaches();
         return true;
     }
 };

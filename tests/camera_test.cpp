@@ -60,9 +60,18 @@ int main(){
         assert(last.x==int(std::floor(end[0])) && last.y==int(std::floor(end[1])) && last.z==int(std::floor(end[2])));
     }
     static_assert(cameraReach==15. && bodyReach==6.);
+    for(int reach=1;reach<=maxViewDistance;++reach) {
+        auto ray=sightLine(0,{},Point{0.125,20.04,0.08},{1,1,1},reach);
+        assert(ray.limit==reach);
+        auto end=at(ray,reach);
+        Target last{};
+        walk(ray,[&](Target t,double d){last=t;assert(d<=reach);return true;});
+        assert(last.x==int(std::floor(end[0])) && last.y==int(std::floor(end[1])) && last.z==int(std::floor(end[2])));
+    }
+    assert(sightLine(0,{},Point{},Point{1,1,1},999).limit==64);
     int maxCells=0;
     for(int x=-45;x<=45;++x)for(int z=-45;z<=45;++z){
-        auto ray=sightLine(0,{},Point{-.43,71.153,-51.19},{double(x),-41.,double(z)},1000.);
+        auto ray=sightLine(0,{},Point{-.43,71.153,-51.19},{double(x),-41.,double(z)},cameraReach);
         assert(ray.limit==15.);
         int count=0;Target last{};double entry=0;
         walk(ray,[&](Target t,double d){assert(d>=entry && d<=15.);entry=d;++count;last=t;return true;});
@@ -81,5 +90,5 @@ int main(){
     assert(!result && !calls && !matches(Preview{left,false,{},right},line));
     line.direct=right;
     assert(matches(Preview{left,false,{},right},line));
-    std::cout<<"PASS: 6-block player, 15-block camera, 8281 long rays, max "<<maxCells<<" cells, paired seam, occlusion, lease and dimension\n";
+    std::cout<<"PASS: 6-block player, 1-64 adjustable camera (15 default), 8281 long rays, max "<<maxCells<<" cells, paired seam, occlusion, lease and dimension\n";
 }

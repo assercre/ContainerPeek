@@ -4,11 +4,25 @@
 #include <mc/client/renderer/BaseActorRenderContext.h>
 #include <mc/client/gui/controls/renderers/HudCursorRenderer.h>
 #include "WhiteOutline.h"
+#include "VillageLine.h"
 
 namespace peek::camera {
 // The hotbar and camera are drawn in different passes. Hide the body pick
 // only while our own detached HUD is active. Never mutate the level hit result.
 inline std::atomic_bool outlined=false;
+// Reuse the frame lock to publish a snapshot of settings. A render pass
+// never references the live editor or a partially updated bitset.
+inline Layout guideLayout{};
+inline void configureGuide(Layout const& l) {
+    std::lock_guard lock(frameMutex);
+    guideLayout=l;
+}
+inline bool allowGuide(Layout const& l,BlockSource& region,Target t,std::string_view id){
+    if(!l.shouldOutline(id) || l.outlineAlpha<=0)return false;
+    if(!l.outlineOnlyKnown || !l.filters.needsTargetCheck())return true;
+    bool chest=id.ends_with("chest") && !id.ends_with("ender_chest");
+    return l.filters.allows(id,false,chest && chestMate(region,t).has_value());
+}
 inline thread_local bool submitting=false;
 inline bool guiding(IClientInstance const& client){
     return guideOwner.load(std::memory_order_relaxed)==&client;
@@ -18,6 +32,7 @@ LL_TYPE_INSTANCE_HOOK(
     &LevelRendererPlayer::renderHitSelect,void,
     BaseActorRenderContext& context,BlockSource& region,BlockPos const& pos,bool fancy
 ){
+    if(!submitting && markedBed(context.mClientInstance,pos))return;
     if(submitting || !guiding(context.mClientInstance)) origin(context,region,pos,fancy);
 }
 LL_TYPE_INSTANCE_HOOK(
@@ -42,18 +57,22 @@ LL_TYPE_INSTANCE_HOOK(
     auto view=current(client,*player);
     if(!view.pose || view.selected)return;
     auto ray=worldPick(*player,*view.pose,view.when);
+    Layout style;
     {
         std::lock_guard lock(frameMutex);
         if(frame.owner!=&client || frame.when!=view.when || frame.selected)return;
         frame.selected=ray;
+        if(!guideLayout.outlineEnabled || !ray.direct || entityTarget(*ray.direct))return;
+        style=guideLayout;
     }
     auto& region=player->getDimensionBlockSource();
     // The camera traversal has already resolved the chest seam.
     auto target=ray.direct;
-    if(!target || entityTarget(*target))return;
     BlockPos pos{target->x,target->y,target->z};
-    if(!region.getChunkAt(pos) || region.getBlock(pos).isAir())return;
-    if(whiteOutline(context,region,pos)){
+    if(!region.getChunkAt(pos) || markedBed(client,pos))return;
+    auto const& block=region.getBlock(pos);
+    if(block.isAir() || !allowGuide(style,region,*target,block.getTypeName()))return;
+    if(whiteOutline(context,region,pos,block,style)){
         outlined=true;
         return;
     }

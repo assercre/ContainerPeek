@@ -22,10 +22,12 @@ struct CaptureLines{
 };
 struct BlockPos { int x,y,z; };
 struct BlockSource {
-    bool loaded=true, air=false;
+    bool loaded=true, air=false, paired=false;
+    std::string_view name="minecraft:stone";
+    std::string_view getTypeName()const{return name;}
     bool getChunkAt(BlockPos){return loaded;}
     BlockSource& getBlock(BlockPos){return *this;}
-    bool isAir(){return air;}
+    bool isAir()const{return air;}
 };
 struct Player {
     BlockSource region;
@@ -57,21 +59,30 @@ struct Frame {
 std::mutex frameMutex;
 Frame current(IClientInstance&,Player&){return frame;}
 std::optional<Target> hit;
+double configuredDistance=cameraReach;
 Sight pick(Player&,Pose pose,double range){
-    assert(range==cameraReach);
+    assert(range==configuredDistance);
     return sightLine(0,hit,pose.eye,pose.forward,range);
 }
-Sight worldPick(Player& p,Pose pose,int){return pick(p,pose,cameraReach);}
+Sight worldPick(Player& p,Pose pose,int){return pick(p,pose,configuredDistance);}
 auto aimAt(BlockSource&,Sight const& ray){return resolveSight(ray,[](Target){return std::optional<Target>{};});}
 int cursorCount=0, effects=0;
 std::vector<int> drawn;
 """ + ink[ink.index("template<class Sink>"):ink.index("inline bool whiteOutline(")] + r"""
 bool haveMaterial=true;
-bool whiteOutline(BaseActorRenderContext&,BlockSource&,BlockPos const& p){
+std::optional<Target> chestMate(BlockSource& r,Target at){
+    if(!r.paired)return {};
+    ++at.x;return at;
+}
+Layout submitted{};
+bool whiteOutline(BaseActorRenderContext&,BlockSource&,BlockPos const& p,BlockSource const&,Layout const& l){
+    submitted=l;
     if(!haveMaterial)return false;
     drawn.push_back(p.x);
     return true;
 }
+bool markedBed(IClientInstance const&,BlockPos const&){return false;}
+void villageLine(BaseActorRenderContext&,IClientInstance&){}
 void origin(BaseActorRenderContext&){++effects;}
 void origin(BaseActorRenderContext&,BlockSource&,BlockPos const& pos,bool){drawn.push_back(pos.x);}
 void origin(MinecraftUIRenderContext&,IClientInstance&,UIControl&,int){++cursorCount;}
@@ -94,6 +105,25 @@ int main(){
         }
         assert(unique.size()==12);
     }
+    for(int width=1;width<=4;++width)for(float dist:{.5f,3.f,15.f,42.f})for(float pixels:{360.f,720.f,1440.f}){
+        ScreenStroke s{{1,0,0},{0,1,0},{0,0,-1},2.f/pixels,width};
+        CaptureLines batch;
+        s.emit({-.5f,-.25f,-dist-1.f},{.5f,.2f,-dist},batch);
+        assert(int(batch.vertices.size())==24*width);
+        for(size_t i=0;i<batch.vertices.size();i+=2*width){
+            for(int j=1;j<width;j++){
+                // Test actual separation after projection at each endpoint.
+                for(int end:{0,1}){
+                    auto a=batch.vertices[i+2*j+end-2],b=batch.vertices[i+2*j+end];
+                    float delta=std::hypot(a[0]-b[0],a[1]-b[1])*pixels/(-2.f*b[2]);
+                    assert(std::abs(delta-1.f)<.001f && b[2]==a[2]);
+                }
+            }
+        }
+    }
+    CaptureLines fallback;
+    ScreenStroke{{1,0,0},{0,1,0},{0,0,-1},0.f,4}.emit({0,0,0},{1,1,1},fallback);
+    assert(fallback.vertices.size()==24);
     ShaderColor shader{{0,.25f,.5f,.75f},false};
     {
         WhiteInk ink(shader);
@@ -102,6 +132,12 @@ int main(){
         shader.dirty=false;
     }
     assert(shader.dirty && shader.color.r==0 && shader.color.g==.25f && shader.color.b==.5f && shader.color.a==.75f);
+    {
+        WhiteInk blue(shader,0x1789d9,.33f);
+        auto c=shader.color;
+        assert(c.r==23.f/255 && c.g==137.f/255 && c.b==217.f/255 && c.a==.33f);
+    }
+    assert(shader.color.r==0 && shader.color.g==.25f && shader.color.b==.5f && shader.color.a==.75f);
     IClientInstance client,other;
     BaseActorRenderContext ctx{client};
     MinecraftUIRenderContext ui;
@@ -111,10 +147,12 @@ int main(){
     guideOwner=&client;frame.owner=&client;
     body();assert(cursorCount==1 && drawn.size()==1);
     BodyCursor(ui,other,control,0);assert(cursorCount==2);
+    configuredDistance=42;
     hit=Target{0,7,6,2};
     WorldSelection(ctx);WorldSelection(ctx);
     assert(effects==2 && drawn.size()==2 && drawn.back()==7 && !submitting && outlined);
-    assert(frame.selected && frame.selected->direct==hit);
+    assert(frame.selected && frame.selected->direct==hit && frame.selected->limit==42);
+    configuredDistance=cameraReach;
     frame.selected.reset();hit.reset();WorldSelection(ctx);
     assert(frame.selected && !frame.selected->direct);
     frame.selected.reset();hit=forEntity(0,233);WorldSelection(ctx);
@@ -125,6 +163,31 @@ int main(){
     haveMaterial=false;client.game=true;outlined=false;
     WorldSelection(ctx);assert(!outlined && !submitting && drawn.size()==3 && drawn.back()==11);
     std::cout<<"PASS: white lines, 12 unique edges, partial heights, shader restoration and vanilla fallback\n";
+    Layout settings;
+    settings.outlineColor=0x2377ee;settings.outlineWidth=3;settings.outlineAlpha=.67f;
+    settings.outlineOnlyKnown=true;
+    auto& region=client.p.region;
+    auto render=[&](bool drawnNow){
+        auto n=drawn.size();frame.selected.reset();outlined=false;
+        WorldSelection(ctx);
+        assert(drawn.size()==n+size_t(drawnNow));
+        assert(frame.selected && frame.selected->direct==hit);
+    };
+    // Disabled styles must not fall through to the native outline, and
+    // should not erase the hit that drives the HUD.
+    configureGuide(settings);render(false);
+    haveMaterial=true;
+    region.name="minecraft:chest";render(true);
+    assert(submitted.outlineColor==0x2377ee && submitted.outlineWidth==3 &&
+           submitted.outlineAlpha==.67f && outlined);
+    settings.filters.disabled.set(types::lookup("chest"));configureGuide(settings);render(false);
+    region.paired=true;render(true);
+    settings.filters.disabled.set(types::lookup("double_chest"));configureGuide(settings);render(false);
+    settings.outlineOnlyKnown=false;configureGuide(settings);render(true);
+    settings.outlineEnabled=false;configureGuide(settings);render(false);
+    settings.outlineEnabled=true;settings.outlineAlpha=0;configureGuide(settings);render(false);
+    settings.outlineAlpha=1;configureGuide(settings);render(true);
+    std::cout<<"PASS: 48 width/distance/resolution combinations, tint, opacity, category and paired filters\n";
     guideOwner=nullptr;body();assert(cursorCount==3 && drawn.back()==-9);
     std::cout<<"PASS: camera-only selection, deduplication, air, entities, unload, pause, native cursor and body restoration\n";
 }

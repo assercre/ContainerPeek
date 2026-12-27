@@ -1,6 +1,9 @@
 #include "../src/Preview.h"
+#include "../src/PreviewStream.h"
 #include "../src/Sight.h"
+#include "../src/CameraRay.h"
 #include "../src/Panel.h"
+#include "../src/Presentation.h"
 #include "../src/StatueIcons.h"
 #include "../src/MenuLayout.h"
 #include "../src/HudLayout.h"
@@ -8,8 +11,558 @@
 #include <iostream>
 #include <random>
 using namespace peek;
-int main() {
+namespace {
+void testVitals(){
+    PreviewStream peer,server;
+    assert(server.apply(peer.advance(true)) && !server.vitals);
+    peer.vitals=true;
+    auto optIn=peer.advance(true);
+    assert(optIn.front()=='h' && server.apply(optIn) && server.vitals);
+    auto message=server.token()+"payload";
+    std::string_view body(message);
+    assert(message.front()=='+' && peer.consume(body) && body=="payload");
+    assert(!server.apply(optIn) && server.vitals);
+    assert(server.apply(peer.advance(false)) && server.paused && !server.vitals);
+    body=message;assert(!peer.consume(body));
+    assert(server.apply(peer.advance(true)) && server.vitals && !server.paused);
+    peer.vitals=false;
+    assert(server.apply(peer.advance(true)) && !server.vitals);
+    assert(!server.apply(optIn) && !server.vitals);
+    PreviewStream rollover{UINT32_MAX,false,true};
+    assert(rollover.apply("h00000001") && rollover.vitals && !rollover.apply("+ffffffff"));
+
+    auto put=[](Preview const& p){return encode(p,true,true,true,true,true,true);};
+    auto read=[](std::string_view s){return decode(s,true,true,true,true);};
+    auto test=[&](Preview const& p){
+        auto b=put(p);
+        assert(!b.empty() && read(b)==p && fromText(toText(b),true,true,true,true)==p);
+        assert(!decode(b,true,true,true) && !decode(b,true,true,false,true) &&
+               !decode(b,true,false,true,true) && !decode(b,false,true,true,true));
+        assert(!fromText(toText(b),true,true,true) && !read(b+"x"));
+        for(size_t n=0;n<b.size();++n)assert(!read(std::string_view(b).substr(0,n)));
+        auto legacy=p;legacy.health.reset();
+        auto old=encode(p,true,true,true,true,true);
+        assert(old==encode(legacy,true,true,true,true,true));
+        if(old.empty())assert(!legacy.resident && !legacy.info && legacy.slots.empty());
+        else assert(decode(old,true,true,true)==legacy && read(old)==legacy);
+    };
+    Preview hp{forEntity(0,500)};
+    for(auto value:{Health{0,20},Health{7,20},Health{20,20},Health{1000000,1000000}}){
+        hp.health=value;
+        assert(value.valid() && value.fraction()==float(value.current)/value.maximum);
+        test(hp);
+    }
+    for(auto value:{Health{-1,1},Health{7,6},Health{0,0},Health{0,-1},Health{1,1000001}}){
+        hp.health=value;assert(!value.valid() && !value.fraction() && put(hp).empty());
+    }
+    hp.health=Health{20,20};
+    auto bytes=put(hp);
+    assert(bytes.size()==26 && bytes[17]==64);
+    auto bad=bytes;bad[18]=21;assert(!read(bad));
+    bad=bytes;bad[22]=0;assert(!read(bad));
+    bad=bytes;bad[16]=1;assert(!read(bad));
+    bad=bytes;bad[11]=0;assert(!read(bad));
+    hp.pendingLoot=true;assert(put(hp).empty());hp.pendingLoot=false;
+    hp.target=Target{0,1,65,2};assert(put(hp).empty());
+    hp.target=forEntity(0,500);
+    hp.resident=village::Info{village::State::Resident,1,0,11,64,12,1,3,3};
+    hp.sites.bed=Target{0,11,64,18};hp.sites.job=Target{0,9,64,18};test(hp);
+    hp.sites={};hp.resident=village::Info{village::State::Curing,1,173};test(hp);
+    hp.resident.reset();
+    hp.info=animalStage(false);machines::breed(hp.machine,0,10,20);test(hp);
+    hp.machine={};hp.info.reset();hp.slots.resize(15);
+    hp.localAge=animalStage(true,-700);hp.slots[0]={"minecraft:carrot",2};test(hp);
+    std::cout<<"PASS: vitals opt-in, pause, downgrade, malformed packets, health + homes, jobs, cure, breeding and cargo\n";
+}
+void testMobTimers(){
+    using namespace village;
+    using S=State;
+    // Independent 26.60 world: TimerComponent.mTime stayed constant, mTimeStamp
+    // was absolute, and rolled forward one full period on mHasExecuted.
+    struct Observation{std::string_view id;S state;int expiry,total;};
+    for(auto o:{Observation{"zombie",S::DrownWait,686,600},{"husk",S::HuskWait,688,600},
+                {"skeleton",S::Freezing,490,400},{"piglin",S::PiglinTurning,393,300},
+                {"piglin_brute",S::PiglinTurning,395,300},{"hoglin",S::HoglinTurning,398,300}}){
+        assert(canConvert(o.id) && sourceMatches(o.state,o.id));
+        auto check=[&](uint64_t now,uint64_t expiry,bool executed=false){
+            return timedPhase(o.id,now,expiry,o.total,executed,false);
+        };
+        for(int remaining=1;remaining<=o.total;++remaining){
+            auto r=check(o.expiry-remaining,o.expiry);
+            assert(r && r->state==o.state && r->seconds==(remaining+19)/20);
+            assert(r->valid(true) && !r->valid(false) && r->transforming() && !r->site() && !r->patient());
+            if(o.state==S::PiglinTurning){
+                device::VillageLines lines(*r);
+                assert(r->rows()==2 && lines.rows.count==2 && lines.words[2].empty());
+                assert(lines.words[0]=="转化为僵尸猪灵");
+                assert(lines.words[1]=="正在僵尸化，剩余 "+std::to_string(r->seconds)+" 秒");
+            }
+        }
+        assert(!check(0,o.expiry) && !check(2,UINT64_MAX));
+        auto nearMax=check(UINT64_MAX-21,UINT64_MAX);
+        assert(nearMax && nearMax->seconds==2);
+        assert(!timedPhase(o.id,100,o.expiry,o.total,true,true));
+        assert(!timedPhase(o.id,100,o.expiry,o.total-1,false,false));
+        auto end=check(o.expiry,o.expiry);
+        assert(end==check(o.expiry+1,o.expiry+o.total,true) && end==check(o.expiry+5,o.expiry));
+        if(soaking(o.state)){
+            auto expected=o.id=="zombie"?S::Drowning:S::ToZombie;
+            assert(end && end->state==expected && end->seconds==15 && sourceMatches(expected,o.id));
+        }else assert(!end);
+        for(bool first:{false,true}){
+            Info r{phase(o.id,first),unknown,7};
+            Preview p{forEntity(0,75)};p.health=Health{8,20};p.resident=r;
+            auto packet=encode(p,true,true,true,true,true,true);
+            assert(!packet.empty() && decode(packet,true,true,true,true)==p);
+            r.seconds=duration(r.state)+1;assert(!r.valid(true));r.seconds=0;assert(r.valid(true));
+            r.job=1;assert(!r.valid(true));r.job=unknown;r.x=1;assert(!r.valid(true));
+        }
+    }
+    assert(!timedPhase("cow",107,393,300,false,false));
+    assert(!timedPhase("zombie_villager_v2",107,686,600,false,false));
+    assert(!sourceMatches(S::Drowning,"husk"));
+    std::cout<<"PASS: six monster timers, 2500 individual ticks, timestamp rollover, two-phase soaking and health snapshots\n";
+}
+void testTransitions(){
     using namespace std::chrono_literals;
+    using namespace machines;
+    auto origin=Clock::time_point{}+1s;
+    struct Pair {std::string_view name;MachineInfo complete,partial;int slots;};
+    const Pair cases[]{
+        {"golden_rail",rail(false,1,9),rail(false,1,-1),0},
+        {"unpowered_repeater",repeater(1,0,1),repeater(1,0,-1),0},
+        {"unpowered_comparator",comparator(0,7,10,3),comparator(1,-1,-1,-1),0},
+        {"beehive",hive(false,4,2),hive(false,3,-1),0},
+        {"hopper",hopper(0,4,1),hopper(1,-1,-1),5},
+        {"crafter",crafter(0,0,8),crafter(1,0,-1),9},
+        {"mob_spawner",spawner("minecraft:blaze",120,true),spawner("minecraft:blaze",-1,false),0}
+    };
+    Target a{0,5,55,20},b{0,6,55,20};
+    int n=0;
+    for(int speed:{1,2})for(float k:{.35f,.75f,1.f,1.5f})for(bool header:{true,false})
+    for(bool cap:{false,true})for(auto const& sample:cases){
+        PanelMotion motion;
+        Layout l;l.scale=k;l.capacity=cap;l.machineDetails=true;l.showHeader=header;
+        auto step=[&](int ms,Target t,bool partial){
+            Preview p{t};p.machine=partial?sample.partial:sample.complete;
+            if(!partial)p.slots.resize(sample.slots);
+            Plan plan;plan.build(p,sample.name,l);
+            Card c=cardFor(p,410,148,l,plan);
+            motion.move(c,speed,410,148,origin+std::chrono::milliseconds(ms),t,{},p.machine.readout.kind,partial);
+            if(partial)assert(c.standalone && !c.meter && !plan.used && p.slots.empty());
+            return c;
+        };
+        step(0,a,false);
+        auto base=step(250,a,false);
+        for(int ms:{265,282,310,335}){
+            auto interim=step(ms,b,true);
+            assert(PanelMotion::equal(interim.shell(),base.frame) && !interim.backdrop && !interim.freshBlock);
+            assert(interim.detailTop>=base.frame.y && interim.detailTop<base.frame.y+base.frame.h);
+        }
+        auto current=step(350,b,false);
+        assert(PanelMotion::equal(current.shell(),base.frame) && !current.backdrop && current.entryScale==1.f);
+        step(360,a,true);step(412,a,true);step(462,a,true);
+        auto expired=step(700,a,true);
+        assert(!expired.backdrop && expired.frame.h<=base.frame.h);
+        if(sample.name!="golden_rail")assert(expired.frame.h<base.frame.h);
+        ++n;
+    }
+    for(int speed:{1,2}){
+        PanelMotion motion;
+        Card card,raw;
+        card.frame=card.content={12,16,170,130,1,9,6,17};
+        motion.move(card,speed,400,240,origin,a);
+        card.frame=card.content={42,51,140,95,1,5,1,17};
+        motion.move(card,speed,400,240,origin+200ms,b,{},Meter::Idle,false,&raw);
+        assert(card.freshBlock && !raw.freshBlock && !raw.backdrop && !raw.tracking);
+        float width=card.shell().w,alpha=card.change;
+        for(int ms:{225,244,270,301}){
+            auto now=origin+std::chrono::milliseconds(ms);
+            assert(motion.bridge(now,speed,400,240,0));
+            auto replay=raw;motion.advance(replay,now);
+            assert(!replay.freshBlock && replay.change>alpha && replay.shell().w<width);
+            width=replay.shell().w;alpha=replay.change;
+            auto twice=raw;motion.advance(twice,now);
+            assert(PanelMotion::equal(replay.shell(),twice.shell()) && twice.change==alpha);
+        }
+        assert(!motion.bridge(origin+305ms,speed,400,240,0));
+    }
+    std::cout<<"PASS: "<<n<<" complete/partial machine transitions, held frames, fixed deadline and monotonic crossfade\n";
+}
+void testMotion(){
+    using namespace std::chrono_literals;
+    using S=village::State;
+    auto start=Clock::time_point{}+1s;
+    auto patient=forEntity(0,51);
+    for(int speed:{0,1,2}){
+        device::CureMotion cure;
+        auto sample=[&](S state,int ms,bool pinned=false){
+            return cure.sample(patient,state,start+std::chrono::milliseconds(ms),speed,pinned);
+        };
+        assert(sample(S::NeedsWeakness,0)==1 && sample(S::NeedsApple,15)==1);
+        assert(sample(S::Curing,40)==(speed?0.f:1.f));
+        auto mid=sample(S::Curing,speed==2?380:260);
+        assert(mid==(speed?.5f:1.f) && sample(S::Curing,730)==1);
+        assert(sample(S::NeedsApple,750)==1 && sample(S::Curing,770)==1);
+        assert(cure.sample(forEntity(0,52),S::Curing,start+780ms,speed,false)==1);
+        assert(sample(S::NeedsApple,790)==1 && sample(S::Curing,800,true)==1 && sample(S::Curing,810)==1);
+        cure={};assert(sample(S::NeedsApple,0)==1 && sample(S::Curing,900)==1);
+
+        PanelMotion motion;
+        auto chest=Target{0,10,64,30},other=Target{0,12,64,30},left=Target{0,14,64,30},right=Target{0,15,64,30};
+        auto draw=[&](int ms,Target t,std::optional<Target> mate={},int size=27){
+            Preview p{t};p.mate=mate;p.slots.resize(size);
+            Layout l;Plan plan;plan.build(p,size==5?"hopper":"chest",l);
+            auto c=cardFor(p,540,300,l,plan);
+            motion.move(c,speed,540,300,start+std::chrono::milliseconds(ms),t,mate);
+            return c;
+        };
+        auto first=draw(0,chest),fading=draw(20,chest);
+        assert(first.change==1 && !fading.freshBlock);
+        assert(!first.backdrop && !fading.backdrop);
+        assert(speed?(first.entryScale>0.f && first.entryScale<fading.entryScale && fading.entryScale<1.f):
+                     (first.entryScale==1.f && fading.entryScale==1.f));
+        assert((first.frame.w<fading.frame.w)==bool(speed));
+        assert(std::abs(first.frame.x+first.frame.w*.5f-fading.frame.x-fading.frame.w*.5f)<.001f);
+        assert(std::abs(first.frame.y+first.frame.h*.5f-fading.frame.y-fading.frame.h*.5f)<.001f);
+        auto next=draw(30,other);
+        assert(!next.backdrop && !next.freshBlock && next.change==1.f);
+        assert(speed?(next.entryScale>fading.entryScale && next.entryScale<1.f):next.entryScale==1.f);
+        auto midCard=draw(30+(speed==2?102:58),other);
+        assert(!midCard.backdrop && !midCard.freshBlock && midCard.change==1.f);
+        assert(draw(240,other).change==1);
+        auto a=draw(250,left,right,54);
+        assert(a.freshBlock==bool(speed) && bool(a.backdrop)==bool(speed));
+        auto b=draw(285,right,left,54);
+        assert(!b.freshBlock && (speed?b.change>0.f && b.change<1.f:b.change==1.f));
+        auto c=draw(320,left,right,54);
+        assert(!c.freshBlock && (speed?c.change>b.change:c.change==1.f));
+        assert(draw(460,left,right,54).change==1 && !draw(470,right,left,54).freshBlock);
+        auto hopper=draw(480,chest,{},5);assert(hopper.freshBlock==bool(speed));
+        auto moving=draw(525,chest,{},5);
+        assert(!moving.freshBlock && bool(moving.backdrop)==bool(speed));
+        assert(draw(530,Target{1,20,64,21}).change==1);
+        assert(draw(570,patient).change==1 && draw(580,chest).change==1);
+        assert(draw(800,other).change==1);
+        motion={};
+        auto rail=[&](int ms,Target t,int n){
+            Preview p{t};p.machine=machines::rail(t==other,n!=0,n);
+            Layout l;l.machineDetails=true;
+            Plan plan;plan.build(p,"golden_rail",l);
+            auto c=cardFor(p,540,300,l,plan);
+            motion.move(c,speed,540,300,start+std::chrono::milliseconds(ms),t);
+            return c;
+        };
+        auto base=rail(0,chest,9);
+        assert(base.standalone && base.details);
+        for(int ms:{15,44,72,108,172,204}){
+            auto c=rail(ms,chest,9);
+            assert(c.entryScale>=base.entryScale && c.frame.h>=base.frame.h && c.frame.w>=base.frame.w && !c.backdrop);
+            base=c;
+        }
+        assert(base.entryScale==1.f);
+        for(int ms:{216,240,276,308}){
+            assert(motion.bridge(start+std::chrono::milliseconds(ms),speed,540,300,0)==bool(speed));
+            if(speed)assert(PanelMotion::equal(motion.shown,base.frame));
+        }
+        int tick=309;
+        for(auto n:{-1,8,6,-1,9,0,15,1,8}){
+            auto c=rail(tick,(tick&1)?other:chest,n);
+            tick+=17;
+            assert(!c.freshBlock && !c.backdrop && c.change==1.f && c.entryScale==1.f);
+            assert(PanelMotion::equal(c.frame,base.frame) && c.detailTop==base.detailTop);
+        }
+        if(speed){
+            // A third, previewable block flashed through for 20 ms.
+            for(int ms:{470,477,481,486,490}){
+                auto between=draw(ms,left,{},5);
+                assert(PanelMotion::equal(between.shell(),base.frame));
+            }
+            auto back=rail(491,chest,8);
+            assert(!back.backdrop && !back.freshBlock && PanelMotion::equal(base.frame,back.shell()));
+        }
+        assert(rail(900,chest,8).entryScale==1.f); // no missing sample, just a long frame
+        assert(!motion.bridge(start+1005ms,speed,540,300,0));
+        assert((rail(1020,chest,9).entryScale<1.f)==bool(speed));
+        assert(!motion.bridge(start+1021ms,speed,540,300,1));
+        rail(1100,chest,8);assert(!motion.bridge(start+1101ms,speed,541,300,0));
+    }
+    std::cout<<"PASS: cure once, reload, frozen and disabled states, same-size blocks, paired seams and changing panels\n";
+}
+}
+void checkWells(){
+    using namespace std::chrono_literals;
+    auto now=Clock::time_point{}+10s;
+    int cases=0;
+    for(int speed:{0,1,2})for(float scale:{.35f,.75f,1.5f})for(bool header:{false,true})
+    for(bool cap:{false,true})for(float height:{128.f,300.f})for(bool shrinking:{false,true}){
+        Layout l;l.scale=scale;l.showHeader=header;l.capacity=cap;
+        PanelMotion motion;
+        auto frame=[&](int size,int ms){
+            Preview p{{0,size,65,3}};p.slots.resize(size);
+            if(size==1)p.info=BlockInfo{InfoKind::Beacon,4};
+            if(size==0)p.info=BlockInfo{InfoKind::Note,4};
+            Plan plan;plan.build(p,size>1?"minecraft:chest":size?"minecraft:beacon":"minecraft:noteblock",l);
+            auto c=cardFor(p,360,height,l,plan);
+            motion.move(c,speed,360,height,now+std::chrono::milliseconds(ms),p.target);
+            return c;
+        };
+        int a=shrinking?54:27,b=shrinking?27:54;
+        frame(a,0);frame(a,225);
+        float prev=shrinking?6.f:3.f;
+        for(int ms=0;ms<=220;ms+=4){
+            auto c=frame(b,250+ms);
+            if(!c.flow.rows)continue;
+            auto g=c.wells();
+            float rows=(c.flow.bottom-g.at(0).y)/g.at(0).size;
+            assert(rows>=2.99f && rows<=6.01f);
+            assert(shrinking?rows<=prev+.001f:rows+.001f>=prev);
+            if(!shrinking && rows<5.99f)assert(!c.showsCell(g.at(53)));
+            assert(c.showsCell(g.at(0)) && c.showsCell(g.at(26)));
+            if(cap)assert(c.meterTop>c.flow.bottom);
+            prev=rows;
+        }
+        auto f=frame(b,480);
+        assert(!f.backdrop && !f.flow.rows && f.wellCount==b);
+        assert(motion.canReplay(now+620ms,speed,360,height,0,true));
+        assert(!motion.canReplay(now+635ms,speed,360,height,0,true));
+        assert(!motion.canReplay(now+485ms,speed,360,height,1,true));
+        assert(!motion.canReplay(now+485ms,speed,361,height,0,true));
+        for(int target:{1,0}){
+            int start=target?500:1100;
+            frame(target,start);
+            auto mid=frame(target,start+60);
+            if(speed){
+                assert(mid.flow.folding() && mid.flow.origin.count==b);
+                auto end=mid.flow;end.progress=1;
+                auto dst=mid.wells();
+                auto s=mid.shell();
+                auto goal=target?dst.at(0):Cell{s.x+s.w*.5f,s.y+(s.h+s.head)*.5f,0};
+                for(int i=0;i<b;++i){
+                    auto x=end.fold(i,dst,s);auto t=mid.flow.fold(i,dst,s);
+                    assert(t.size>0 && t.size<mid.flow.origin.at(i).size);
+                    assert(x.size==0 && std::abs(x.x-goal.x-goal.size*.5f)<.001f);
+                    assert(std::abs(x.y-goal.y-goal.size*.5f)<.001f);
+                }
+            }else assert(!mid.flow.folding());
+            assert(!frame(target,start+250).flow.folding());
+            frame(b,start+275);frame(b,start+540);
+        }
+        ++cases;
+    }
+    std::cout<<"PASS: "<<cases<<" row reveals, folds to payment well or center, replay bounds and hidden slots\n";
+}
+int main() {
+    checkWells();
+    testVitals();
+    testMobTimers();
+    testMotion();
+    testTransitions();
+    using namespace std::chrono_literals;
+    {
+        using namespace village;
+        assert(profession(-1)==unknown && profession(15)==unknown && profession(14)==14 && profession(5)==5);
+        assert(secondsLeft(0)==0 && secondsLeft(1)==1 && secondsLeft(20)==1 && secondsLeft(21)==2);
+        assert(adjacentBed(1,0,0) && adjacentBed(-1,0,0) && adjacentBed(0,0,-1) && adjacentBed(0,0,1));
+        assert(!adjacentBed(0,1,0) && !adjacentBed(1,0,1) && !adjacentBed(0,0,0));
+        std::array<int,4> order{300,1,7,6};Info who{};
+        assert(*findResident(order,who,[](int id){return id==300;})==300 && who.rank==1);
+        assert(*findResident(order,who,[](int id){return id==7;})==7 && who.rank==3 && who.claimed==4);
+        for(auto name:{"composter","barrel","lectern","grindstone","loom","smithing_table","fletching_table",
+                "brewing_stand","stonecutter_block","cauldron","cartography_table","blast_furnace","smoker","lit_smoker"})
+            assert(work(name));
+        assert(!work("chest") && !work("crafting_table") && bed("red_bed"));
+        auto wire=[&](Preview const& p){
+            auto b=encode(p,true,true,true,true);
+            assert(b.size()>=54 && !decode(b,true) && !decode(b,false,true));
+            assert(decode(b,true,true)==p && fromText(toText(b),true,true)==p);
+            for(size_t i=0;i<b.size();++i)assert(!decode(std::string_view(b).substr(0,i),true,true));
+            for(size_t i:{18,19,34,35,36,37}){
+                auto broken=b;broken[i]=char(0xfd);assert(!decode(broken,true,true));
+            }
+        };
+        for(int mask=0;mask<4;++mask){
+            Preview v{forEntity(0,123)};
+            v.resident=Info{State::Resident,5,0,21,65,-10,1,14,16};
+            if(mask&1)v.sites.job=Target{0,21,64,-15};
+            if(mask&2)v.sites.bed=Target{0,-32,65,7};
+            auto bytes=encode(v,true,true,true,true,true);
+            assert(bytes.size()==54+12*std::popcount(unsigned(mask)));
+            assert(decode(bytes,true,true,true)==v && fromText(toText(bytes),true,true,true)==v);
+            if(mask)assert(!decode(bytes,true,true));
+            for(size_t cut=0;cut<bytes.size();++cut)assert(!decode(std::string_view(bytes).substr(0,cut),true,true,true));
+            assert(!decode(bytes+"x",true,true,true));
+            auto legacy=decode(encode(v,true,true,true,true),true,true);
+            assert(legacy && legacy->resident==v.resident && !legacy->sites.job && !legacy->sites.bed);
+            v.sites.job=Target{1,1,64,1};assert(encode(v,true,true,true,true,true).empty());
+            v.sites.job=Target{0,1,64,1};v.sites.bed=v.sites.job;assert(encode(v,true,true,true,true,true).empty());
+        }
+        for(int i=0;i<=int(State::Unavailable);i++){
+            State s=State(i);Info v{s};
+            if(v.located()){v.x=-89;v.y=64;v.z=11;}
+            if(s==State::Curing)v.seconds=287;
+            if(s==State::Linked || s==State::LastKnown || s==State::Unloaded || s==State::Resident){
+                v.rank=1;v.claimed=2;v.population=3;
+            }
+            if(s==State::Linked){v.runtime=0x1234567890abcdefull;v.job=5;}
+            device::VillageLines rows(v);assert(rows.rows.count==v.rows());
+            Preview p{v.site()?Target{0,123,45,-60}:forEntity(0,20)};p.resident=v;
+            wire(p);
+            if(v.site()){
+                p.slots.resize(27);p.slots[1]={"minecraft:apple",1};
+                wire(p);auto old=decode(encode(p,true,true,true),true);
+                assert(old && !old->resident && old->slots==p.slots);
+                p.slots.clear();p.info=BlockInfo{InfoKind::Compost,4};wire(p);
+            }
+        }
+        std::cout<<"PASS: jobs, four bed directions, V1 order, village v7 and legacy containers, malformed and truncated packets\n";
+    }
+    {
+        auto begin=Clock::time_point{}+1s;
+        Layout l;Plan plan;
+        Preview large{{},false,std::vector<Slot>(54)},small{{},false,std::vector<Slot>(5)};
+        for(int speed:{0,1,2})for(float w:{195.f,320.f,662.f})for(bool reverse:{false,true}){
+            auto make=[&](bool big){
+                auto& p=big?large:small;plan.build(p,big?"chest":"hopper",l);
+                return cardFor(p,w,w*.6f,l,plan);
+            };
+            PanelMotion motion;
+            auto a=make(reverse);motion.move(a,speed,w,w*.6f,begin);assert(!a.backdrop);
+            assert(motion.waiting(begin+50ms)==bool(speed) && !motion.waiting(begin+120ms));
+            auto b=make(!reverse);auto goal=b.frame;
+            motion.move(b,speed,w,w*.6f,begin+10ms);
+            if(speed)assert(b.backdrop && PanelMotion::equal(*b.backdrop,a.frame));
+            else assert(!b.backdrop);
+            auto previous=b.shell();
+            auto directed=[](float prev,float v,float goal){
+                return v>=std::min(prev,goal)-.0001f && v<=std::max(prev,goal)+.0001f;
+            };
+            for(int ms=12;ms<240;ms+=3){
+                auto c=make(!reverse);
+                motion.move(c,speed,w,w*.6f,begin+std::chrono::milliseconds(ms));
+                auto shell=c.shell();
+                assert(directed(previous.x,shell.x,goal.x) && directed(previous.y,shell.y,goal.y));
+                assert(directed(previous.w,shell.w,goal.w) && directed(previous.h,shell.h,goal.h));
+                assert(directed(previous.k,c.content.k,goal.k) && c.content.k==c.frame.k);
+                assert(c.frame.x>=shell.x-.001f && c.frame.y>=shell.y-.001f);
+                if(!c.revealing()){
+                    assert(c.frame.x+c.frame.w<=shell.x+shell.w+.002f && c.frame.y+c.frame.h<=shell.y+shell.h+.002f);
+                }else{
+                    assert(!c.visible({shell.x+shell.w+1,shell.y+2}));
+                    assert(c.visible({shell.x+shell.w/2,shell.y+shell.h/2}));
+                }
+                previous=shell;
+                int index=reverse?53:4;auto cell=slotCell(c.content,index,false);
+                assert(hoverIndex(reverse?large:small,c.content,{cell.x+.5f*cell.size,cell.y+.5f*cell.size})==index);
+            }
+            assert(PanelMotion::equal(motion.shown,goal));
+            auto interrupt=make(reverse);motion.move(interrupt,speed,w,w*.6f,begin+250ms);
+            interrupt=make(reverse);motion.move(interrupt,speed,w,w*.6f,begin+280ms);
+            auto current=motion.shown;auto next=make(!reverse);motion.move(next,speed,w,w*.6f,begin+281ms);
+            if(speed)assert(PanelMotion::equal(current,motion.shown));
+            next=make(!reverse);motion.move(next,speed,w+1,w*.6f,begin+300ms);assert(!next.backdrop);
+        }
+        // One dimension can grow while the other shrinks. Crossing a second
+        // block of the same shape during that trip must not restart or delay it.
+        for(int speed:{1,2})for(int fps:{30,60,144,240}){
+            Target a{0,1,1,1},b{0,2,1,1},c{0,3,1,1},d{0,4,1,1};
+            PanelMotion motion;
+            auto step=[&](Target t,int ms,float w,float h){
+                Card state;
+                state.content=state.frame=Grid{360-w,228-h,w,h,.875f,5,1,15};
+                motion.move(state,speed,400,250,begin+std::chrono::milliseconds(ms),t);
+                return state;
+            };
+            step(a,-250,160,48);
+            step(a,0,160,48);
+            auto start=step(b,10,98,130);
+            assert(start.shell().w==160 && start.shell().h==48);
+            int duration=speed==1?116:204;
+            Grid prev=start.shell();
+            for(int j=1;j*1000/fps<duration;++j){
+                int elapsed=j*1000/fps;
+                auto card=step(elapsed<duration/2?b:c,10+elapsed,98,130);
+                auto box=card.shell();
+                assert(box.w>=98 && box.w<=prev.w && box.h<=130 && box.h>=prev.h);
+                assert(std::abs(box.x+box.w-360)<.001f && std::abs(box.y+box.h-228)<.001f);
+                assert(card.content.k==.875f && !card.freshBlock);
+                prev=box;
+            }
+            auto end=step(c,11+duration,98,130);
+            assert(!end.backdrop && end.shell().w==98 && end.shell().h==130);
+            auto same=step(d,15+duration,98,130);
+            assert(!same.backdrop && same.change==1 && !same.freshBlock);
+        }
+        std::cout<<"PASS: directed panel resize, constant cell pitch, interruption, same-size handoff, resize and timeout\n";
+    }
+    {
+        int samples=0;
+        auto roundTrip=[&](Preview const& status){
+            auto bytes=encode(status,true,true,true);
+            assert(bytes.size()>=23 && !decode(bytes) && !fromText(toText(bytes)));
+            assert(decode(bytes,true)==status && fromText(toText(bytes),true)==status);
+            for(size_t n=0;n<bytes.size();++n)assert(!decode(std::string_view(bytes).substr(0,n),true));
+            assert(!decode(bytes+"x",true));
+            if(!status.slots.empty()){
+                auto old=encode(status);auto plain=decode(old);
+                assert(plain && plain->slots==status.slots && !plain->localAge && plain->machine.summary.empty());
+                assert(decode(old,true)==plain);
+            }else assert(encode(status).empty());
+            ++samples;
+        };
+        for(int i=0;i<=15;++i){
+            auto read=[&](MachineInfo machine,int n=0){
+                Preview p{{0,-17,80,1},false,{}};
+                p.slots.resize(n);
+                if(n)p.slots[0]=Slot{"minecraft:stone",1};
+                if(n==3)p.furnace=Furnace{7,12};
+                p.machine=machine;
+                roundTrip(p);
+            };
+            read(machines::furnace(154-i,1600,80+i,200),3);
+            read(machines::brew(400-i,7,20),5);
+            read(machines::hopper(i%2,8,i),5);
+            read(machines::wire(i));
+            read(machines::comparator(i%2,15-i,1,i));
+            read(machines::repeater(i%4,i%2,-1));
+            read(machines::crafter(1,0,i),9);
+            read(machines::spawner("minecraft:zombie",15+i,i%2));
+            read(machines::hive(i%2,i%6,i%4));
+        }
+        for(int n:{0,15}){
+            Preview p{forEntity(0,12345),false,{}};
+            p.slots.resize(n);
+            for(auto stage:{animalStage(true,-3600),animalStage(true,-125,true),animalStage(true),animalStage(false)}){
+                if(n)p.localAge=stage;else p.info=stage;
+                if(!stage.level)machines::breed(p.machine,0,200,400);
+                roundTrip(p);
+            }
+            auto bytes=encode(p,true,true,true);
+            bytes[18]=3;assert(!decode(bytes,true));
+            bytes[18]=0;bytes[23]=char(255);assert(!decode(bytes,true));
+        }
+        Preview bad{{0,101,66,33},false,{}};
+        bad.machine=machines::wire(12);
+        auto wire=encode(bad,true,true,true);wire[19]=16;
+        assert(!decode(wire,true));
+        bad.machine=machines::spawner("minecraft:creeper",202,true);
+        bad.machine.readout.species="bad\nname";assert(encode(bad,true,true,true).empty());
+        camera::Pose pose{0,{12,68,-2},{1,0,0}};
+        auto clock=Clock::now();
+        for(int reach=1;reach<=64;++reach){
+            camera::Lease view;
+            auto data=camera::serializeRange(pose,reach);
+            assert(data.size()==58 && !view.update(data,clock));
+            assert(view.update(data,clock,true) && view.reach==reach);
+            assert(view.update("off",clock,true) && !view.active(clock));
+            assert(view.update(camera::serialize(pose),clock) && view.reach==15);
+        }
+        for(auto suffix:{"00","41","zz","f","fff"}){
+            camera::Lease view;
+            assert(!view.update(camera::serialize(pose)+suffix,clock,true) && !view.active(clock));
+        }
+        std::cout<<"PASS: "<<samples<<" v5 server status round trips, truncation, legacy fallback, 64 negotiated camera ranges\n";
+    }
     for(auto wax:{"","waxed_"}) for(auto stage:{"","weathered_","oxidized_","exposed_"}) {
         auto statue=std::string("minecraft:")+wax+stage+"copper_golem_statue";
         assert(statues::isStatue(statue));
@@ -31,6 +584,13 @@ int main() {
             Layout l; l.scale=scale; l.showHeader=header;l.x=l.y=l.pivotX=l.pivotY=edge;
             Preview frame{{0,5,64,1},false,{{"minecraft:diamond_sword",1,0,true}}};
             auto g=panelFor(frame,w,h,l);
+            Plan record;record.build(frame,"minecraft:jukebox",l);
+            auto jukebox=cardFor(frame,w,h,l,record).content;
+            assert(std::abs(jukebox.w-(header?126.f:26.f)*jukebox.k)<.001f);
+            assert(hoverIndex(frame,jukebox,initialPointer(jukebox))==0);
+            assert(jukebox.h==g.h && jukebox.w==g.w && jukebox.x==g.x && jukebox.y==g.y);
+            menu::HudLayout example;example.w=w;example.h=h;example.sample=4;
+            assert(example.panel(l).w==jukebox.w);
             assert(g.columns==1 && g.rows==1 && g.head==0);
             auto cell=slotCell(g,0,false);
             assert(cell.x>=g.x && cell.y>=g.y && cell.x+cell.size<=g.x+g.w && cell.y+cell.size<=g.y+g.h);
@@ -97,7 +657,7 @@ int main() {
             menu::buttons([&](menu::Button b){ hits+=b.box.hit(p); });
             assert(hits==1 && button.box.hit(p)); ++count;
         });
-        assert(count==24);
+        assert(count==26);
     }
     menu::Draft draft;
     draft.change(menu::Header,1); draft.change(menu::Size,1);

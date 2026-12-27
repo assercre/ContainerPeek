@@ -21,23 +21,33 @@ page=r"""
 #include <mutex>
 #include <functional>
 #include "HudLayout.h"
+#include "SettingHelp.h"
+#include "ColorPicker.h"
 #include "ToggleKey.h"
 int mask=0;
 int heldModifiers(){return mask;}
-enum {VK_MENU=0x12,VK_SHIFT=0x10,VK_F6=0x75,VK_LBUTTON=1};
+enum {VK_MENU=0x12,VK_SHIFT=0x10,VK_F6=0x75,VK_LBUTTON=1,VK_RBUTTON=2,VK_MBUTTON=4};
 bool held=false;
-int GetAsyncKeyState(int k) {return k==VK_LBUTTON && held?0x8000:0;}
-struct MouseAction { enum {ActionLeft=1,ActionMove=0,ActionMoveRelative=7,ActionWheel=4,DataDown=1,DataUp=0}; };
+unsigned sideKeys=0;
+int mouseHeld=0;
+unsigned GetDoubleClickTime(){return 500;}
+int GetAsyncKeyState(int k) {return ((k==VK_LBUTTON && held) || (mouseHeld && mouseHeld==k) || ((k==5 || k==6) && (sideKeys&(1u<<k))))?0x8000:0;}
+struct MouseAction { enum {ActionLeft=1,ActionMove=0,ActionMoveRelative=7,ActionWheel=4,ActionX1=5,ActionX2=6,DataDown=1,DataUp=0}; };
 struct Font {};
 struct RectangleArea {float x,x1,y,y1;};
 struct HashedString {const char* s;};
-namespace mce {struct Color {Color(unsigned){} Color(float,float,float,float){}};}
+namespace mce {struct Color {unsigned rgb=0;Color(unsigned n):rgb(n){} Color(float,float,float,float){}};}
 namespace ui {enum class TextAlignment {Center,Left};}
 struct TextMeasureData {float scale,b;bool c,d,e;ui::TextAlignment a;};
 struct CaretMeasureData {int a;bool b;};
 struct IClientInstance {
     float mInvGuiScale=.5f;
     std::string name="pause_screen";
+    int clicks=0;
+    void playUI(std::string const& sound,float volume,float pitch){
+        assert(sound=="random.click" && volume>0 && volume<=1 && pitch==1);
+        ++clicks;
+    }
     IClientInstance* getGuiData(){return this;}
     std::string getScreenName(){return name;}
 };
@@ -46,8 +56,17 @@ struct MinecraftUIRenderContext {
     std::vector<std::string> text;
     int rects=0,panels=0;
     std::vector<std::string> glyphs;
-    void fillRectangle(RectangleArea r,mce::Color,float){assert(r.x1>r.x && r.y1>r.y);++rects;}
-    void flushImages(mce::Color,float,HashedString){}
+    bool capture=false,covered=false;
+    std::vector<unsigned> under;
+    void fillRectangle(RectangleArea r,mce::Color c,float){
+        assert(r.x1>r.x && r.y1>r.y);++rects;
+        if(capture && !covered){
+            if(c.rgb==0x040609)covered=true;
+            else under.push_back(c.rgb);
+        }
+    }
+    int batches=0;
+    void flushImages(mce::Color,float,HashedString){++batches;}
     void flushText(float,std::optional<float>){}
     void drawDebugText(RectangleArea,std::string s,mce::Color,float,ui::TextAlignment,TextMeasureData,CaretMeasureData){text.push_back(s);}
     void drawText(Font&,RectangleArea,std::string s,mce::Color,float,ui::TextAlignment,TextMeasureData,CaretMeasureData){text.push_back(s);}
@@ -56,6 +75,7 @@ namespace peek {
 struct Vanilla {
     MinecraftUIRenderContext& ui;
     Vanilla(MinecraftUIRenderContext& ui,float):ui(ui){}
+    void theme(Style const*,unsigned,unsigned){}
     bool panel(Grid const&){++ui.panels;return true;}
     bool glyph(std::string_view id,float,float,float,float){ui.glyphs.emplace_back(id);return true;}
     bool slots(Grid const&,int,bool){return true;}
@@ -71,6 +91,8 @@ struct AfterUIRenderEvent {
     bool mIsExiting=false,mIsTerminating=false;
     bool stopped=false;
     void cancel(){stopped=true;}
+    std::string_view getScreenName()const{return "pause_screen";}
+    bool isCancelled()const{return stopped;}
     auto& screenView(){return *this;}
     auto& uiRenderContext(){return ctx;}
 };
@@ -97,9 +119,11 @@ struct KeyInputEvent {
 }
 """
 page+=settings[settings.index("namespace peek {"):]
-body=menu[menu.index("namespace peek::menu"):menu.index("inline std::atomic<Integration*>")]
+page+='\n#include "PresetFiles.h"\n'
+body=menu[menu.index("namespace peek::menu"):menu.index("inline std::atomic<Integration*> active=")]
 body=body.replace("inline std::optional<WindowPointer> windowPointer", "inline std::optional<WindowPointer> simulatedCursor;\ninline std::optional<WindowPointer> windowPointer")
 body=body.replace("#else\n    return {};\n#endif","#else\n    return simulatedCursor;\n#endif")
+body=body.replace("inline bool foregroundGame(){","inline bool simulatedForeground=true;\\ninline bool foregroundGame(){return simulatedForeground;".replace("\\\\n","\\n").replace("\\n","\n"))
 page+=body.replace('class Integration {','struct Integration {')
 page+=r"""
 inline std::atomic<Integration*> active=nullptr;
@@ -132,6 +156,61 @@ page+=r"""
 int main(int argc,char** argv){
     using namespace peek::menu;
     using peek::Clock;
+    namespace tr=peek::loc;
+    using Lang=tr::Lang;
+    assert(tr::parse("unknown")==Lang::Chinese);
+    assert(tr::catalog().exact.size()==std::size(tr::phrases));
+    assert(tr::text("镜头独立布局",Lang::Chinese)=="单独调自由摄像机的预览框");
+    assert(tr::text("仅已开启的预览对象",Lang::Chinese)=="只给开了预览的方块描边");
+    assert(tr::text("信号 15",Lang::English)=="Signal 15");
+    assert(tr::text("§7耐久 8 / 20",Lang::English)=="§7Durability 8 / 20");
+    for(auto k:{"显示预览","图标和名称","按住查看","格子大小","不透明度","水平位置","垂直位置","左右微调",
+                "上下微调","水平对齐","垂直对齐","开关键","进度查询","界面配色","镜头独立布局","镜头提示",
+                "方块描边","仅已开启的预览对象","距离（格）","线宽","描边颜色","固定预览","语言","装置详情",
+                "容量与信号条","性能监视","进阶设置","预览对象","自由摄像机距离","调整布局",
+                "灵魂出窍","镜头显示","自动（优先 Lamium）","内置摄像机","仅 Lamium","内置开关键","飞行速度"})assert(tipFor(k));
+    assert(tipFor("不透明度")!=tipFor("不透明度",true));
+    for(auto& p:tr::phrases)for(int i=0;i<5;++i)assert(!p.get(Lang(i)).empty());
+    for(int i=0;i<5;++i)assert(tr::word("功能扩展",Lang(i)).find("52")!=std::string_view::npos);
+    {
+        for(int i=0;i<glyph::Total;++i){
+            int n=0;
+            optionGlyph(glyph::Icon(i),{0,0,7,7},0xffffff,[&](Rect r,unsigned){
+                assert(r.w>0 && r.h>0 && r.x>=0 && r.y>=0 && r.x+r.w<=7 && r.y+r.h<=7);
+                ++n;
+            });
+            assert(n>0);
+        }
+        for(auto i:glyph::tools)assert(i<glyph::Total);
+        for(auto i:glyph::mainRows)assert(i<glyph::Total);
+        for(auto i:glyph::category)assert(i<glyph::Total);
+        for(auto i:ObjectPage::icons)assert(i<glyph::Total);
+        for(auto c:ObjectPage::materialInks)assert(c && c<=0xffffff);
+        for(auto a:AdvancedPage::fields)assert(AdvancedPage::numericIcon(a)!=glyph::NudgeX);
+        static_assert(glyph::tools[0]==glyph::CountChange && glyph::tools[3]==glyph::Fold &&
+                      glyph::tools[5]==glyph::Funnel && glyph::tools[10]==glyph::Comparator &&
+                      glyph::tools[18]==glyph::Trade && glyph::tools[23]==glyph::ChiefBed && glyph::tools[28]==glyph::HealthBar && glyph::tools[33]==glyph::Bee);
+        static_assert(ObjectPage::icons[peek::types::buttonIndex]==glyph::Button &&
+                      ObjectPage::icons[peek::types::plateIndex]==glyph::Plate);
+        std::cout<<"PASS: "<<int(glyph::Total)<<" glyph bounds, 13 main rows, 11 groups, "
+                 <<ObjectPage::icons.size()<<" objects, "<<ObjectPage::materialInks.size()<<" materials, 52 tools\n";
+    }
+    int bubbles=0;
+    for(float w:{160.f,320.f,448.f,638.f,1152.f})for(float h:{96.f,180.f,247.f,333.f}){
+        auto geo=*placePause(w,h);
+        for(auto& p:hints)for(int i=0;i<5;++i)for(auto anchor:{Rect{12,4,86,19},Rect{207,37,83,17},
+                Rect{12,142,60,17},Rect{207,163,86,17},Rect{306,217,86,20}}){
+            auto area=geo.map(anchor);
+            auto s=p.get(Lang(i));assert(!s.empty());
+            auto b=fitHelp(s,area,w,h,geo.scale);
+            auto r=b.box;
+            assert(r.x>=0 && r.y>=0 && r.x+r.w<=w && r.y+r.h<=h && !overlaps(area,r));
+            assert(b.count && b.count<=8 && b.lines[b.count-1].data()+b.lines[b.count-1].size()==s.data()+s.size());
+            for(size_t j=0;j<b.count;++j)assert((uint8_t(b.lines[j][0])&0xc0)!=0x80 && tr::width(b.lines[j])*b.scale<r.w);
+            ++bubbles;
+        }
+    }
+    std::cout<<"PASS: "<<bubbles<<" five-language tooltip placements and "<<std::size(tr::phrases)<<" translations\n";
     Integration test;
     auto path=std::filesystem::path("menu-fixture.json");
     std::string original=R"({"enabled":true,"inspectKey":164,"x":0.4,"opaqueCustom":42})";
@@ -147,30 +226,615 @@ int main(int argc,char** argv){
     auto click=[&](Action a,int d=1){
         buttons([&](Button b){ if(b.action==a && b.step==d)hit(test.geo.map(b.box)); });
     };
+    namespace ty=peek::types;
+    auto objectClick=[&](Rect r){hit(test.geo.map(r));};
+    auto objectItem=[&](std::string_view id){
+        Rect r{};
+        test.objects.each([&](size_t i,Rect cell){if(ty::all[i].id==id)r=cell;});
+        assert(r.w>0);objectClick(r);
+    };
     hit({1,1,1,1},false); assert(!test.opened);
     hit(test.geo.entry);assert(test.opened && test.draft.display.x==.4f);
-    click(Header);click(Key);click(Cancel);assert(!test.opened);
+    objectClick(ObjectPage::entry);
+    assert(test.objects.active && test.objects.group==ty::Storage && test.draft.display.filters.disabled==ty::initialDisabled);
+    assert(!test.draft.display.filters.needsTargetCheck());
+    objectClick(ObjectPage::tab(ty::Status));
+    objectClick(ObjectPage::on);
+    assert(test.draft.display.filters.allows("mob_spawn"));
+    // Hit each real cell and each group action. Verify that changing the
+    // compact subpage never edits a field in the underlying main form.
+    size_t rows=0;
+    for(int group=0;group<ty::Count;++group){
+        objectClick(ObjectPage::tab(group));
+        assert(test.objects.group==group);
+        auto& filters=test.draft.display.filters;
+        std::bitset<ty::count> current;
+        for(int sub=0;sub<test.objects.pages();++sub){
+        if(sub)objectClick(ObjectPage::next);
+        test.objects.each([&](size_t i,Rect r){
+            assert(ty::all[i].group==group && !current[i]);
+            assert(r.x>ObjectPage::tab(group).x+ObjectPage::tab(group).w);
+            assert(r.x+r.w<404 && r.y+r.h<ObjectPage::back.y);
+            current[i]=true;
+            auto star=ObjectPage::star(r),name=ObjectPage::objectName(r);
+            assert(star.w>=25 && star.h==r.h && star.x+star.w<name.x && name.x+name.w<r.x+109);
+            auto& favorites=test.draft.display.favorites;
+            objectClick({star.x+star.w-3,star.y+1,2,2});
+            assert(favorites.count()==1 && favorites[i] && filters.disabled.none());
+            objectClick({star.x+1,star.y+star.h-3,2,2});
+            assert(favorites.none() && filters.disabled.none());
+            objectClick(r);
+            if(ty::family(i)){
+                auto& page=test.objects;
+                auto beforePage=page.page;
+                assert(page.nested() && page.familyIndex==i && filters.disabled.none());
+                int count=0;
+                page.eachMaterial([&](size_t v,Rect cell){
+                    ++count;
+                    auto id=peek::controls::variants[v].id;
+                    assert(cell.y>ObjectPage::up.y+ObjectPage::up.h && cell.y+cell.h<ObjectPage::back.y);
+                    assert(ty::Filter::parent(v)==i && filters.allows(id));
+                    objectClick(cell);
+                    assert(!filters.allows(id) && filters.needsTargetCheck() && filters.materialOff.count()==1);
+                    for(auto const& sibling:peek::controls::variants)assert(filters.allows(sibling.id)==(sibling.id!=id));
+                    peek::Settings check;
+                    check.apply(test.values());
+                    assert(check.layout.filters.materialOff==filters.materialOff);
+                    objectClick(cell);
+                    assert(filters.allows(id) && filters.materialOff.none());
+                });
+                assert(count==(i==ty::buttonIndex?15:17));
+                objectClick(ObjectPage::off);
+                assert(filters.disabled[i] && filters.materialOff.none());
+                peek::Settings legacy;legacy.apply(test.values());
+                auto child=i==ty::buttonIndex?0u:unsigned(peek::controls::plates);
+                legacy.layout.filters.setMaterial(child,false);
+                assert(legacy.layout.filters.materialEnabled(child) && legacy.layout.filters.materialOff.count()==count-1);
+                objectClick(ObjectPage::on);
+                objectClick(ObjectPage::back);
+                assert(page.active && !page.nested() && page.page==beforePage && filters.disabled.none());
+                objectClick(r);page.key(27,test.draft.display);
+                assert(page.active && !page.nested() && page.page==beforePage);
+                return;
+            }
+            assert(filters.disabled.count()==1 && filters.disabled[i]);
+            objectClick(r);assert(filters.disabled.none());
+        });
+        }
+        assert(current.any());
+        rows+=current.count();
+        objectClick(ObjectPage::off);assert(filters.disabled==current);
+        objectClick(ObjectPage::on);assert(filters.disabled.none());
+    }
+    assert(rows==ty::count);
+    std::cout<<"PASS: 32 material switches, group defaults, settings persistence, back and Escape\n";
+    assert(ObjectPage::starred.w==66 && ObjectPage::starred.h==20);
+    assert(ObjectPage::clear.x+ObjectPage::clear.w<ObjectPage::starred.x);
+    assert(ObjectPage::starred.x+ObjectPage::starred.w<ObjectPage::previous.x);
+    for(float k:{.25f,.5f,.75f,1.f,1.5f}){
+        float area[2]{};
+        Rect bounds{12*k,17*k,25*k,23*k};
+        for(int marked:{0,1})ObjectPage::drawStar(bounds,marked,[&](Rect pixel){
+            assert(pixel.w>0 && pixel.h>0 && pixel.x>=bounds.x && pixel.y>=bounds.y);
+            assert(pixel.x+pixel.w<=bounds.x+bounds.w && pixel.y+pixel.h<=bounds.y+bounds.h);
+            area[marked]+=pixel.w*pixel.h;
+        });
+        assert(area[0]>0 && area[1]>area[0]);
+    }
+    objectClick({ObjectPage::starred.x+1,ObjectPage::starred.y+2,3,3});
+    assert(test.objects.stars && !test.objects.searching);
+    objectClick(ObjectPage::starred);
+    assert(!test.objects.stars);
+    std::cout<<"PASS: enlarged star hit edges on all objects, inactive and saved pixel art, favorites filter\n";
+    objectClick(ObjectPage::tab(ty::Devices));
+    ll::event::MouseInputEvent previous{4,1,0,0};
+    test.mouse(previous);test.process();
+    assert(previous.stopped && test.objects.group==ty::Storage);
+    objectItem("double_chest");
+    ll::event::KeyInputEvent back{};
+    test.keyboard(back);test.process();
+    assert(back.stopped && !test.objects.active && test.opened && !test.listening && !test.inEditor);
+    assert(test.draft.display.filters.allows("minecraft:chest") && !test.draft.display.filters.allows("minecraft:chest",false,true));
+    assert(test.draft.display.x==.4f && test.draft.display.enabled && test.draft.display.scale==peek::Layout{}.scale);
+    click(Header);click(Key);click(Cancel);assert(test.opened && test.confirmingExit);
+    test.keyboard(back);test.process();assert(test.opened && !test.confirmingExit);
+    assert(test.unsaved());
+    click(Cancel);objectClick(exitRow(2));assert(test.opened && !test.confirmingExit);
+    click(Cancel);objectClick(exitRow(1));assert(!test.opened);
     std::string raw;std::getline(std::ifstream(path),raw);assert(original==raw);
-    hit(test.geo.entry);click(Header);click(Key);click(Size);
+    hit(test.geo.entry);click(Header);click(Key);click(Size);click(Progress);click(Colors);
+    assert(!test.draft.display.showProgress && !test.draft.display.adaptiveColors);
+    assert(test.draft.display.filters.disabled==ty::initialDisabled && !test.objects.active);
+    objectClick(ObjectPage::entry);objectClick(ObjectPage::tab(ty::Status));
+    for(int i=1;i<test.objects.pages();++i)objectClick(ObjectPage::next);
+    objectItem("mob_spawn");
+    assert(test.draft.display.filters.allows("mob_spawn"));
+    objectClick(ObjectPage::tab(ty::Storage));objectItem("double_chest");
+    assert(test.draft.value(Distance)==15);
+    auto clickRange=[&]{
+        objectClick(ObjectPage::range);
+        auto r=test.geo.map(ObjectPage::range);
+        ll::event::MouseInputEvent e{1,0,int((r.x+r.w*.5f)/test.invScale),int((r.y+r.h*.5f)/test.invScale)};
+        test.mouse(e);assert(test.number.active() && !test.number.down);
+    };
+    auto typeRange=[&](int k){ll::event::KeyInputEvent e{false,k};test.keyboard(e);assert(e.stopped);};
+    clickRange();typeRange('9');typeRange('9');typeRange(13);
+    assert(test.objects.active && test.draft.value(Distance)==64);
+    clickRange();typeRange('0');typeRange(13);assert(test.draft.value(Distance)==1);
+    clickRange();typeRange('3');typeRange('1');typeRange(13);
+    ll::event::MouseInputEvent farther{4,1,0,0};
+    test.mouse(farther);assert(farther.stopped && test.draft.value(Distance)==32);
+    objectClick(ObjectPage::minus);assert(test.draft.value(Distance)==31);
+    objectClick(ObjectPage::plus);assert(test.draft.value(Distance)==32);
+    test.number.begin(test.draft,Distance,0);test.number.release(test.draft,10,false);
+    assert(test.draft.value(Distance)==37);
+    test.number.begin(test.draft,Distance,0);test.number.release(test.draft,-10,false);
+    assert(test.draft.value(Distance)==32);
+    auto& objects=test.objects;
+    auto& prefs=test.draft.display;
+    auto starItem=[&](std::string_view id){
+        Rect r{};
+        objects.each([&](size_t i,Rect cell){if(ty::all[i].id==id)r=ObjectPage::star(cell);});
+        assert(r.w>0);objectClick(r);
+    };
+    objectClick(ObjectPage::search);
+    for(char c:std::string("REDSTONE_WIRE"))typeRange(c=='_'?189:c);
+    assert(objects.query=="redstone_wire" && objects.total==1);
+    starItem("redstone_wire");
+    assert(prefs.favorites.count()==1 && prefs.filters.disabled.count()==1);
+    objectClick(ObjectPage::clear);objectClick(ObjectPage::search);
+    objects.insert("胡萝卜",prefs);
+    assert(objects.total==1 && ty::all[objects.list[0]].id=="carrots");
+    typeRange(8);assert(objects.query=="胡萝");
+    typeRange(46);objects.insert("minecraft:powered_comparator",prefs);
+    assert(objects.total==1 && ty::all[objects.list[0]].id=="unpowered_comparator");
+    typeRange(46);objects.insert("minecraft:red_shulker_box",prefs);
+    assert(objects.total==1 && ty::all[objects.list[0]].id=="shulker_box");
+    typeRange(46);typeRange('E');
+    assert(objects.total>ObjectPage::perPage && objects.page==0);
+    objectClick(ObjectPage::next);assert(objects.page==1);
+    objectClick(ObjectPage::previous);assert(objects.page==0);
+    objectClick(ObjectPage::clear);objectClick(ObjectPage::starred);
+    assert(objects.stars && objects.total==1);
+    objectItem("redstone_wire");assert(!prefs.filters.allows("minecraft:redstone_wire"));
+    objectItem("redstone_wire");objectClick(ObjectPage::starred);
+    objectClick(ObjectPage::fold(ty::Plants));
+    assert(prefs.collapsed[ty::Plants] && objects.total==0);
+    objectClick(ObjectPage::tab(ty::Crops));
+    objects.scroll(1,prefs);assert(objects.group==ty::Machinery);
+    objects.scroll(-1,prefs);assert(objects.group==ty::Crops);
+    objectClick(ObjectPage::tab(ty::Plants));assert(!prefs.collapsed[ty::Plants] && objects.total>0);
+    objectClick(ObjectPage::fold(ty::Plants));
+    objectClick(ObjectPage::tab(ty::Machinery));objectItem("unpowered_repeater");
+    assert(!prefs.filters.allows("minecraft:powered_repeater") && prefs.filters.allows("minecraft:powered_comparator"));
+    objectItem("unpowered_repeater");
+    std::cout<<"PASS: Chinese and ID search, Unicode backspace, pagination, favorites and folding, powered device aliases\n";
+    objectClick(ObjectPage::tab(ty::Crops));objectItem("carrots");
+    objectClick(ObjectPage::tab(ty::Friendly));objectItem("cow");
+    objectClick(ObjectPage::off);objectClick(ObjectPage::on);
+    assert(test.draft.display.filters.disabled.count()==2);
+    objectItem("cow");
+    objectClick(ObjectPage::tab(ty::Status));objectItem("last_seen");
+    objectClick(ObjectPage::back);
+    assert(test.opened && !test.objects.active && !test.number.active());
+    using Adv=AdvancedPage;
+    objectClick(Adv::entry);
+    assert(test.advanced.active && !test.inEditor && !test.objects.active);
+    {
+        auto orig=prefs;
+        objectClick(Adv::toolsButton);
+        assert(test.advanced.tab==Adv::toolsTab);
+        static_assert(std::size(Adv::functions)==52);
+        constexpr auto retired=peek::extra::bit(1)|peek::extra::bit(5);
+        {
+            auto t=prefs.tools;
+            assert(!(t.flags&retired));
+            t.flip(1);t.flip(5);
+            assert(!(t.flags&retired));
+            t.flags|=retired;
+            assert(!t.on(1) && !t.on(5));
+            assert(!(peek::Settings::toolkitValues(t)["flags"].get<uint64_t>()&retired));
+        }
+        static_assert(peek::extra::bit(53)==0);
+        static_assert(peek::extra::bit(54)==0 && Adv::toolIds[28]==54 && Adv::start[4]-Adv::start[3]==12);
+        assert(!prefs.tools.on(53) && !prefs.tools.on(54));
+        for(int i=0;i<52;++i){
+            int pg=test.advanced.page;
+            if(i==Adv::start[pg+1]){objectClick(Adv::next);++pg;}
+            auto mask=prefs.tools.flags;
+            auto r=Adv::option(i-Adv::start[pg],pg);
+            assert(r.y>=78 && r.y+r.h<=216);
+            objectClick(r);
+            int id=i<3?i+2:i<23?i+3:i==23?53:i<28?i+2:i==28?54:i+1;
+            assert(Adv::toolIds[i]==id && prefs.tools.flags==(mask^peek::extra::bit(id)));
+            assert(prefs.tools.on(53)==(i>=23));
+            assert(prefs.tools.on(54)==(i>=28));
+        }
+        objectClick(Adv::next);
+        assert(test.advanced.page==7);
+        auto x=prefs.tools.places[0][0];objectClick(Adv::adjust(0));assert(prefs.tools.places[0][0]==x-1);
+        auto fade=prefs.tools.times[0];objectClick(Adv::adjust(1));assert(prefs.tools.times[0]==fade-5);
+        nlohmann::json saved;peek::Settings::writeValues(saved,prefs,164,75,0);
+        peek::Settings reloaded;reloaded.apply(nlohmann::json::parse(saved.dump()));
+        assert(reloaded.layout.tools==prefs.tools && !saved["toolkit"].contains("search"));
+        assert(saved.at("toolkit").at("preferPreviewHealth")==true);
+        auto previous=saved;previous["toolkit"].erase("preferPreviewHealth");
+        reloaded.apply(previous);
+        assert(!reloaded.layout.tools.on(54) && reloaded.layout.tools.on(53));
+        saved["toolkit"]["search"]="dirt";
+        saved["toolkit"]["flags"]=prefs.tools.flags|retired;
+        reloaded.apply(nlohmann::json::parse(saved.dump()));
+        assert(reloaded.layout.tools==prefs.tools);
+        peek::Settings::writeValues(saved,reloaded.layout,164,75,0);
+        assert(!saved["toolkit"].contains("search") && saved["toolkit"]["flags"]==prefs.tools.flags);
+        prefs=orig;objectClick(Adv::section(0));
+        std::cout<<"PASS: 52 switch hitboxes, 8 pages, placement, timings, legacy flags migration\n";
+    }
+    for(int mode:{1,2,0,2}){
+        objectClick(Adv::mode(mode));
+        assert(prefs.viewMode==mode);
+    }
+    objectClick(Adv::toggle(0));objectClick(Adv::toggle(1));objectClick(Adv::toggle(2));
+    assert(!prefs.capacity && !prefs.machineDetails && prefs.diagnostics);
+    objectClick(Adv::pin);typeRange('K');
+    assert(test.advanced.listenPin && !test.advanced.message.empty() && prefs.pinKey==119);
+    typeRange(27);assert(!test.advanced.listenPin && test.advanced.active);
+    objectClick(Adv::unbind);assert(prefs.pinKey==0);
+    objectClick(Adv::pin);typeRange('Z');
+    assert(!test.advanced.listenPin && prefs.pinKey=='Z');
+    objectClick(Adv::section(Adv::effectsTab));
+    assert(test.advanced.tab==Adv::effectsTab && prefs.villageLine && prefs.transition==1);
+    assert(prefs.villageKey=='J' && !test.linkStatus('J').blocked);
+    objectClick(Adv::linkKey);
+    for(int key:{75,90,115,87}){
+        typeRange(key);assert(test.advanced.listenLink && !test.advanced.message.empty() && prefs.villageKey=='J');
+    }
+    typeRange(27);assert(!test.advanced.capturing() && test.advanced.active);
+    objectClick(Adv::linkClear);assert(!prefs.villageKey);
+    objectClick(Adv::linkKey);typeRange('B');assert(prefs.villageKey=='B');
+    assert(test.pinStatus('B').blocked && test.flightStatus('B').blocked);
+    objectClick(Adv::linkKey);typeRange('J');assert(prefs.villageKey=='J');
+    assert(prefs.creakingLine);
+    objectClick(Adv::heartLink);assert(!prefs.creakingLine && prefs.villageLine);
+    objectClick(Adv::tracking);assert(!prefs.villageLine && !prefs.creakingLine);
+    objectClick(Adv::heartLink);assert(prefs.creakingLine && !prefs.villageLine);
+    {
+        peek::Settings migrated;
+        migrated.apply(nlohmann::json{{"villageLine",false}});
+        assert(!migrated.layout.creakingLine);
+        nlohmann::json cfg;
+        peek::Settings::writeValues(cfg,prefs,164,'K',0);
+        assert(cfg.at("creakingLine")==true && cfg.at("villageLine")==false);
+        migrated.apply(cfg);
+        assert(migrated.layout.creakingLine && !migrated.layout.villageLine);
+    }
+    objectClick(Adv::tracking);assert(prefs.villageLine);
+    objectClick(Adv::colorPage);assert(test.advanced.tab==Adv::colorTab);
+    for(int row=0;row<peek::Preferences::linkCount;++row)for(int i=0;i<int(std::size(Adv::links));++i){
+        auto old=prefs;objectClick(Adv::swatch(row,i));assert(prefs.linkColor(row)==Adv::links[i]);
+        for(int other=0;other<peek::Preferences::linkCount;++other)if(row!=other)assert(old.linkColor(other)==prefs.linkColor(other));
+    }
+    objectClick(Adv::resetColors);
+    for(int row=0;row<peek::Preferences::linkCount;++row)assert(prefs.linkColor(row)==peek::Preferences{}.linkColor(row));
+    assert(prefs.creakingColor==0xffcb70 && prefs.heartColor==0xffad45);
+    for(int row=0;row<peek::Preferences::linkCount;++row){
+        assert(!overlaps(Adv::colorRow(row),Adv::resetColors));
+        for(int j=0;j<int(std::size(Adv::links));++j){
+            auto sq=Adv::swatch(row,j);
+            assert(sq.x+sq.w<=393 && sq.y+sq.h+2<=Adv::back.y && !overlaps(sq,Adv::colorRow(row)));
+            if(row)assert(!overlaps(sq,Adv::swatch(row-1,j)));
+        }
+    }
+    objectClick(Adv::back);assert(test.advanced.tab==Adv::effectsTab);
+    for(int i=0;i<3;++i){
+        auto stroke=Adv::stroke(i);
+        assert(stroke.x+stroke.w<=397 && (i==0 || !overlaps(stroke,Adv::stroke(i-1))));
+        objectClick(stroke);assert(prefs.villageWidth==i+2);
+    }
+    for(int i=1;i<=2;++i){objectClick(Adv::transition(i));assert(prefs.transition==i);
+        objectClick(Adv::animations);assert(!prefs.transition);
+        objectClick(Adv::transition(3-i));assert(!prefs.transition);
+        objectClick(Adv::animations);assert(prefs.transition==i);
+    }
+    objectClick(Adv::section(Adv::flightTab));objectClick(Adv::cameraHUD);
+    objectClick(Adv::row(0));objectClick(Adv::row(5));objectClick(Adv::row(7));
+    assert(prefs.cameraSeparate && !prefs.cameraLabel && prefs.outlineOnlyKnown);
+    assert(!prefs.shouldOutline("minecraft:dirt") && prefs.shouldOutline("minecraft:powered_repeater"));
+    objectClick(Adv::row(6));assert(!prefs.shouldOutline("minecraft:chest"));objectClick(Adv::row(6));
+    auto typeAdvanced=[&](Action action,std::string digits,int want){
+        auto r=Adv::number(action);objectClick(r);
+        r=test.geo.map(r);
+        ll::event::MouseInputEvent up{1,0,int((r.x+r.w*.5f)/test.invScale),int((r.y+r.h*.5f)/test.invScale)};
+        test.mouse(up);assert(test.number.field==action && !test.number.down);
+        for(char c:digits)typeRange(c);
+        typeRange(13);assert(test.draft.value(action)==want && !test.number.active());
+    };
+    typeAdvanced(CamX,"14",14);typeAdvanced(CamY,"69",69);typeAdvanced(CamSize,"24",35);
+    typeAdvanced(LineWidth,"78",4);typeAdvanced(LineAlpha,"4",10);
+    test.mouse(farther);assert(test.draft.value(LineAlpha)==11);
+    typeAdvanced(Distance,"32",32);
+    objectClick(Adv::paint(3));assert(prefs.outlineColor==Adv::paints[3]);
+    assert(prefs.cameraMode==0 && prefs.flightKey==115 && prefs.flightSpeed==8);
+    objectClick(Adv::section(Adv::flightTab));assert(test.advanced.tab==Adv::flightTab && !test.usesFlight());
+    objectClick(Adv::source(2));assert(!test.usesFlight() && prefs.cameraMode==2);
+    objectClick(Adv::source(1));assert(test.usesFlight() && prefs.cameraMode==1);
+    objectClick(Adv::flightBind);
+    for(int vk:{'W','A','S','D',' ','K','Z'}){
+        typeRange(vk);
+        assert(test.advanced.listenFlight && !test.advanced.message.empty() && prefs.flightKey==115);
+    }
+    mask=1;typeRange('F');mask=0;assert(test.advanced.listenFlight);
+    typeRange(27);assert(test.advanced.active && !test.advanced.listenFlight);
+    objectClick(Adv::flightClear);assert(prefs.flightKey==0);
+    using peek::flightMouseVk;using peek::validFlightKey;using peek::Shortcut;
+    static_assert(flightMouseVk(MouseAction::ActionX1)==5 && flightMouseVk(MouseAction::ActionX2)==6);
+    assert(validFlightKey(5) && validFlightKey(6) && validFlightKey(114) && !validFlightKey(4) && !validFlightKey('W'));
+    assert(!flightMouseVk(1) && !flightMouseVk(2) && !flightMouseVk(3) && !flightMouseVk(4) && !flightMouseVk(7));
+    assert(!test.flightStatus(5).blocked && !test.flightStatus(6).blocked);
+    auto sideEvent=[&](int id,int down){
+        ll::event::MouseInputEvent e{id,down,10,10};test.mouse(e);return e.stopped;
+    };
+    objectClick(Adv::section(Adv::effectsTab));
+    objectClick(Adv::linkKey);
+    assert(sideEvent(5,1) && sideEvent(5,0) && prefs.villageKey==5 && !test.advanced.capturing());
+    assert(test.flightStatus(5).blocked);
+    objectClick(Adv::linkKey);typeRange('J');
+    objectClick(Adv::section(Adv::flightTab));
+    objectClick(Adv::flightBind);
+    assert(sideEvent(4,1) && test.advanced.listenFlight && !prefs.flightKey);
+    mask=1;assert(sideEvent(5,1) && sideEvent(5,0) && test.advanced.listenFlight && !prefs.flightKey);mask=0;
+    assert(sideEvent(5,1) && !test.advanced.listenFlight && prefs.flightKey==5);
+    assert(Shortcut(5,0).name()=="Mouse 4" && sideEvent(5,0));
+    assert(sideEvent(6,1) && sideEvent(6,0) && prefs.flightKey==5);
+    objectClick(Adv::flightBind);assert(sideEvent(6,1) && prefs.flightKey==6 && Shortcut(6,0).name()=="Mouse 5");
+    auto sideUntil=test.until;test.opened=false;test.until={};
+    assert(sideEvent(6,0) && !sideEvent(6,1) && !sideEvent(6,0));
+    test.opened=true;test.until=sideUntil;
+    objectClick(Adv::flightBind);typeRange(114);
+    assert(prefs.flightKey==114 && !test.advanced.listenFlight && test.pinStatus(114).blocked);
+    typeAdvanced(FlightSpeed,"987",40);typeAdvanced(FlightSpeed,"0",1);
+    typeAdvanced(FlightSpeed,"14",14);test.mouse(farther);assert(prefs.flightSpeed==15);
+    auto priorDy=prefs.dy;
+    test.number.begin(test.draft,FlightSpeed,5);test.number.follow(test.draft,25,false);
+    assert(prefs.flightSpeed==25);test.number.finish(test.draft,false);
+    assert(prefs.flightSpeed==15 && prefs.dy==priorDy);
+    assert(!test.advanced.listenPin);
+    std::cout<<"PASS: camera provider priority, flight key validation, input, wheel, drag and cancel\n";
+    auto live=test.reader.file;
+    auto sandbox=std::filesystem::path("menu-advanced-fixture")/std::to_string(Clock::now().time_since_epoch().count());
+    std::filesystem::create_directories(sandbox);
+    test.reader.file=sandbox/"config.json";
+    auto local=sandbox/"preview-profile.json";
+    objectClick(Adv::section(Adv::filesTab));
+    assert(test.advanced.slotsReady && test.advanced.tab==Adv::filesTab);
+    auto importProfile=[&]{return test.files.importFrom(local,test.draft,test.binding);};
+    auto exportProfile=[&]{return test.files.exportTo(local,test.draft,test.binding);};
+    objectClick(Adv::exportFile);
+    assert(test.advanced.dialogPending && test.files.busy());
+    test.pollFileDialog();assert(test.advanced.dialogPending);
+    test.files.testPick(local);test.pollFileDialog();
+    assert(!test.advanced.dialogPending && test.advanced.message=="设置已导出");
+    auto profile=nlohmann::json::parse(std::ifstream(local));
+    assert(profile["format"]=="ContainerPeek.profile/1" && !profile.contains("opaqueCustom") &&
+           !profile.contains("operatorsOnly") && !profile.contains("file") && profile["pinKey"]=='Z');
+    {
+        auto before=test.values();
+        auto initial=prefs;
+        typeRange('1');assert(!test.files.filled(0) && test.values()==before);
+        for(int i=0;i<4;++i){
+            assert(!test.files.filled(i));
+            auto card=Adv::slot(i),pencil=Adv::pencil(i);
+            assert(card.hit({pencil.x,pencil.y}) && pencil.x+pencil.w<=card.x+card.w);
+            for(int j=0;j<i;++j)assert(!overlaps(card,Adv::slot(j)));
+            prefs.flightSpeed=11+i;
+            prefs.tools.preferPreviewHealth=(i%2)==1;
+            objectClick(card);
+            assert(test.files.filled(i) && test.advanced.pendingSlot<0);
+        }
+        prefs.flightSpeed=37;
+        objectClick(Adv::pencil(0));
+        assert(test.advanced.dialogPending && test.files.busy());
+        objectClick(Adv::slot(1));assert(prefs.flightSpeed==37);
+        test.files.testName("我的生存设置");test.pollFileDialog();
+        assert(test.files.name(0)=="我的生存设置" && prefs.flightSpeed==37);
+        objectClick(Adv::pencil(0));
+        test.files.testCancel();test.pollFileDialog();
+        assert(!test.advanced.dialogPending && test.files.name(0)=="我的生存设置");
+        auto single=[&](int i){
+            objectClick(Adv::slot(i));
+            assert(test.advanced.pendingSlot==i);
+            test.settleSlot(test.advanced.slotDue);
+            assert(test.advanced.pendingSlot<0 && test.advanced.overwrite<0);
+        };
+        auto twice=[&](int i){
+            auto speed=prefs.flightSpeed;
+            objectClick(Adv::slot(i));assert(test.advanced.pendingSlot==i);
+            test.settleSlot(test.advanced.slotDue-std::chrono::milliseconds(1));
+            assert(prefs.flightSpeed==speed);
+            objectClick(Adv::slot(i));
+            assert(test.advanced.overwrite==i && test.advanced.pendingSlot<0 && prefs.flightSpeed==speed);
+        };
+        twice(0);
+        objectClick(Adv::slot(1));assert(prefs.flightSpeed==37 && test.advanced.overwrite==0);
+        typeRange(27);assert(test.advanced.overwrite==-1 && prefs.flightSpeed==37);
+        single(0);assert(prefs.flightSpeed==11 && !prefs.tools.preferPreviewHealth);
+        prefs.flightSpeed=37;
+        twice(0);objectClick(Adv::cancelReplace);
+        assert(prefs.flightSpeed==37 && test.advanced.overwrite==-1);
+        objectClick(Adv::slot(0));objectClick(Adv::slot(1));
+        assert(test.advanced.pendingSlot==1 && test.advanced.overwrite<0 && prefs.flightSpeed==37);
+        test.releaseGestures();
+        test.settleSlot(Clock::now()+std::chrono::seconds(2));
+        assert(prefs.flightSpeed==37 && test.advanced.pendingSlot<0);
+        for(int k=0;k<4;++k){twice(k);objectClick(Adv::cancelReplace);}
+        prefs.tools.preferPreviewHealth=true;
+        twice(0);objectClick(Adv::confirmReplace);
+        assert(test.advanced.overwrite<0 && test.files.name(0)=="我的生存设置");
+        for(int i=0;i<4;++i){
+            typeRange('1'+i);assert(prefs.flightSpeed==(i?11+i:37));
+        }
+        prefs.tools.flip(44);assert(!prefs.tools.on(44));
+        typeRange('1');assert(prefs.flightSpeed==14);
+        single(0);assert(prefs.flightSpeed==37 && prefs.tools.on(44));
+        typeRange(0x62);assert(prefs.flightSpeed==12);
+        objectClick(Adv::importFile);test.files.testCancel();test.pollFileDialog();
+        assert(prefs.flightSpeed==12 && test.advanced.message=="已取消");
+        PresetFiles fresh;
+        assert(fresh.open(test.reader.file) && fresh.name(0)=="我的生存设置");
+        for(int i=0;i<4;++i){
+            assert(fresh.load(i,test.draft,test.binding));
+            assert(prefs.tools.preferPreviewHealth==(i==0 || i%2==1));
+            assert(prefs.flightSpeed==(i?11+i:37));
+        }
+        fresh.stop();
+        prefs=initial;
+        assert(test.values()==before && !std::filesystem::exists(test.reader.file));
+        std::cout<<"PASS: four independent slots, blank save, single load, double-click replace, Esc/cancel, rename, reload, shortcut 44, native dialog stubs\n";
+    }
+    for(int width:{1,2,3,4,0,5}){
+        auto older=profile;older["villageWidth"]=width;
+        std::ofstream(local)<<older.dump();
+        if(width<1 || width>4){assert(!importProfile());continue;}
+        assert(importProfile() && prefs.villageWidth==std::max(2,width));
+        assert(exportProfile() && nlohmann::json::parse(std::ifstream(local))["villageWidth"]==std::max(2,width));
+    }
+    std::cout<<"PASS: three widths, legacy width 1 falls back to 2; 2-4 preserved; invalid widths rejected\n";
+    assert(profile["flightKey"]==114 && profile["flightSpeed"]==15 && profile["cameraMode"]==1);
+    for(int key:{5,6}){
+        auto side=profile;side["flightKey"]=key;std::ofstream(local)<<side.dump();
+        assert(importProfile() && prefs.flightKey==key && exportProfile());
+        assert(nlohmann::json::parse(std::ifstream(local))["flightKey"]==key);
+    }
+    prefs.flightKey=114;
+    for(bool enabled:{true,false}){
+        auto v=profile;
+        auto localTools=peek::extra::Tools{};
+        v["toolkit"]=peek::Settings::toolkitValues(localTools);
+        v["toolkit"]["preferPreviewHealth"]=enabled;
+        std::ofstream(local)<<v.dump();
+        assert(importProfile() && prefs.tools.on(54)==enabled && exportProfile());
+        auto fresh=nlohmann::json::parse(std::ifstream(local));
+        if(enabled)assert(fresh.at("toolkit").at("preferPreviewHealth")==true);
+        else assert(!fresh.contains("toolkit"));
+        v["toolkit"]["preferPreviewHealth"]="true";
+        std::ofstream(local)<<v.dump();
+        assert(!importProfile() && prefs.tools.on(54)==enabled);
+    }
+    for(bool custom:{false,true}){
+        auto legacy=profile;
+        auto expected=peek::extra::Tools{};
+        if(custom)expected.flip(2);
+        legacy["toolkit"]=peek::Settings::toolkitValues(expected);
+        legacy["toolkit"]["flags"]=expected.flags|peek::extra::bit(1)|peek::extra::bit(5);
+        legacy["toolkit"]["search"]="dirt";
+        std::ofstream(local)<<legacy.dump();
+        assert(importProfile() && prefs.tools==expected && exportProfile());
+        auto cleaned=nlohmann::json::parse(std::ifstream(local));
+        assert(custom?(cleaned["toolkit"]==peek::Settings::toolkitValues(expected)):!cleaned.contains("toolkit"));
+        legacy["toolkit"]["foreign"]=true;
+        std::ofstream(local)<<legacy.dump();assert(!importProfile());
+    }
+    auto prevColors=profile;
+    prevColors.erase("creakingColor");prevColors.erase("heartColor");
+    std::ofstream(local)<<prevColors.dump();
+    prefs.creakingColor=0x112233;prefs.heartColor=0x456789;
+    assert(importProfile() && prefs.creakingColor==0x112233 && prefs.heartColor==0x456789);
+    auto old=profile;old.erase("flightSpeed");old.erase("cameraMode");old.erase("flightKey");
+    std::ofstream(local)<<old.dump();prefs.flightSpeed=19;
+    assert(importProfile() && prefs.flightSpeed==19 && prefs.cameraMode==1 && prefs.flightKey==114);
+    auto invalid=profile;invalid["flightSpeed"]=99;std::ofstream(local)<<invalid.dump();
+    assert(!importProfile() && prefs.flightSpeed==19);
+    invalid=profile;invalid["flightKey"]='D';std::ofstream(local)<<invalid.dump();assert(!importProfile());
+    prefs.viewMode=1;
+    auto bad=profile;bad["cameraX"]=999;
+    std::ofstream(local)<<bad.dump();
+    objectClick(Adv::importFile);test.files.testPick(local);test.pollFileDialog();assert(prefs.viewMode==1 && prefs.cameraX==.14f);
+    std::ofstream(local)<<"{}";
+    assert(!exportProfile() && !importProfile()); // do not replace foreign files
+    std::ofstream(local)<<profile.dump();
+    prefs.language=Lang::Korean;
+    objectClick(Adv::importFile);test.files.testPick(local);test.pollFileDialog();
+    assert(prefs.language==Lang::Korean && !profile.contains("language"));
+    prefs.language=Lang::Chinese;
+    assert(prefs.viewMode==2 && prefs.filters.disabled.count()==4 && prefs.cameraScale==.35f);
+    assert(!std::filesystem::exists(test.reader.file)); // import only changes the draft
+    auto worst=prefs;
+    worst.favorites.set();worst.collapsed.set();worst.filters.disabled.set();
+    auto full=nlohmann::json::object();
+    peek::Settings::writeValues(full,worst,164,'K',0);
+    assert(full.dump(4).size()+1<16384); // file limit used by both the reader and writer
+    worst.filters.setMaterial(0,false);worst.filters.setMaterial(peek::controls::plates,false);
+    worst.backgrounds.fill(0x1000000);worst.background=1;
+    for(int row=0;row<peek::Preferences::linkCount;++row)worst.linkColor(row)=0x215476+row;
+    worst.transition=2;worst.toggleAnimation();
+    peek::Settings::writeValues(full,worst,164,'K',0);
+    assert(full.dump(4).size()+1<16384 && full["objectColors"].size()==peek::types::count);
+    peek::Settings loaded;loaded.apply(full);
+    assert(loaded.layout.filters.materialOff.count()==30);
+    assert(loaded.layout.backgrounds==worst.backgrounds && loaded.layout.background==1);
+    for(int row=0;row<peek::Preferences::linkCount;++row)assert(loaded.layout.linkColor(row)==worst.linkColor(row));
+    assert(!loaded.layout.transition);
+    loaded.layout.toggleAnimation();assert(loaded.layout.transition==2);
+    assert(loaded.layout.previewColor(0,0xff1122)==0xffffff);
+    assert(loaded.layout.previewColor(ty::count,0xff1122)==0x010101);
+    full["objectColors"]["chest"]=0x1000000;
+    full["objectColors"]["cow"]=-5;
+    full["backgroundColor"]="bad";
+    loaded.apply(full);
+    assert(!loaded.layout.backgrounds[ty::lookup("cow")] && !loaded.layout.backgrounds[ty::lookup("chest")] && !loaded.layout.background);
+    test.reader.file=live;
+    objectClick(Adv::back);assert(test.opened && !test.advanced.active);
+    std::cout<<"PASS: display modes, pin conflicts, camera controls, slot profiles, bounds, privacy and atomic import rejection\n";
     test.pointer={test.geo.left+240,test.geo.top+42};
     ll::event::MouseInputEvent wheel{4,1,0,0};
     test.mouse(wheel);test.process();assert(wheel.stopped);
     click(Save);assert(!test.opened && !test.failed);
     auto result=nlohmann::json::parse(std::ifstream(path));
+    assert(result["showProgress"]==false && result["adaptiveColors"]==false);
     assert(result["opaqueCustom"]==42 && result["showHeader"]==false && result["inspectKey"]==162 && result["scale"]==.73 && result["x"]==.41);
     {
         peek::Settings game;
         game.file=path;
         game.refresh();
         assert(test.refreshSaved(game) && game.layout.enabled);
+        assert(game.layout.freeCameraDistance==32 && result["freeCameraDistance"]==32);
+        assert(game.layout.favorites==prefs.favorites && game.layout.collapsed==prefs.collapsed);
+        assert(game.layout.cameraX==.14f && game.layout.cameraY==.69f && game.layout.cameraScale==.35f);
+        assert(game.layout.pinKey=='Z' && game.layout.viewMode==2 && game.layout.diagnostics);
+        assert(game.layout.cameraMode==1 && game.layout.flightKey==114 && game.layout.flightSpeed==15);
+        assert(game.layout.outlineAlpha==.11f && game.layout.outlineWidth==4 && game.layout.outlineColor==Adv::paints[3]);
+        auto savedTypes=game.layout.filters;
+        assert(result["disabledPreviews"].size()==4 && savedTypes.disabled.count()==4);
+        assert(result["showSpawnRules"] && savedTypes.allows("mob_spawn"));
+        assert(!savedTypes.allows("last_seen") && savedTypes.allows("minecraft:beacon"));
+        assert(savedTypes.allows("chest") && !savedTypes.allows("minecraft:chest",false,true));
+        assert(!savedTypes.allows("minecraft:carrots") && savedTypes.allows("minecraft:potatoes"));
+        assert(!savedTypes.allows("minecraft:cow",true) && savedTypes.allows("minecraft:chicken",true));
+        assert(savedTypes.disabled==test.draft.display.filters.disabled);
+        std::cout<<"PASS: "<<rows<<" object controls, group isolation, wheel, Esc, rollback and JSON round-trip\n";
         game.next=Clock::now()+std::chrono::hours(1);
-        hit(test.geo.entry);click(Enabled);click(Cancel);
+        hit(test.geo.entry);objectClick(ObjectPage::entry);objectClick(ObjectPage::off);
+        objectClick(ObjectPage::back);click(Enabled);click(Cancel);assert(test.confirmingExit);objectClick(exitRow(1));
+        assert(game.layout.filters.disabled==savedTypes.disabled && nlohmann::json::parse(std::ifstream(path))==result);
         assert(!test.refreshSaved(game) && game.layout.enabled);
         hit(test.geo.entry);click(Enabled);click(Save);
         assert(test.refreshSaved(game) && !game.layout.enabled && !test.refreshSaved(game));
         game.next=Clock::now()+std::chrono::hours(1);
         hit(test.geo.entry);click(Enabled);click(Save);
         assert(test.refreshSaved(game) && game.layout.enabled);
+        assert(game.layout.language==Lang::Chinese);
+        for(int i:{1,2,3,4,0}){
+            hit(test.geo.entry);objectClick(langButton);objectClick(langRow(i));
+            assert(test.draft.display.language==Lang(i));
+            click(Save);assert(!test.opened && test.refreshSaved(game));
+            auto disk=nlohmann::json::parse(std::ifstream(path));
+            assert(disk["language"]==std::string(tr::codes[i]) && disk["opaqueCustom"]==42 && game.layout.language==Lang(i));
+            hit(test.geo.entry);assert(test.draft.display.language==Lang(i));
+            objectClick(langButton);objectClick(langRow((i+1)%5));click(Cancel);assert(test.confirmingExit);objectClick(exitRow(1));
+            assert(!test.opened && !test.refreshSaved(game) && game.layout.language==Lang(i));
+            assert(nlohmann::json::parse(std::ifstream(path))==disk);
+        }
+        std::cout<<"PASS: all five languages saved, loaded, and rolled back after cancel\n";
         std::cout<<"PASS: immediate disable and re-enable on save, no change after cancel\n";
     }
     hit(test.geo.entry);assert(!test.draft.display.showHeader);
@@ -200,6 +864,7 @@ int main(int argc,char** argv){
     assert(!send(340,150,1) && !editor.moving());
     assert(!send(30,15,1) && !editor.moving());
     auto first=editor.panel(l);
+    l.filters.disabled.flip(ty::lookup("last_seen")); // editor autosave must not commit a pending object change
     assert(send(tag.x+15,tag.y+6,1) && editor.moving());
     assert(!send(tag.x+15+88,tag.y+6+53,0) && !editor.moving() && !test.failed);
     auto moved=editor.panel(l);
@@ -207,6 +872,8 @@ int main(int argc,char** argv){
     auto changed=nlohmann::json::parse(std::ifstream(path));
     assert(changed["inspectKey"]==162 && changed["opaqueCustom"]==42 && !changed["showHeader"]);
     assert(changed["offsetX"]==0 && changed["offsetY"]==0);
+    assert(changed["disabledPreviews"]==result["disabledPreviews"]);
+    l.filters.disabled.flip(ty::lookup("last_seen"));
     test.pointer={moved.x+2,moved.y+5};
     wheel.stopped=false; test.mouse(wheel);
     assert(wheel.stopped && test.draft.label(Size)=="78%");
@@ -253,8 +920,74 @@ int main(int argc,char** argv){
     test.until=Clock::now()+std::chrono::seconds(8);
     using namespace peek;
     auto lam=std::filesystem::path("lamium-keys-fixture.json");
+    {
+        LamiumKeys read;
+        auto expect=[&](std::string json,std::string_view label){
+            std::ofstream(lam)<<json;
+            if(!read.connected())read.connect(lam);else read.refresh(true);
+            assert(read.cameraName()==label);
+            std::ifstream file(lam);std::string line;std::getline(file,line);assert(line==json);
+        };
+        expect(R"({"bindings":{"freecamera":[{"device":"mouse","code":5}],"freelook":[{"device":"key","code":89}]}})","Mouse 5");
+        assert(read.checkFlight(6,164).blocked && !read.checkFlight(5,164).blocked);
+        expect(R"({"bindings":{"freecamera":[{"device":"mouse","code":4}]}})","Mouse 4");
+        expect(R"({"bindings":{"freecamera":[{"device":"key","code":162},{"device":"key","code":72}]}})","Ctrl+H");
+        expect(R"({"bindings":{"freecamera":[{"device":"key","code":16},{"device":"mouse","code":5}]}})","Shift+Mouse 5");
+        expect(R"({"bindings":{"freecamera":[{"device":"key","code":115}]}})","F4");
+        expect(R"({"bindings":{"freecamera":[]}})","未绑定");
+        expect(R"({"bindings":{"freelook":[{"device":"key","code":66}]}})","未绑定");
+        expect(R"({"bindings":{"freecamera":null}})","暂时无法读取");
+        expect("{","暂时无法读取");
+        assert(!read.showsHealth());
+        for(int style=0;style<=2;++style){
+            nlohmann::json config={{"information",{{"target",true},{"targetHealth",style},{"hud",false},{"targetStates",false}}}};
+            expect(config.dump(),"未绑定");
+            assert(read.showsHealth() && read.showsHealth(6.) && !read.showsHealth(6.01));
+            peek::extra::Tools tools;
+            auto oldFlags=tools.flags;
+            for(bool priority:{false,true}){
+                assert(tools.previewHealth(true,read.showsHealth(6.))==priority);
+                assert(tools.previewHealth(true,read.showsHealth(6.01)));
+                assert(!tools.previewHealth(false,read.showsHealth(6.)));
+                assert(!tools.previewHealth(false,read.showsHealth(6.01)));
+                tools.flip(54);
+                assert(tools.flags==oldFlags);
+            }
+            assert(!tools.preferPreviewHealth);
+        }
+        expect(R"({"information":{"target":false,"targetHealth":1,"targetFullRange":true}})","未绑定");
+        assert(!read.showsHealth());
+        expect(R"({"information":{"target":true,"debug":true}})","未绑定");
+        assert(!read.showsHealth());
+        expect(R"({"information":{"target":true,"debug":true,"debugHideTarget":false,"targetDistance":8.6}})","未绑定");
+        assert(read.showsHealth(9) && !read.showsHealth(9.1));
+        expect(R"({"information":{"target":true,"targetDistance":1}})","未绑定");
+        assert(read.showsHealth(2) && !read.showsHealth(3));
+        expect(R"({"information":{"target":true,"targetDistance":85}})","未绑定");
+        assert(read.showsHealth(64) && !read.showsHealth(65));
+        expect(R"({"information":{"target":true,"targetDistance":"bad"}})","未绑定");
+        assert(read.showsHealth(6) && !read.showsHealth(7));
+        expect(R"({"information":{"target":"bad"}})","未绑定");
+        assert(!read.showsHealth());
+        expect(R"({"information":{"target":true,"targetFullRange":true}})","未绑定");
+        assert(read.showsHealth(64));
+        expect("{","暂时无法读取");assert(!read.showsHealth());
+        expect("{}", "未绑定");assert(!read.showsHealth());
+        expect(R"({"information":{"target":true}})","未绑定");
+        assert(read.showsHealth());
+        read.connect({});assert(!read.connected() && read.cameraName()=="未绑定");
+        assert(!read.showsHealth());
+        std::cout<<"PASS: Lamium target health priority, all styles, distance, debug hiding, reload and disconnect\n";
+        assert(tipFor("Lamium 开关键") && tipFor("内置速度"));
+        std::cout<<"PASS: Lamium camera read-only, device names, rebinding, modifiers, unbound, malformed and disconnect\n";
+    }
     std::ofstream(lam)<<R"({"bindings":{"nightvision":[{"device":"key","code":78}],"zoom":[{"device":"mouse","code":4}],"row.toggle":[{"device":"key","code":162},{"device":"key","code":81}],"openworldmap":[],"settings":[]}})";
     test.conflicts.connect(lam);
+    assert(test.flightStatus(5).blocked && !test.flightStatus(6).blocked);
+    assert(test.conflicts.checkFlight(5,164).message.find("Lamium")!=std::string::npos);
+    test.conflicts.connect({});assert(!test.flightStatus(5).blocked && !test.flightStatus(6).blocked);
+    test.conflicts.connect(lam);
+    assert(test.flightStatus('N').blocked && test.flightStatus('N').message.find("Lamium")!=std::string::npos);
     auto check=[&](int vk,int mods=0){return test.conflicts.check({vk,mods},164);};
     assert(check('N').blocked && check('N').message.find("夜视")!=std::string::npos);
     assert(check('L').blocked && check(114).blocked && check('F').blocked);
@@ -281,7 +1014,14 @@ int main(int argc,char** argv){
     std::ofstream(lam)<<"{";
     test.conflicts.refresh(true);assert(check('K').blocked);
     std::ofstream(lam)<<"{}";test.conflicts.refresh(true);assert(!check('K').blocked && check('C').blocked);
-    TogglePress gate;
+    TogglePress gate,flyGate{true};
+    for(int key:{5,6}){
+        gate.bind({key,0});assert(!gate.matches(key));
+        flyGate.bind({key,0});assert(flyGate.matches(key));
+        flyGate.observe(key,true,0,true);assert(flyGate.take({key,0}));
+        flyGate.observe(key,true,0,true);assert(!flyGate.take({key,0}));
+        flyGate.observe(key,false,0,true);
+    }
     gate.bind({'K',0});
     gate.observe('K',true,0,false);assert(!gate.take({'K',0}));
     gate.observe('K',false,0,false);
@@ -297,13 +1037,31 @@ int main(int argc,char** argv){
     assert(!saved["enabled"] && saved["opaqueCustom"]==42 && saved["scale"].get<float>()==scale);
     assert(saveEnabled(path,{'K',0},true));
     assert(!saveEnabled(path,{'L',0},false));
+    assert(saveVillageLine(path,{'J',0},false));
+    auto links=nlohmann::json::parse(std::ifstream(path));
+    assert(!links["villageLine"] && links["creakingLine"] && links["enabled"] && links["opaqueCustom"]==42);
+    assert(!saveVillageLine(path,{'K',0},true));
+    assert(saveVillageLine(path,{'J',0},true));
     // Pause view at the supplied screenshot's 4x GUI scale. Draw the
     // production settings and editor against a recording UI context.
     ll::event::AfterUIRenderEvent ev;
     auto& ctx=ev.ctx;
+    // Only the pause launcher's late overlay is hidden. The actual menu must
+    // always render through the native view, including while unfocused.
+    int launches=0;
+"""
+layer=Path("src/PauseDialogLayer.h").read_text("utf8")
+assert "UIScene::$render" not in layer and "MinecraftUIRenderContext ui{" not in layer
+assert "dialog->beforePause" not in layer and "OreUI::Scene::$render" in layer
+page+=layer[layer.index("inline bool hidePauseLauncher"):layer.index("LL_TYPE_INSTANCE_HOOK(")].replace("inline bool hidePauseLauncher(","auto hidePauseLauncher=[](").strip()+";\\n".replace("\\n","\n")
+page+=r"""
+    assert(hidePauseLauncher("/hbui/lholo-pause-launcher.html"));
+    assert(!hidePauseLauncher("/hbui/settings.html") && !hidePauseLauncher("ui://./hbui/lholo.html"));
     auto renderPause=[&]{
         ctx.text.clear();ctx.rects=ctx.panels=0;ctx.glyphs.clear();ev.stopped=false;
         if(test.standalone)test.beforePause(ev,"pause_screen");
+        if(!Integration::pauseOwner.load() || !hidePauseLauncher("ui://./hbui/lholo-pause-launcher.html"))++launches;
+        assert(bool(Integration::pauseOwner.load())==ev.stopped);
         // A closing dialog must not leave a half-painted layer for the
         // game to draw over. The entry belongs to the after pass only.
         if(!ev.stopped) assert(ctx.text.empty() && !ctx.rects && !ctx.panels && ctx.glyphs.empty());
@@ -331,12 +1089,35 @@ int main(int argc,char** argv){
             auto g=test.geo;
             assert(ctx.rects>=4 && ctx.text.size()==1 && ctx.text.front()=="容器预览");
             assert(g.entry.x>w*.65f && g.entry.y>h*.77f && g.entry.x+g.entry.w<=w && g.entry.y+g.entry.h<=h);
-            assert(g.left>=0 && g.top>=0 && g.left+404*g.scale<=w && g.top+226*g.scale<=h);
+            assert(g.left>=0 && g.top>=0 && g.left+404*g.scale<=w && g.top+247*g.scale<=h);
             ll::event::MouseInputEvent entry{1,1,int(4*(g.entry.x+g.entry.w/2)),int(4*(g.entry.y+g.entry.h/2))};
             test.mouse(entry);renderPause();
             assert(entry.stopped && test.opened && contains("调整布局") && ev.stopped);
-            assert(ctx.glyphs.size()==3 && ctx.glyphs[0]=="textures/ui/settings_glyph_color_2x");
+            assert(ctx.glyphs.size()==5 && ctx.glyphs[0]=="textures/ui/settings_glyph_color_2x");
             assert(!contains("Lamium") && !contains("F6") && !contains("ContainerPeek"));
+            assert(contains("预览对象") && contains("进阶设置"));
+            objectClick(Adv::entry);renderPause();
+            assert(test.advanced.active && contains("容量和红石信号条") && contains("左上角性能信息") && !contains("调整布局"));
+            objectClick(Adv::section(Adv::flightTab));objectClick(Adv::cameraHUD);renderPause();assert(contains("描边颜色") && contains("格子大小"));
+            objectClick(Adv::section(Adv::filesTab));renderPause();
+            assert(contains("设置一") && contains("设置四") && !contains("保存此设置") && contains("双击确认覆盖") && contains("未保存"));
+            assert(contains("导入") && contains("导出"));
+            objectClick(Adv::back);renderPause();assert(!test.advanced.active && contains("调整布局"));
+            auto prior=test.draft.display.filters.disabled;
+            objectClick(ObjectPage::entry);renderPause();
+            assert(test.objects.active && ev.stopped && contains("本类全开") && contains("大箱子") && !contains("调整布局"));
+            objectClick(ObjectPage::tab(ty::Status));renderPause();
+            assert(test.objects.total==5 && !contains("音符盒") && !contains("信标") && !contains("大箱子"));
+            objectClick(ObjectPage::tab(ty::Displays));renderPause();
+            assert(contains("音符盒") && contains("信标") && contains("床") && contains("嘎枝之心"));
+            objectItem("beacon");objectItem("beacon");objectClick(ObjectPage::next);renderPause();
+            assert(contains("蜂巢") && contains("蜂箱") && contains("刷怪笼") && contains("耕地"));
+            objectClick(ObjectPage::tab(ty::Machinery));objectClick(ObjectPage::next);
+            objectItem("button");renderPause();assert(contains("按下时长（游戏刻）") && contains("橡木") && contains("磨制黑石"));
+            objectClick(ObjectPage::up);objectItem("pressure_plate");renderPause();
+            assert(contains("检测周期（游戏刻）") && contains("轻质测重板（金）") && contains("重质测重板（铁）"));
+            objectClick(ObjectPage::back);objectClick(ObjectPage::back);renderPause();
+            assert(!test.objects.active && test.opened && contains("调整布局") && test.draft.display.filters.disabled==prior);
             auto rect=g.map(arrangeButton);
             simulatedCursor=WindowPointer{{rect.x+rect.w*.5f,rect.y+rect.h*.5f},false};
             renderPause();assert(!test.inEditor);
@@ -366,9 +1147,70 @@ int main(int argc,char** argv){
     clickPause({200,100,10,10},false);
     f6.stopped=false;test.keyboard(f6);renderPause();assert(!f6.stopped && !test.opened);
     clickPause(box);assert(test.opened);
+    {
+        auto original=test.draft.display;
+        renderPause();auto baseText=ctx.text.size();auto baseRects=ctx.rects;
+        int baseline=launches;
+        auto begin=Clock::now();
+        for(int pass=0;pass<5000;++pass){
+            if(pass%50==0){
+                simulatedForeground=false;
+                test.polledPress=true;
+                for(int i=0;i<12;++i){
+                    renderPause();
+                    assert(ev.stopped && test.outOfFocus && !test.polledPress);
+                    assert(ctx.text.size()==baseText && ctx.rects==baseRects);
+                    ll::event::MouseInputEvent wheel{4,120,480,360};
+                    test.mouse(wheel);assert(wheel.stopped);
+                    ll::event::KeyInputEvent escape{};test.keyboard(escape);assert(escape.stopped);
+                    assert(test.pending.empty() && Integration::pauseOwner.load()==&test);
+                }
+                assert(test.opened && !test.drawingDialog.load());
+                simulatedForeground=true;
+            }
+            renderPause();
+            assert(test.opened && ctx.text.size()==baseText && ctx.rects==baseRects && test.pending.empty());
+        }
+        assert(launches==baseline);
+        assert(original.scale==test.draft.display.scale && original.x==test.draft.display.x);
+        std::cout<<"PASS: 5000 foreground + 1200 background frames, 100 focus returns, constant controls, "<<
+            std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-begin).count()<<" ms simulated\n";
+    }
+    {
+        auto oldLeft=test.leftWasDown;
+        test.leftWasDown=false;
+        auto motion=[&](int button=MouseAction::ActionMove,int data=0){
+            ll::event::MouseInputEvent e{button,data,44,80};
+            test.mouse(e);return e.stopped;
+        };
+        assert(!motion() && test.pointer.x==11 && test.pointer.y==20);
+        assert(motion(7) && motion(0,1));
+        for(int key:{1,2,4,5,6}){mouseHeld=key;assert(motion());mouseHeld=0;}
+        for(auto block:{&test.listening,&test.advanced.listenPin,&test.advanced.listenFlight,&test.advanced.listenLink,
+                        &test.objects.searching,&test.picker.active,&test.confirmingExit,&test.choosingLanguage,
+                        &test.polledPress,&test.leftWasDown,&test.closeOnRelease,&test.outOfFocus}){
+            assert(!*block);*block=true;assert(motion());*block=false;
+        }
+        for(auto bits:{&test.consumedButtons,&test.sideReleases,&test.flightHeld}){
+            *bits=2;assert(motion());*bits=0;
+        }
+        test.number.begin(test.draft,Size,test.geo.local(test.pointer).x);
+        assert(test.number.down && motion());
+        test.number.down=false;assert(motion());test.number.finish(test.draft,false);
+        mask=1;assert(motion());mask=0;
+        simulatedForeground=false;assert(motion());simulatedForeground=true;
+        test.standalone=false;assert(motion());test.standalone=true;
+        Integration::pauseOwner.store(nullptr);assert(motion());Integration::pauseOwner.store(&test);
+        test.drawingDialog=true;
+        for(int i=0;i<8000;++i)assert(motion());
+        test.drawingDialog=false;
+        assert(!motion() && test.pending.empty());
+        test.leftWasDown=oldLeft;
+        std::cout<<"PASS: real foreground pause idle motion only, modal capture, five mouse buttons, background, Lamium and 8000 busy moves\n";
+    }
     auto moveCursor=[&](float x,float y) {
         ll::event::MouseInputEvent e{0,0,int(x*4),int(y*4)};
-        test.mouse(e);assert(e.stopped);
+        test.mouse(e);assert(e.stopped==test.inEditor);
         renderPause();
         assert(test.pointer.x==e.px*.25f && test.pointer.y==e.py*.25f);
     };
@@ -401,7 +1243,10 @@ int main(int argc,char** argv){
     assert(contains("已保存") && movedLayout["x"]!=baseline["x"]);
     assert(movedLayout["toggleKey"]==baseline["toggleKey"] && movedLayout["opaqueCustom"]==42);
     clickPause(editor.parts(l).done);assert(!test.inEditor && test.opened);
-    control(Cancel);assert(!test.opened && nlohmann::json::parse(std::ifstream(path))==movedLayout);
+    control(Cancel);assert(test.opened && test.confirmingExit && contains("更改还没保存"));
+    assert(contains("保存并退出") && contains("不保存退出") && contains("继续修改"));
+    clickPause(test.geo.map(exitRow(1)));renderPause();
+    assert(!test.opened && nlohmann::json::parse(std::ifstream(path))==movedLayout);
     clickPause(box);assert(test.binding.key=='K');
     assert(std::abs(l.x-movedLayout["x"].get<float>())<.0001f);
     clickPause(test.geo.map(arrangeButton));
@@ -438,6 +1283,243 @@ int main(int argc,char** argv){
         Pointer mid{rect.x+rect.w/2,rect.y+rect.h/2};
         physical(mid,false);physical(mid,true);physical(mid,false);
     };
+    auto hoverTest=[&](Rect area,std::string_view key,bool camera=false){
+        auto r=test.geo.map(area);
+        physical({r.x+5,r.y+r.h/2},false);
+        assert(test.help.tip==tipFor(key,camera));
+        auto before=ctx.text.size();
+        test.help.since-=std::chrono::seconds(1);renderPause();
+        assert(ctx.text.size()>before);
+        auto b=fitHelp(test.help.tip->get(l.language),test.help.anchor,638,333,test.geo.scale);
+        assert(contains(b.lines[0]));
+        physical({1,1},false);
+        assert(ctx.text.size()==before && !test.help.tip);
+    };
+    auto stress=[&](char const* page){
+        physical({1,1},false);
+        auto values=test.values();auto queue=test.pending.capacity();auto count=ctx.rects;
+        auto size=ctx.text.size();auto capacity=ctx.text.capacity();
+        auto start=peek::Clock::now();
+        auto fills=test.still.fills.capacity(),lines=test.still.lines.capacity(),layers=test.still.layers.capacity();
+        auto retained=ctx.text;
+        for(int i=0;i<30000;++i){
+            if(i%37==0)test.still.invalidate();
+            ctx.batches=0;renderPause();
+            assert(test.still.fills.capacity()==fills && test.still.lines.capacity()==lines && test.still.layers.capacity()==layers);
+            assert(ctx.text==retained);
+            assert(test.opened && ctx.rects==count && ctx.text.size()==size && ctx.text.capacity()==capacity && ctx.batches>0 && ctx.batches<=7);
+            assert(test.pending.empty() && test.pending.capacity()==queue && !test.help.tip);
+        }
+        assert(test.values()==values);
+        std::cout<<"STRESS "<<page<<" 30000 frames, rects "<<count<<" flushes/frame "<<ctx.batches<<" mocked CPU us/frame "
+                 <<std::chrono::duration<double,std::micro>(peek::Clock::now()-start).count()/30000<<"\n";
+    };
+    stress("settings");
+    auto checkOverlay=[&]{
+        auto previous=test.values();
+        auto colorsAt=[&](Pointer p){
+            ctx.capture=true;ctx.covered=false;ctx.under.clear();
+            physical(p,false);
+            ctx.capture=false;
+            assert(ctx.covered && !ctx.under.empty() && !test.help.tip);
+            return ctx.under;
+        };
+        auto still=colorsAt({1,1});
+        for(int y=8;y<244;y+=15)for(int x=12;x<402;x+=27){
+            auto r=test.geo.map({float(x),float(y),1,1});
+            assert(colorsAt({r.x,r.y})==still);
+        }
+        assert(previous==test.values());
+    };
+    // The old shortcut is gone. HUD timing lives in Advanced only. Dismissing
+    // the color picker cannot change the switch or the object under it.
+    assert(!test.unsaved());
+    auto priorTiming=l.diagnostics;
+    constexpr Rect timingBox{292,186,100,18};
+    tapPhysical(test.geo.map(timingBox));
+    assert(l.diagnostics==priorTiming && !test.unsaved() && !contains("左上角性能信息"));
+    tapPhysical(test.geo.map(Adv::entry));
+    tapPhysical(test.geo.map(Adv::section(0)));
+    tapPhysical(test.geo.map(Adv::toggle(2)));
+    assert(l.diagnostics!=priorTiming && test.unsaved() && contains("左上角性能信息"));
+    tapPhysical(test.geo.map(Adv::toggle(2)));tapPhysical(test.geo.map(Adv::back));
+    assert(l.diagnostics==priorTiming && !test.unsaved());
+    auto beforeColors=l;
+    tapPhysical(test.geo.map(ColorPicker::entry));assert(test.picker.active && contains("预览背景颜色"));checkOverlay();stress("picker");
+    tapPhysical(test.geo.map(ColorPicker::field));keypress('F');keypress(13);renderPause();
+    assert(test.picker.active && !test.picker.valid() && contains("请输入六位色号"));
+    test.picker.paste("#08a2Cf");assert(test.picker.code=="08A2CF");
+    tapPhysical(test.geo.map(ColorPicker::apply));assert(!test.picker.active && l.adaptiveColors && l.background==0x08a2d0);
+    tapPhysical(test.geo.map(ObjectPage::entry));tapPhysical(test.geo.map(ObjectPage::tab(ty::Friendly)));
+    Rect rabbit{};auto rid=ty::lookup("rabbit");
+    test.objects.each([&](size_t i,Rect r){if(i==rid)rabbit=r;});
+    assert(rabbit.w && ObjectPage::paintBox(rabbit).x>ObjectPage::objectName(rabbit).x+ObjectPage::objectName(rabbit).w);
+    tapPhysical(test.geo.map(ObjectPage::paintBox(rabbit)));assert(test.picker.active && test.picker.index==rid);checkOverlay();stress("object-picker");
+    tapPhysical(test.geo.map(ColorPicker::chip(12)));tapPhysical(test.geo.map(ColorPicker::apply));
+    assert(l.backgrounds[rid]==ColorPicker::palette[12]+1 && l.filters.disabled==beforeColors.filters.disabled);
+    assert(l.previewColor(rid,0)==ColorPicker::palette[12] && l.previewColor(ty::lookup("pig"),1)==0x08a2cf);
+    tapPhysical(test.geo.map(ObjectPage::paintBox(rabbit)));tapPhysical(test.geo.map(ColorPicker::inherit));keypress(27);renderPause();
+    assert(!test.picker.active && l.backgrounds[rid] && test.objects.active);
+    tapPhysical(test.geo.map(ObjectPage::back));keypress(27);renderPause();
+    assert(test.confirmingExit && contains("更改还没保存") && test.opened);checkOverlay();stress("unsaved");
+    auto oldScale=l.scale;
+    ll::event::MouseInputEvent overModal{4,1,10,10};test.mouse(overModal);renderPause();assert(overModal.stopped && l.scale==oldScale);
+    tapPhysical(test.geo.map(timingBox));assert(test.confirmingExit && l.diagnostics==priorTiming);
+    keypress(27);renderPause();assert(!test.confirmingExit && test.unsaved());
+    keypress(27);renderPause();keypress(40);keypress(40);keypress(13);renderPause();
+    assert(!test.confirmingExit && test.opened && test.unsaved());
+    // Verify failed Save leaves all edits in place. Retry from the prompt.
+    auto realPath=test.reader.file;test.reader.file="missing-prompt-folder/config.json";
+    keypress(27);renderPause();tapPhysical(test.geo.map(exitRow(0)));
+    assert(test.failed && test.opened && test.unsaved() && !test.confirmingExit);
+    test.reader.file=realPath;keypress(27);renderPause();tapPhysical(test.geo.map(exitRow(0)));
+    assert(!test.opened && !test.failed);
+    simulatedCursor.reset();clickPause(box);assert(test.opened && !test.unsaved() && l.backgrounds[rid]==ColorPicker::palette[12]+1);
+    auto savedColors=nlohmann::json::parse(std::ifstream(path));
+    assert(savedColors["objectColors"]["rabbit"]==ColorPicker::palette[12] && savedColors["backgroundColor"]==0x08a2cf);
+    l=beforeColors;
+    keypress(27);renderPause();keypress(13);renderPause();assert(!test.opened);
+    simulatedCursor.reset();clickPause(box);assert(test.opened && !test.unsaved() && !l.background && !l.backgrounds[rid]);
+    std::cout<<"PASS: unsaved prompt save, retry, resume, discard, advanced-only timing control, global and per-object RGB, all colors and settings reload\n";
+    auto oldPreview=l.enabled;auto priorScale=l.scale;
+    for(int i:{1,2,3,4,0}){
+        auto lang=Lang(i);
+        tapPhysical(test.geo.map(langButton));assert(test.choosingLanguage && contains("Language"));
+        assert(contains("Language  "+std::string(tr::native[size_t(l.language)])));
+        if(i==0){stress("language");checkOverlay();}
+        for(auto name:tr::native)assert(contains(name));
+        tapPhysical(test.geo.map(langRow(i)));assert(!test.choosingLanguage && l.language==lang);
+        assert(contains(tr::word("水平位置",lang)) && contains(tr::word("保存并完成",lang)));
+        hoverTest({207,37,83,17},"水平位置");
+        hoverTest({12,121,83,17},"不透明度");
+        int sounds=ctx.mClient.clicks;
+        tapPhysical(test.geo.map(Adv::entry));
+        assert(ctx.mClient.clicks==sounds+1);
+        if(i==0)stress("advanced");
+        hoverTest(Adv::toolsButton,"功能扩展");
+        assert(ctx.mClient.clicks==sounds+1);
+        tapPhysical(test.geo.map(Adv::toolsButton));
+        assert(ctx.mClient.clicks==sounds+2);
+        if(i==0)stress("tools");
+        auto flags=l.tools.flags;
+        for(int page=0;page<8;++page){
+            assert(test.advanced.page==page);
+            hoverTest(Adv::prev,"@toolPrev");hoverTest(Adv::next,"@toolNext");
+            if(page<7){
+                for(int x=Adv::start[page];x<Adv::start[page+1];++x){
+                    auto r=Adv::option(x-Adv::start[page],page);
+                    auto name=Adv::functions[x];
+                    assert(tipFor(name));
+                    hoverTest(r,name);
+                    auto box=test.geo.map(r);
+                    physical({box.x+4,box.y+box.h/2},false);
+                    auto since=test.help.since;
+                    for(float u:{.25f,.91f}){
+                        physical({box.x+box.w*u,box.y+box.h/2},false);
+                        assert(test.help.tip==tipFor(name) && since==test.help.since);
+                    }
+                    physical({1,1},false);
+                }
+            }else{
+                for(int a=0;a<4;++a)hoverTest(Adv::toolCategory(a),"@toolGroup");
+                char const* labels[]={"@toolX","@toolEnter","@toolY","@toolResize","@toolSize","@toolHold"};
+                for(int a=0;a<6;++a)hoverTest(Adv::adjust(a),labels[a]);
+            }
+            assert(flags==l.tools.flags && ctx.mClient.clicks==sounds+2+page);
+            tapPhysical(test.geo.map(Adv::next));
+        }
+        assert(ctx.mClient.clicks==sounds+10 && test.advanced.page==0);
+        test.lastClick=peek::Clock::now();test.requestClick(true);renderPause();
+        assert(ctx.mClient.clicks==sounds+10);
+        test.lastClick-=std::chrono::seconds(1);test.requestClick(true);test.requestClick(true);renderPause();
+        assert(ctx.mClient.clicks==sounds+11);
+        tapPhysical(test.geo.map(Adv::section(Adv::flightTab)));tapPhysical(test.geo.map(Adv::cameraHUD));
+        assert(contains(tr::word("镜头独立布局",lang)) && contains(tr::word("仅已开启的预览对象",lang)));
+        hoverTest({18,61,143,20},"镜头独立布局",true);
+        hoverTest({211,85,143,20},"仅已开启的预览对象",true);
+        hoverTest({209,133,78,20},"不透明度",true);
+        tapPhysical(test.geo.map(Adv::section(Adv::effectsTab)));renderPause();
+        hoverTest(Adv::heartLink,"嘎枝与嘎枝之心连线");
+        hoverTest(Adv::colorPage,"颜色设置");
+        hoverTest(Adv::stroke(2),"连线粗细");
+        tapPhysical(test.geo.map(Adv::colorPage));
+        assert(contains(tr::word("嘎枝框",lang)) && contains(tr::word("树心框与连线",lang)));
+        tapPhysical(test.geo.map(Adv::back));
+        assert(contains(tr::word("嘎枝与嘎枝之心连线",lang)));
+        assert(test.advanced.tab==Adv::effectsTab && contains(tr::word("村民连线",lang)) && contains(tr::word("连线开关键",lang)));
+        tapPhysical(test.geo.map(Adv::section(Adv::flightTab)));
+        assert(test.advanced.tab==Adv::flightTab && contains(tr::word("内置摄像机",lang)));
+        assert(contains(tr::word("飞行速度",lang)) && contains(tr::word("内置开关键",lang)));
+        auto savedFlight=l.flightKey;
+        sideKeys=1u<<5;tapPhysical(test.geo.map(Adv::flightBind));renderPause();
+        assert(test.advanced.listenFlight && contains(tr::word("按键或侧键",lang)));
+        sideKeys=0;renderPause();sideKeys=1u<<6;renderPause();
+        assert(!test.advanced.listenFlight && l.flightKey==6 && contains("Mouse 5"));
+        sideKeys=0;renderPause();
+        assert(sideEvent(6,0));l.flightKey=savedFlight;
+        hoverTest({14,105,84,20},"内置开关键");
+        hoverTest({209,105,78,20},"飞行速度");
+        hoverTest(Adv::source(0),"自动（优先 Lamium）");
+        auto modeBefore=l.cameraMode;
+        tapPhysical(test.geo.map(Adv::source(0)));assert(test.usesFlight() && contains(tr::word("将使用内置摄像机",lang)));
+        tapPhysical(test.geo.map(Adv::source(2)));assert(!test.usesFlight() && contains(tr::word("未启用 Lamium，摄像机暂不可用",lang)));
+        tapPhysical(test.geo.map(Adv::source(modeBefore)));
+        tapPhysical(test.geo.map(Adv::back));
+        tapPhysical(test.geo.map(ObjectPage::entry));
+        if(i==0){
+            stress("objects");
+            for(auto idx:{ty::buttonIndex,ty::plateIndex}){
+                tapPhysical(test.geo.map(ObjectPage::tab(ty::Machinery)));
+                Rect target{};
+                for(int page=0;page<test.objects.pages();++page){
+                    if(page)tapPhysical(test.geo.map(ObjectPage::next));
+                    test.objects.each([&](size_t which,Rect r){if(idx==which)target=r;});
+                    if(target.w)break;
+                }
+                assert(target.w>0);
+                tapPhysical(test.geo.map(target));
+                assert(test.objects.nested());
+                stress(idx==ty::plateIndex?"plates":"buttons");
+                tapPhysical(test.geo.map(ObjectPage::up));
+                assert(!test.objects.nested());
+            }
+        }
+        auto beforeBrowsing=l.collapsed;
+        tapPhysical(test.geo.map(ObjectPage::tab(ty::Cargo)));
+        assert(contains(tr::word("其他实体物品说明",lang)));
+        for(int group=0;group<ty::Count;++group){
+            tapPhysical(test.geo.map(ObjectPage::tab(group)));
+            for(int page=0;page<test.objects.pages();++page){
+                if(page)tapPhysical(test.geo.map(ObjectPage::next));
+                test.objects.each([&](size_t,Rect b){
+                    auto r=test.geo.map(b);
+                    for(float f:{.06f,.32f,.69f,.89f}){
+                        physical({r.x+f*r.w,r.y+.5f*r.h},false);
+                        assert(!test.help.tip);
+                    }
+                });
+            }
+        }
+        tapPhysical(test.geo.map(ObjectPage::tab(ty::Storage)));
+        assert(contains(tr::word("箱子",lang)));
+        test.objects.insert(tr::word("大箱子",lang),l);
+        assert(test.objects.total>0 && std::find(test.objects.list.begin(),test.objects.list.begin()+test.objects.total,
+                    ty::lookup("double_chest"))!=test.objects.list.begin()+test.objects.total);
+        tapPhysical(test.geo.map(ObjectPage::clear));
+        for(int g=0;g<ty::Count;++g)if(l.collapsed[g]!=beforeBrowsing[g])tapPhysical(test.geo.map(ObjectPage::fold(g)));
+        tapPhysical(test.geo.map(ObjectPage::back));
+        assert(l.collapsed==beforeBrowsing);
+        assert(l.enabled==oldPreview && l.scale==priorScale);
+    }
+    std::cout<<"PASS: 5 languages x 52 tools + all page 8 controls, silent hover, native clicks, independent heart links, no object hints\n";
+    tapPhysical(test.geo.map(langButton));keypress(40);keypress(13);renderPause();
+    assert(l.language==Lang::English && !test.choosingLanguage);
+    tapPhysical(test.geo.map(langButton));keypress(27);assert(!test.choosingLanguage && test.opened);
+    tapPhysical(test.geo.map(langButton));tapPhysical(test.geo.map({12,37,80,17}));
+    assert(!test.choosingLanguage && l.enabled==oldPreview);
+    tapPhysical(test.geo.map(langButton));tapPhysical(test.geo.map(langRow(0)));
+    assert(!test.unsaved());
+    std::cout<<"PASS: real menu hover delay, leave, modal isolation, five language switches, search and keyboard\n";
     tapPhysical(test.geo.map(arrangeButton));
     assert(test.inEditor && editor.selected);
     auto oldPos=editor.panel(l);
@@ -516,6 +1598,11 @@ int main(int argc,char** argv){
     assert(ctx.text.empty() && !test.opened && !test.listening && !test.inEditor);
     clickPause(box,false);
     ctx.mClient.name="pause_screen";renderPause();clickPause(box);control(Bind);
+    {
+        auto host=nlohmann::json::parse(std::ifstream(lam));
+        host["bindings"]["freecamera"]=nlohmann::json::parse(R"([{"device":"mouse","code":5}])");
+        std::ofstream(lam)<<host.dump();
+    }
     test.selectHost(lam);renderPause();
     assert(ctx.text.empty() && !test.opened && !test.listening && test.conflicts.connected() && check('C').blocked);
     clickPause(box,false);
@@ -560,7 +1647,48 @@ int main(int argc,char** argv){
         };
         draw();hit(test.geo.entry);draw();
         assert(test.opened);
+        objectClick(langButton);draw();assert(test.choosingLanguage && contains("Tiếng Việt"));
+        objectClick(langRow(1));draw();assert(contains("Advanced") && !test.choosingLanguage);
+        auto rowBox=layout.map({207,37,83,17});
+        simulatedCursor=WindowPointer{Pointer{rowBox.x+10*layoutScale,rowBox.y+8*layoutScale},false};draw();
+        assert(test.help.tip==tipFor("水平位置"));
+        test.help.since-=std::chrono::seconds(1);draw();assert(contains("Move the preview"));
+        simulatedCursor.reset();objectClick(langButton);objectClick(langRow(0));draw();
         auto prev=test.draft.display.showHeader;
+        auto prior=test.draft.display.filters.disabled;
+        assert(contains("预览对象") && contains("进阶设置"));
+        objectClick(Adv::entry);draw();assert(contains("固定预览") && !contains("开关键"));
+        assert(!contains("镜头显示") && contains("灵魂出窍"));
+        objectClick(Adv::section(Adv::flightTab));draw();assert(contains("镜头显示"));
+        objectClick(Adv::cameraHUD);draw();assert(contains("描边颜色"));
+        objectClick(Adv::back);draw();assert(test.advanced.tab==Adv::flightTab && test.advanced.active);
+        objectClick(Adv::cameraHUD);typeRange(27);draw();assert(test.advanced.tab==Adv::flightTab && test.advanced.active);
+        objectClick(Adv::section(Adv::flightTab));draw();assert(contains("内置速度") && contains("Lamium 开关键"));
+        auto savedMode=test.draft.display.cameraMode;
+        objectClick(Adv::source(0));draw();assert(contains("将使用 Lamium 的自由摄像机") && !test.usesFlight());
+        int ownKey=test.draft.display.flightKey,oldSpeed=test.draft.display.flightSpeed;
+        test.draft.display.flightKey=220;draw();
+        assert(contains("Mouse 5") && contains(Shortcut(220,0).name()) && contains("内置开关键"));
+        objectClick(Adv::lamiumKey);draw();
+        assert(test.draft.display.flightKey==220 && !test.advanced.listenFlight &&
+               !test.number.active() && test.draft.display.flightSpeed==oldSpeed);
+        auto speedBox=Adv::number(FlightSpeed,true);
+        assert(speedBox.y>=Adv::lamiumKey.y+Adv::lamiumKey.h);
+        assert(Adv::numericAt({speedBox.x+1,speedBox.y+1},Adv::flightTab,true)==FlightSpeed);
+        test.draft.display.flightKey=ownKey;
+        objectClick(Adv::source(1));draw();assert(contains("将使用内置摄像机") && test.usesFlight());
+        objectClick(Adv::source(savedMode));draw();
+        objectClick(Adv::back);draw();assert(!test.advanced.active && contains("开关键"));
+        objectClick(ObjectPage::entry);objectClick(ObjectPage::tab(ty::Friendly));draw();
+        assert(test.objects.active && contains("返回设置") && contains("鸡") && !contains("开关键"));
+        objectItem("chicken");
+        assert(test.draft.display.filters.disabled==(prior ^ std::bitset<ty::count>().set(ty::lookup("chicken"))));
+        objectItem("chicken");objectClick(ObjectPage::back);draw();
+        assert(!test.objects.active && test.opened && contains("开关键") && test.draft.display.filters.disabled==prior);
+        physicalClick(Progress,true);physicalClick(Colors,false);
+        auto progress=test.draft.display.showProgress,adaptive=test.draft.display.adaptiveColors;
+        physicalClick(Progress,false);physicalClick(Colors,true);
+        assert(test.draft.display.showProgress!=progress && test.draft.display.adaptiveColors!=adaptive);
         physicalClick(Header,true);assert(test.draft.display.showHeader!=prev);
         physicalClick(Header,false);assert(test.draft.display.showHeader==prev);
         auto opacity=test.draft.display.opacity;
@@ -573,7 +1701,8 @@ int main(int argc,char** argv){
         assert(file["showHeader"]!=prev && file["opaqueCustom"]==42);
         hit(test.geo.entry);draw();
         assert(test.opened && test.draft.display.showHeader!=prev);
-        physicalClick(Header,false);physicalClick(Cancel,false);assert(!test.opened);
+        physicalClick(Header,false);physicalClick(Cancel,false);assert(test.opened && test.confirmingExit);
+        objectClick(exitRow(1));draw();assert(!test.opened);
         assert(nlohmann::json::parse(std::ifstream(path))==file);
     }
     ctx.mClient.mInvGuiScale=.25f;
@@ -606,6 +1735,7 @@ int main(int argc,char** argv){
     std::cout<<"PASS: layout entry with missing mouse event and stale event coordinates at all 48 sizes\n";
     if(argc>1) {
         test.conflicts.connect(argv[1]);
+        std::cout<<"Detected camera key "<<test.conflicts.cameraName()<<"\n";
         for(int vk:{'K','L','C','H','N','P','U','G','V','F','M'}) {
             auto status=check(vk);std::cout<<char(vk)<<" "<<(status.blocked?"blocked ":"ok ")<<status.message<<"\n";
         }

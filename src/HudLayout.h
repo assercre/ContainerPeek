@@ -18,18 +18,32 @@ inline std::optional<Rect> editorPanel(std::string_view text,Rect line,float w,f
 inline bool overlaps(Rect a,Rect b) {
     return a.x<b.x+b.w && a.x+a.w>b.x && a.y<b.y+b.h && a.y+a.h>b.y;
 }
-struct Sample { char const* title; int slots; bool oven=false; };
+struct Sample {
+    char const* title; int slots; bool oven=false; BlockInfo info{};
+    unsigned tint(Layout const& l) const {
+        if(!l.adaptiveColors)return 0;
+        std::string_view label=title;
+        if(label=="荧光展示框")label="荧光物品展示框";
+        if(label=="铜箱子")label="铜箱";
+        if(label=="化学实验台")label="化学工作台";
+        size_t index=types::lookup(label=="驮箱动物"?"donkey":"custom");
+        for(size_t i=0;i<types::count;++i)if(types::all[i].label==label){index=i;break;}
+        return l.previewColor(index,indexedTint(types::all[index].id,index));
+    }
+};
 struct HudLayout {
     float w=0,h=0;
     Rect instructions{};
-    static constexpr Sample samples[]={
+    static inline const Sample samples[]={
         {"箱子",27},{"大箱子",54},{"熔炉",3,true},{"錾制书架",6},{"唱片机",1},
         {"收纳袋",8},{"潜影盒",27},{"展示架",3},{"物品展示框",1},{"荧光展示框",1},
         {"漏斗",5},{"发射器",9},{"投掷器",9},{"合成器",9},{"酿造台",5},
         {"高炉",3,true},{"烟熏炉",3,true},{"营火",4},{"灵魂营火",4},{"讲台",1},
-        {"饰纹陶罐",1},{"花盆",1},{"信标",1},{"木桶",27},{"末影箱",27},
+        {"饰纹陶罐",1},{"花盆",1},{"信标",1,false,beaconInfo(4,3,10)},{"木桶",27},{"末影箱",27},
         {"陷阱箱",27},{"铜箱子",27},{"运输矿车",27},{"漏斗矿车",5},{"运输船",27},
-        {"盔甲架",6},{"驮箱动物",16},{"炼药锅",10},{"化学实验台",9}
+        {"盔甲架",6},{"驮箱动物",16},{"炼药锅",0,false,{InfoKind::Cauldron,4,uint8_t(Liquid::Potion),14}},{"化学实验台",9},
+        {"堆肥桶",0,false,{InfoKind::Compost,5}},{"音符盒",0,false,{InfoKind::Note,6,4}},
+        {"鸡",0,false,animalStage(false)},{"运输竹筏",27}
     };
     static constexpr int count=sizeof(samples)/sizeof(Sample);
     int sample=0;
@@ -47,7 +61,10 @@ struct HudLayout {
     bool changed=false;
     bool dirty=false;
     bool moving() const {return grab!=None;}
-    Grid panel(Layout const& l) const {return arrange(current().slots,w,h,l,current().oven);}
+    Grid panel(Layout const& l) const {
+        if(current().slots==16)return saddleChestPanel(w,h,l);
+        return current().info.kind!=InfoKind{} ? infoPanel(current().info,w,h,l) : arrange(current().slots,w,h,l,current().oven);
+    }
     struct Parts {Rect box,tag,kind,reset,done,handle,prev,next;};
     Parts parts(Layout const& l) const {
         auto g=panel(l);

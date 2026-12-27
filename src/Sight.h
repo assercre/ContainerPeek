@@ -7,7 +7,7 @@ inline constexpr double bodyReach=6.;
 inline constexpr double cameraReach=15.;
 // A 3D segment crosses at most ceil(|dx|)+ceil(|dy|)+ceil(|dz|)
 // boundaries. 2*length plus four covers start cells and rounding.
-inline constexpr int sightCellBudget=2*int(cameraReach)+4;
+inline constexpr int sightCellBudget=2*maxViewDistance+4;
 struct Sight {
     int dim{};
     std::optional<Target> direct;
@@ -23,7 +23,7 @@ inline Sight sightLine(int dim, std::optional<Target> direct, Point eye, Point d
         if (!std::isfinite(eye[i]) || std::abs(eye[i])>31000000) return {dim,direct};
         direction[i]/=len;
     }
-    return {dim,direct,eye,direction,std::min(cameraReach,range)};
+    return {dim,direct,eye,direction,std::min(double(maxViewDistance),range)};
 }
 // Intersect only the small unselectable strip between the two chest shapes.
 // Stop at the first real block/entity, even when a chest lies behind it.
