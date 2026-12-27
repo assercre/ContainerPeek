@@ -1,5 +1,8 @@
 #pragma once
-#include "Channel.h"
+#include "Sdk.h"
+#include "Preview.h"
+#include "PreviewStream.h"
+// LL 26.20.7 uses the negotiated ScriptMessagePacket transport only.
 #include <atomic>
 #include <ll/api/memory/Hook.h>
 #include <mc/network/packet/ScriptMessagePacket.h>

@@ -3,7 +3,6 @@
 #include <mc/client/renderer/RenderMaterialGroup.h>
 #include <mc/client/renderer/Tessellator.h>
 #include <mc/common/client/renderer/helpers/MeshHelpers.h>
-#include <mc/deps/minecraft_renderer/resources/OffscreenCaptureDescription.h>
 #include <mc/deps/renderer/ShaderColor.h>
 #include <mc/deps/renderer/MatrixStack.h>
 #include <mc/deps/renderer/ViewportInfo.h>
@@ -77,7 +76,7 @@ inline bool whiteOutline(BaseActorRenderContext& ctx,BlockSource& region,BlockPo
                          Block const& block,Layout const& layout){
     AABB scratch;
     auto const& bounds=block.getBlockType().getOutline(block,region,pos,scratch);
-    Vec3 const& eye=ctx.mImpl->mCameraPosition;
+    Vec3 const& eye=ctx.mCameraPosition.get();
     constexpr float gap=.0025f;
     Vec3 lo{bounds.min.x-eye.x-gap,bounds.min.y-eye.y-gap,bounds.min.z-eye.z-gap};
     Vec3 hi{bounds.max.x-eye.x+gap,bounds.max.y-eye.y+gap,bounds.max.z-eye.z+gap};

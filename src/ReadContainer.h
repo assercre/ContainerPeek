@@ -252,7 +252,7 @@ inline bool supported(BlockActorType type) {
         case T::Hopper: case T::BrewingStand: case T::Furnace:
         case T::BlastFurnace: case T::Smoker: case T::ChiseledBookshelf:
         case T::Jukebox: case T::Lectern: case T::DecoratedPot: case T::Beacon:
-        case T::DataDriven: case T::ItemFrame: case T::GlowItemFrame:
+        case T::ItemFrame: case T::GlowItemFrame:
         case T::EnderChest: case T::Campfire: case T::FlowerPot: case T::Shelf:
         case T::Cauldron: case T::ChemistryTable: case T::BrushableBlock: return true;
         default: return false;
@@ -271,8 +271,7 @@ inline bool pendingLoot(BlockActor const& a) {
 inline Container const* inventory(BlockActor const& actor) {
     if (actor.getType()==BlockActorType::DecoratedPot) return &static_cast<DecoratedPotBlockActor const&>(actor);
     if (actor.getType()==BlockActorType::BrushableBlock) return &static_cast<BrushableBlockActor const&>(actor);
-    auto main=actor._getMainComponent();
-    return main ? main->getContainer() : nullptr;
+    return actor.getContainer();
 }
 inline Slot worldSlot(Level& level,ItemStackBase const& stack,bool details=true) {
     if(!stack.mCount || !stack.mItem || stack.isNull())return {};
@@ -375,14 +374,14 @@ inline std::optional<Preview> publicStatus(Level* world,BlockSource& region,Targ
         auto const& note=static_cast<NoteBlockActor const&>(*actor);
         auto pitch=unsigned(note.mNote);
         if(pitch>24)return {};
-        using Instrument=SharedTypes::v1_26_20::NoteBlockInstrument;
+        using Instrument=::NoteBlockInstrument;
         static_assert(unsigned(Instrument::Harp)==0 && unsigned(Instrument::Bell)==6 &&
                       unsigned(Instrument::Chime)==8 && unsigned(Instrument::CowBell)==11 &&
                       unsigned(Instrument::Pling)==15 && unsigned(Instrument::Trumpet)==16 &&
-                      unsigned(Instrument::Zombie)==20 && unsigned(Instrument::None)==26);
+                      unsigned(Instrument::Zombie)==20 && unsigned(Instrument::Count)==26);
         // Read the engine's chosen instrument, including custom blocks and
         // head overrides. Neither tuning nor triggering the block is necessary.
-        auto instrument=NoteBlockActor::getInstrument(region,pos).value_or(Instrument::None);
+        auto instrument=NoteBlockActor::getInstrument(region,pos).value_or(Instrument::Count);
         Preview p{target,false,{}};
         p.info=BlockInfo{InfoKind::Note,uint8_t(pitch),uint8_t(instrument)};
         if(!p.info->valid(0))return {};

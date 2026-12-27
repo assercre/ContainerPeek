@@ -1322,7 +1322,7 @@ public:
                 flush();
                 float k=g.k,base=g.y+g.head,top=base+(g.head?2:4)*k;
                 auto fill=[&](float x,float y,float w,float h,unsigned color){
-                    ui.fillRectangle({x,x+w,y,y+h},mce::Color(color),active?l.opacity:.45f);
+                    ui.fillRectangle(RectangleArea{x,x+w,y,y+h},mce::Color(color),active?l.opacity:.45f);
                 };
                 drawInset(fill,g.x+4*k,top,g.w-8*k,g.y+g.h-4*k-top,k,tint);
                 bool showHeart=example.info.animal() && l.showProgress;
@@ -1336,7 +1336,7 @@ public:
                 if(example.info.beacon())drawBeaconIcons(g,example.info,skin);
                 if(!example.info.animal())drawInfo(g,example.info,example.info.potion()?"迅捷药水":example.info.note()?"橡木木板":infoName(example.info),
                     [&](float x,float y,float w,float h,unsigned color){
-                        ui.fillRectangle({x,x+w,y,y+h},mce::Color(color),1.f);
+                        ui.fillRectangle(RectangleArea{x,x+w,y,y+h},mce::Color(color),1.f);
                     },
                     [&](float x,float y,float w,float h,std::string const& name,unsigned ink){
                         label({x,y,w,h},name,ink,false,g.k*.89f);
@@ -1496,7 +1496,7 @@ public:
             solid=false;
         };
         auto fill=[&](Rect r,unsigned color,float alpha=1.f){
-            ui.fillRectangle({r.x,r.x+r.w,r.y,r.y+r.h},mce::Color(color),alpha);
+            ui.fillRectangle(RectangleArea{r.x,r.x+r.w,r.y,r.y+r.h},mce::Color(color),alpha);
             solid=true;
         };
         auto drawLine=[&](Rect r,unsigned ink,float size,bool center,std::string value){
@@ -2015,7 +2015,7 @@ LL_TYPE_INSTANCE_HOOK(MenuText,ll::memory::HookPriority::Normal,MinecraftUIRende
         size_t cap=std::min<size_t>(batch.size(),32);
         for(size_t j=0;j<cap;++j) {
             auto const& item=batch[j];
-            RectangleArea const& a=item.mArea;
+            ::RectangleArea const& a=item.mArea;
             auto height=a._y1-a._y0;
             if (a._x1-a._x0<15.f || a._x0>frame.w*.5f || a._y0>frame.h*.5f) continue;
             std::variant<std::string,std::string_view> const& text=item.mText;

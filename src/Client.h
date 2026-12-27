@@ -25,7 +25,7 @@
 #include "Performance.h"
 
 namespace peek {
-class Client final : public net::IPacketHandler, public script::Sink {
+class Client final : public script::Sink {
     script::Connection messages;
     std::optional<ll::memory::HookRegistrar<camera::Capture,camera::WorldSelection,camera::BodySelection,camera::BodyCursor,camera::SpectatorHand,
         camera::FlightInput,camera::HoldPerspective,camera::LookOnly,menu::PauseDialogLayer>> capture;
@@ -389,15 +389,14 @@ class Client final : public net::IPacketHandler, public script::Sink {
         if(now>=noticeUntil || w<50 || h<60)return;
         float width=std::min(w-8,std::max(106.f,20+loc::width(notice)*.90f));
         float x=(w-width)*.5f,y=std::max(2.f,h-64);
-        ui.fillRectangle({x,x+width,y,y+16},mce::Color(0x14201du),.88f);
+        ui.fillRectangle(RectangleArea{x,x+width,y,y+16},mce::Color(0x14201du),.88f);
         ui.flushImages(mce::Color{1.f,1.f,1.f,1.f},1.f,HashedString{"ui_fillColor"});
         auto align=ui::TextAlignment::Center;
         TextMeasureData style{std::min(.90f,(width-6)/std::max(1.f,loc::width(notice))),0.f,false,false,true,align};
         CaretMeasureData caret{-1,false};
-        ui.drawDebugText({x,x+width,y+3,y+15},std::string(notice),mce::Color(0xffffffu),1.f,align,style,caret);
+        ui.drawDebugText(RectangleArea{x,x+width,y+3,y+15},std::string(notice),mce::Color(0xffffffu),1.f,align,style,caret);
         ui.flushText(0,std::nullopt);
     }
-    bool channel=false;
     bool sawHud=false, sawPreview=false;
     Vanilla::Warmup textures;
     std::atomic_bool restartTextures=true;
@@ -512,43 +511,6 @@ class Client final : public net::IPacketHandler, public script::Sink {
                 publish(std::move(view),true);
                 note(3,"remote preview decoded via script channel");
             } else note(4,"invalid preview ignored");
-        }
-    }
-    void handle(NetworkIdentifier const&, NetEventCallback&, net::PacketSide side, net::Packet const& packet) const override {
-        if (side!=net::PacketSide::Client || !acceptPreviews.load()) return;
-        std::string_view data;
-        bool villageCap=packet.getRuntimeId()==VillagePacket::id;
-        bool transport=packet.getRuntimeId()==TransportPacket::id;
-        bool realtime=villageCap || transport || packet.getRuntimeId()==LivePacket::id;
-        if(villageCap)data=static_cast<VillagePacket const&>(packet).data;
-        else if(transport)data=static_cast<TransportPacket const&>(packet).data;
-        else if(realtime)data=static_cast<LivePacket const&>(packet).data;
-        else if (packet.getRuntimeId()==InfoPacket::id) data=static_cast<InfoPacket const&>(packet).data;
-        else if (packet.getRuntimeId()==StoragePacket::id) {
-            data=static_cast<StoragePacket const&>(packet).data;
-            note(60,"storage protocol received");
-        } else if (packet.getRuntimeId()==DetailsPacket::id) data=static_cast<DetailsPacket const&>(packet).data;
-        else if (packet.getRuntimeId()==SnapshotPacket::id) data=static_cast<SnapshotPacket const&>(packet).data;
-        else return;
-        bool withHealth=false;
-        uint32_t revision;
-        {
-            std::lock_guard lock(mutex);
-            if(!stream.consume(data))return;
-            if(stream.extras && stream.active()){
-                auto v=incoming.read(data,false,stream.revision);
-                if(incoming.resync)streamOffered=true;
-                if(v && aim && matches(*v,aim->sight))publish(std::move(v),true);
-                return;
-            }
-            revision=stream.revision;withHealth=stream.vitals;
-        }
-        if (auto view=decode(data,realtime,villageCap,revision!=0,withHealth)) {
-            std::lock_guard lock(mutex);
-            if(!acceptPreviews.load() || stream.revision!=revision ||
-               (revision && (!aim || !matches(*view,aim->sight))))return;
-            publish(std::move(view),true);
-            note(5,"remote preview decoded via LeviLamina");
         }
     }
     void localTick(Level& level) {
@@ -1399,8 +1361,6 @@ public:
     bool enable() {
         using namespace ll::event;
         auto& bus=EventBus::getInstance();
-        channel=registerChannel(this);
-        if (!channel) return false;
         auto dir=ll::mod::NativeMod::current()->getDataDir();
         std::error_code ec;
         std::filesystem::create_directories(dir,ec);
@@ -1487,7 +1447,6 @@ public:
         auto& bus=ll::event::EventBus::getInstance();
         pointer.reset();
         for (auto ptr : {&hotkey,&mouse,&overlayEnd,&inventoryStart,&render,&tick,&leave}) if (*ptr) {bus.removeListener(*ptr); ptr->reset();}
-        if (channel) { unregisterChannel(); channel=false; }
         exitLevel();
         return true;
     }

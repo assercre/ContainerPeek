@@ -51,7 +51,7 @@ LL_TYPE_INSTANCE_HOOK(
 ){
     origin(context);
     IClientInstance& client=context.mClientInstance;
-    if(!guiding(client) || !context.mImpl || context.mIsRenderingOnMap)return;
+    if(!guiding(client) || context.mIsRenderingOnMap)return;
     auto* player=client.getLocalPlayer();
     if(!player || !player->isInWorld() || !player->isAlive() || !client.isInGameInputEnabled())return;
     auto view=current(client,*player);

@@ -34,10 +34,9 @@ class Vanilla {
         if (!(state & unsigned(TextureLoadState::LoadedBit)) ||
              (state & unsigned(TextureLoadState::PendingBit))) return {};
         auto const& desc=tex->mTextureDescription.get();
-        auto const& handle=tex->mClientTexture.get().mResourcePointerBlock;
-        if(!desc.mWidth || !desc.mHeight || !handle) return {};
+        if(!desc.mWidth || !desc.mHeight) return {};
         auto const& fallback=mce::TexturePtr::mDefaultTextureData();
-        if(tex.get()==&fallback || handle==fallback.mClientTexture.get().mResourcePointerBlock) return {};
+        if(tex.get()==&fallback) return {};
         return tex;
     }
     void image(Texture const& t,float x,float y,float width,float height,

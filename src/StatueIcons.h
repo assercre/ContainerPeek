@@ -218,7 +218,7 @@ inline void beforeCounts(MinecraftUIRenderContext& ui) {
         if(text.valueless_by_exception()) return;
         int n=std::visit([](auto const& str){return parseCount(str);},text);
         if(n<=1) return;
-        RectangleArea const& area=item.mArea;
+        ::RectangleArea const& area=item.mArea;
         labels[count++]={area._x1,area._y1,n};
     }
     stages.fetch_or(128);

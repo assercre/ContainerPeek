@@ -22,11 +22,10 @@ class FlightRig {
     using Body=MinecraftCamera::CameraRenderPlayerModelComponent;
     using Inside=MinecraftCamera::AllowInsideBlockRenderComponent;
     using Link=VanillaCamera::UpdatePlayerFromCameraComponent;
-    static constexpr int first=int(SharedTypes::v1_21_100::PlayerViewMode::FirstPerson);
     IClientInstance const* clientId{};
     void const* registryId{};
     uint64_t actor{};
-    int dim{},prior=-1;
+    int dim{};
     Clock::time_point deadline{};
     EntityId cameraId{};
     bool owned{},addedOffset{},addedBody{},addedInside{},unlinked{};
@@ -46,12 +45,8 @@ public:
         clientId=&client;actor=p.getRuntimeID().rawID;dim=int(p.getDimensionId());
         registryId=&p.getEntityContext().getRegistry();
         deadline=now+std::chrono::milliseconds(1200);
-        auto& options=client.getOptions();
-        int perspective=options.getPlayerViewPerspective();
-        if(perspective!=first){
-            prior=perspective;
-            options.setPlayerViewPerspective(first);
-        }
+        // LL 26.20 has no perspective setter. Only acquire a real first-person
+        // rig below. Other perspectives time out with the existing F5 hint.
         return true;
     }
     Status acquire(IClientInstance& client,LocalPlayer& p,Clock::time_point now){
@@ -119,10 +114,6 @@ public:
                         }
                     }
                 }
-            }catch(...){}
-            try{
-                if(prior>=0 && client->getOptions().getPlayerViewPerspective()==first)
-                    client->getOptions().setPlayerViewPerspective(prior);
             }catch(...){}
         }
         *this=FlightRig{};
