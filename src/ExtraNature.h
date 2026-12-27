@@ -355,7 +355,7 @@ inline std::string garden(BlockSource& r,BlockPos pos,ExtraData& e,uint64_t f,bo
         if(!enabled(f,34))return {};
         auto honey=value(block,"honey_level");
         if(honey>=0 && honey<=5)e.add(34,"蜂蜜 "+to_string(honey)+"/5"+(honey==5?" · 可采收":""));
-        if(owning)if(auto a=r.getBlockEntity(pos);a && a->getType()==BlockActorType::Beehive){
+        if(owning)if(auto a=r.getBlockEntity(pos);a && tileType(*a)==BlockActorType::Beehive){
             auto const& bees=static_cast<BeehiveBlockActor const&>(*a).mOccupants.get();
             e.add(34,"巢内蜜蜂 "+to_string(bees.size()));
         }

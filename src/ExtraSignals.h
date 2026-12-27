@@ -131,7 +131,7 @@ inline int strength(BlockSource& r,BlockPos const& pos){
 inline std::string hopperState(BlockSource& r,BlockPos pos,Block const& block,int d){
     if(prop(block,"toggle_bit")==1)return "红石锁定";
     auto source=r.getBlockEntity(pos);
-    if(!source || source->getType()!=BlockActorType::Hopper)return "未同步";
+    if(!source || tileType(*source)!=BlockActorType::Hopper)return "未同步";
     auto input=inventory(*source);
     if(!input || input->getContainerSize()!=5)return "未同步";
     if(d<0 || d==1)return "未同步";
@@ -141,7 +141,7 @@ inline std::string hopperState(BlockSource& r,BlockPos pos,Block const& block,in
     auto dest=step(pos,d);
     if(!loaded(r,dest))return "出口未加载";
     auto output=r.getBlockEntity(dest);
-    if(!output || !supported(output->getType()) || output->getType()==BlockActorType::EnderChest)
+    if(!output || !supported(tileType(*output)) || tileType(*output)==BlockActorType::EnderChest)
         return "无接收容器";
     bool available=false,full=true;
     auto check=[&](BlockActor const* a){
@@ -164,7 +164,7 @@ inline std::string hopperState(BlockSource& r,BlockPos pos,Block const& block,in
         return true;
     };
     if(!check(output))return "出口未同步";
-    if(!available && output->getType()==BlockActorType::Chest){
+    if(!available && tileType(*output)==BlockActorType::Chest){
         auto const& chest=static_cast<ChestBlockActor const&>(*output);
         if(chest.mLargeChestPaired){
             auto other=chest.mLargeChestPairedPosition.get();
@@ -182,13 +182,13 @@ inline void route(BlockSource& r,BlockPos pos,ExtraData& e){
         if(types::base(b.getTypeName())=="hopper")
             return {Hop::Hopper,facing(b),prop(b,"toggle_bit")==1};
         auto dest=r.getBlockEntity(cursor);
-        bool connected=dest && supported(dest->getType()) && dest->getType()!=BlockActorType::EnderChest;
+        bool connected=dest && supported(tileType(*dest)) && tileType(*dest)!=BlockActorType::EnderChest;
         return {connected?Hop::Container:Hop::Blocked};
     });
 }
 inline void piston(BlockSource& r,BlockPos const& pos,ExtraData& e){
     auto actor=r.getBlockEntity(pos);
-    if(!actor || actor->getType()!=BlockActorType::PistonArm){e.add(14,"未同步");return;}
+    if(!actor || tileType(*actor)!=BlockActorType::PistonArm){e.add(14,"未同步");return;}
     auto const& arm=static_cast<PistonBlockActor const&>(*actor);
     auto const& delta=arm.getFacingDir(r);
     int d=face(delta.x,delta.y,delta.z);
@@ -235,8 +235,8 @@ inline void observer(BlockSource& r,BlockPos const& pos,Block const& b,Target t,
 }
 inline void furnace(BlockSource& r,BlockPos const& pos,ExtraData& e){
     auto actor=r.getBlockEntity(pos);
-    if(!actor || (actor->getType()!=BlockActorType::Furnace && actor->getType()!=BlockActorType::BlastFurnace &&
-       actor->getType()!=BlockActorType::Smoker))return;
+    if(!actor || (tileType(*actor)!=BlockActorType::Furnace && tileType(*actor)!=BlockActorType::BlastFurnace &&
+       tileType(*actor)!=BlockActorType::Smoker))return;
     auto const& f=static_cast<FurnaceBlockActor const&>(*actor);
     auto data=inventory(f);if(!data || data->getContainerSize()!=3)return;
     auto const& fuel=data->getItem(1);
@@ -271,7 +271,7 @@ struct RecipeMemo {
 };
 inline void crafter(BlockSource& r,BlockPos const& pos,Target t,ExtraData& e){
     auto actor=r.getBlockEntity(pos);
-    if(!actor || actor->getType()!=BlockActorType::Crafter || pendingLoot(*actor))return;
+    if(!actor || tileType(*actor)!=BlockActorType::Crafter || pendingLoot(*actor))return;
     auto data=inventory(*actor);if(!data || data->getContainerSize()!=9)return;
     auto const& crafter=static_cast<CrafterBlockActor const&>(*actor);
     int disabled=int(crafter.mDisabledSlots->to_ulong());

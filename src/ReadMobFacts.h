@@ -27,7 +27,7 @@ inline Lead leashOf(Actor const& a){
 // Only the owning simulation reads the heart's saved entity reference.
 inline heart::Bond readHeart(Level& level,BlockSource& region,BlockPos pos,int dim){
     auto tile=region.getBlockEntity(pos);
-    if(!tile || tile->getType()!=BlockActorType::CreakingHeart)return {heart::State::Unknown};
+    if(!tile || tileType(*tile)!=BlockActorType::CreakingHeart)return {heart::State::Unknown};
     auto const& uid=static_cast<CreakingHeartBlockActor const*>(tile)->mSpawnedCreakingID.get();
     if(uid==ActorUniqueID::INVALID_ID() || uid.rawID==0)return {heart::State::Empty};
     auto* a=level.fetchEntity(uid,false);
@@ -51,7 +51,7 @@ inline void ownerFacts(Actor& a,std::string_view id,ExtraData& out){
             auto pos=home->mHomePos.get();
             if(world.getChunkAt(pos)){
                 auto tile=world.getBlockEntity(pos);
-                if(tile && tile->getType()==BlockActorType::CreakingHeart &&
+                if(tile && tileType(*tile)==BlockActorType::CreakingHeart &&
                    static_cast<CreakingHeartBlockActor const*>(tile)->mSpawnedCreakingID->rawID==a.getOrCreateUniqueID().rawID)
                     out.mark(22,pos.x,pos.y,pos.z,0xffad45);
             }

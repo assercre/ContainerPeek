@@ -2,7 +2,6 @@
 #include "Preview.h"
 #include <iterator>
 #include <mc/world/actor/ActorFlags.h>
-#include <mc/world/effect/MobEffectIds.h>
 #include <mc/world/actor/ai/village/VillageManager.h>
 #include <mc/world/actor/ai/village/Village.h>
 #include <mc/world/actor/ai/village/POIInstance.h>
@@ -100,7 +99,7 @@ inline std::optional<Info> describe(Actor& a,BlockSource* owning,VillagerSites* 
            (change && id=="zombie_villager_v2")){
             r.state=State::Curing;
             if(change)r.seconds=secondsLeft(change->mDelayTicks);
-        }else r.state=a.getEffect(unsigned(MobEffectIds::Weakness))?State::NeedsApple:State::NeedsWeakness;
+        }else r.state=a.getEffect(18u /* Weakness on 26.32 */)?State::NeedsApple:State::NeedsWeakness;
     }
     return r;
 }
