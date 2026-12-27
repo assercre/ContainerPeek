@@ -144,6 +144,7 @@ struct Registry {
 struct HostTest {
     void connectIcons(bool) {}
     Integration& settingsMenu;
+    bool hostActive=false;
     LamiumKeys lamiumKeys;
     KeyCheck currentCheck;
     int lastInspect=2;
@@ -171,7 +172,7 @@ int main(int argc,char** argv){
                 "灵魂出窍","镜头显示","自动（优先 Lamium）","内置摄像机","仅 Lamium","内置开关键","飞行速度"})assert(tipFor(k));
     assert(tipFor("不透明度")!=tipFor("不透明度",true));
     for(auto& p:tr::phrases)for(int i=0;i<5;++i)assert(!p.get(Lang(i)).empty());
-    for(int i=0;i<5;++i)assert(tr::word("功能扩展",Lang(i)).find("52")!=std::string_view::npos);
+    for(int i=0;i<5;++i)assert(tr::word("功能扩展",Lang(i)).find("53")!=std::string_view::npos);
     {
         for(int i=0;i<glyph::Total;++i){
             int n=0;
@@ -189,11 +190,11 @@ int main(int argc,char** argv){
         for(auto a:AdvancedPage::fields)assert(AdvancedPage::numericIcon(a)!=glyph::NudgeX);
         static_assert(glyph::tools[0]==glyph::CountChange && glyph::tools[3]==glyph::Fold &&
                       glyph::tools[5]==glyph::Funnel && glyph::tools[10]==glyph::Comparator &&
-                      glyph::tools[18]==glyph::Trade && glyph::tools[23]==glyph::ChiefBed && glyph::tools[28]==glyph::HealthBar && glyph::tools[33]==glyph::Bee);
+                      glyph::tools[18]==glyph::Trade && glyph::tools[23]==glyph::ChiefBed && glyph::tools[28]==glyph::HealthBar && glyph::tools[29]==glyph::OverheadBar && glyph::tools[34]==glyph::Bee);
         static_assert(ObjectPage::icons[peek::types::buttonIndex]==glyph::Button &&
                       ObjectPage::icons[peek::types::plateIndex]==glyph::Plate);
         std::cout<<"PASS: "<<int(glyph::Total)<<" glyph bounds, 13 main rows, 11 groups, "
-                 <<ObjectPage::icons.size()<<" objects, "<<ObjectPage::materialInks.size()<<" materials, 52 tools\n";
+                 <<ObjectPage::icons.size()<<" objects, "<<ObjectPage::materialInks.size()<<" materials, 53 tools\n";
     }
     int bubbles=0;
     for(float w:{160.f,320.f,448.f,638.f,1152.f})for(float h:{96.f,180.f,247.f,333.f}){
@@ -424,7 +425,7 @@ int main(int argc,char** argv){
         auto orig=prefs;
         objectClick(Adv::toolsButton);
         assert(test.advanced.tab==Adv::toolsTab);
-        static_assert(std::size(Adv::functions)==52);
+        static_assert(std::size(Adv::functions)==53);
         constexpr auto retired=peek::extra::bit(1)|peek::extra::bit(5);
         {
             auto t=prefs.tools;
@@ -436,19 +437,25 @@ int main(int argc,char** argv){
             assert(!(peek::Settings::toolkitValues(t)["flags"].get<uint64_t>()&retired));
         }
         static_assert(peek::extra::bit(53)==0);
-        static_assert(peek::extra::bit(54)==0 && Adv::toolIds[28]==54 && Adv::start[4]-Adv::start[3]==12);
-        assert(!prefs.tools.on(53) && !prefs.tools.on(54));
-        for(int i=0;i<52;++i){
+        static_assert(peek::extra::bit(54)==0 && Adv::toolIds[28]==54 && Adv::start[4]-Adv::start[3]==13);
+        static_assert(peek::extra::bit(55)==0 && Adv::toolIds[29]==55);
+        assert(!prefs.tools.on(53) && !prefs.tools.on(54) && !prefs.tools.on(55));
+        for(int i=0;i<53;++i){
             int pg=test.advanced.page;
             if(i==Adv::start[pg+1]){objectClick(Adv::next);++pg;}
             auto mask=prefs.tools.flags;
             auto r=Adv::option(i-Adv::start[pg],pg);
             assert(r.y>=78 && r.y+r.h<=216);
             objectClick(r);
-            int id=i<3?i+2:i<23?i+3:i==23?53:i<28?i+2:i==28?54:i+1;
+            int id=i<3?i+2:i<23?i+3:i==23?53:i<28?i+2:i==28?54:i==29?55:i;
             assert(Adv::toolIds[i]==id && prefs.tools.flags==(mask^peek::extra::bit(id)));
             assert(prefs.tools.on(53)==(i>=23));
             assert(prefs.tools.on(54)==(i>=28));
+            assert(prefs.tools.on(55)==(i>=29));
+            for(int j=Adv::start[pg];j<i;++j){
+                auto other=Adv::option(j-Adv::start[pg],pg);
+                assert(r.x+r.w<=other.x || other.x+other.w<=r.x || r.y+r.h<=other.y || other.y+other.h<=r.y);
+            }
         }
         objectClick(Adv::next);
         assert(test.advanced.page==7);
@@ -458,7 +465,11 @@ int main(int argc,char** argv){
         peek::Settings reloaded;reloaded.apply(nlohmann::json::parse(saved.dump()));
         assert(reloaded.layout.tools==prefs.tools && !saved["toolkit"].contains("search"));
         assert(saved.at("toolkit").at("preferPreviewHealth")==true);
-        auto previous=saved;previous["toolkit"].erase("preferPreviewHealth");
+        assert(saved.at("toolkit").at("overheadHealth")==true);
+        auto previous=saved;previous["toolkit"].erase("overheadHealth");
+        reloaded.apply(previous);
+        assert(!reloaded.layout.tools.on(55) && reloaded.layout.tools.on(54));
+        previous["toolkit"].erase("preferPreviewHealth");
         reloaded.apply(previous);
         assert(!reloaded.layout.tools.on(54) && reloaded.layout.tools.on(53));
         saved["toolkit"]["search"]="dirt";
@@ -468,7 +479,7 @@ int main(int argc,char** argv){
         peek::Settings::writeValues(saved,reloaded.layout,164,75,0);
         assert(!saved["toolkit"].contains("search") && saved["toolkit"]["flags"]==prefs.tools.flags);
         prefs=orig;objectClick(Adv::section(0));
-        std::cout<<"PASS: 52 switch hitboxes, 8 pages, placement, timings, legacy flags migration\n";
+        std::cout<<"PASS: 53 switch hitboxes, 8 pages, placement, timings, legacy flags migration\n";
     }
     for(int mode:{1,2,0,2}){
         objectClick(Adv::mode(mode));
@@ -628,6 +639,7 @@ int main(int argc,char** argv){
             for(int j=0;j<i;++j)assert(!overlaps(card,Adv::slot(j)));
             prefs.flightSpeed=11+i;
             prefs.tools.preferPreviewHealth=(i%2)==1;
+            prefs.tools.overheadHealth=i>=2;
             objectClick(card);
             assert(test.files.filled(i) && test.advanced.pendingSlot<0);
         }
@@ -684,6 +696,7 @@ int main(int argc,char** argv){
         for(int i=0;i<4;++i){
             assert(fresh.load(i,test.draft,test.binding));
             assert(prefs.tools.preferPreviewHealth==(i==0 || i%2==1));
+            assert(prefs.tools.overheadHealth==(i>=2));
             assert(prefs.flightSpeed==(i?11+i:37));
         }
         fresh.stop();
@@ -719,6 +732,19 @@ int main(int argc,char** argv){
         v["toolkit"]["preferPreviewHealth"]="true";
         std::ofstream(local)<<v.dump();
         assert(!importProfile() && prefs.tools.on(54)==enabled);
+    }
+    for(bool enabled:{true,false}){
+        auto v=profile;
+        v["toolkit"]=peek::Settings::toolkitValues(peek::extra::Tools{});
+        v["toolkit"]["overheadHealth"]=enabled;
+        std::ofstream(local)<<v.dump();
+        assert(importProfile() && prefs.tools.on(55)==enabled && !prefs.tools.on(54) && exportProfile());
+        auto fresh=nlohmann::json::parse(std::ifstream(local));
+        if(enabled)assert(fresh.at("toolkit").at("overheadHealth")==true);
+        else assert(!fresh.contains("toolkit"));
+        v["toolkit"]["overheadHealth"]=1;
+        std::ofstream(local)<<v.dump();
+        assert(!importProfile() && prefs.tools.on(55)==enabled);
     }
     for(bool custom:{false,true}){
         auto legacy=profile;
@@ -1511,7 +1537,7 @@ page+=r"""
         assert(l.collapsed==beforeBrowsing);
         assert(l.enabled==oldPreview && l.scale==priorScale);
     }
-    std::cout<<"PASS: 5 languages x 52 tools + all page 8 controls, silent hover, native clicks, independent heart links, no object hints\n";
+    std::cout<<"PASS: 5 languages x 53 tools + all page 8 controls, silent hover, native clicks, independent heart links, no object hints\n";
     tapPhysical(test.geo.map(langButton));keypress(40);keypress(13);renderPause();
     assert(l.language==Lang::English && !test.choosingLanguage);
     tapPhysical(test.geo.map(langButton));keypress(27);assert(!test.choosingLanguage && test.opened);

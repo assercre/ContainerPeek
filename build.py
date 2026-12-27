@@ -129,7 +129,7 @@ if __name__ == "__main__":
     toolchain()
     if opts.target == "test":
         for test in ("preview_test", "live_container_test", "block_motion_test", "camera_test", "work_budget_test", "status_test", "flight_test", "hopper_rate_test",
-                     "dashboard52_test", "detail_marks_test", "expanded_details_test", "signals52_test", "signals52_power", "signals52_routes", "nature52_test", "water_clock_test", "head_water_test", "saddle_chest_test", "mob_motion_test", "transport52"):
+                     "dashboard52_test", "detail_marks_test", "expanded_details_test", "signals52_test", "signals52_power", "signals52_routes", "nature52_test", "water_clock_test", "head_water_test", "saddle_chest_test", "mob_motion_test", "mob_bars_test", "transport52"):
             run("clang-cl.exe", "/nologo", "/std:c++20", "/EHsc", "/MD", "/O2", "/utf-8",
                 f"/Fe:{test}.exe", ROOT / "tests" / (test + ".cpp"))
             run(BUILD / (test + ".exe"))

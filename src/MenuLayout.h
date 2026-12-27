@@ -385,18 +385,18 @@ struct AdvancedPage {
     std::string message;
     static constexpr Rect entry{218,5,86,18},back{306,217,86,20};
     static constexpr int toolsTab=5;
-    static constexpr int start[]={0,5,11,17,29,35,44,52};
+    static constexpr int start[]={0,5,11,17,30,36,45,53};
     static constexpr auto toolIds=[]{
-        std::array<int,52> ids{};
+        std::array<int,53> ids{};
         size_t n=0;
         for(int id=1;extra::bit(id);++id){
             if(extra::enabled(extra::activeToolMask,id))ids[n++]=id;
             if(id==25)ids[n++]=53;
-            if(id==29)ids[n++]=54;
+            if(id==29){ids[n++]=54;ids[n++]=55;}
         }
         return ids;
     }();
-    static constexpr char const* functions[]={"数量变化","还能放多少","多层收纳","收起空箱","快满提醒","漏斗方向","堵塞原因","漏斗收支与速率","信号曲线","脉冲周期","比较器输入输出","活塞推送","侦测器方向","合成材料","燃料与烧制","探测铁轨信号","追踪漏斗路线","村民补货","交易列表","村庄中心","村庄统计","认领异常","床与工作方向","旁看村长床","繁殖条件","生物效果","生物装备","掉落物参考","优先显示血量","成熟高亮","生长条件","耕地水分","骨粉提示","蜂巢采收","附近作物统计","避开常用界面","数字缓动","进度条缓动","变化格闪光","自动调透明度","按住才看详情","分类布局","自定动画时间","自定义设置快捷恢复","智能刷新","复用图标","低帧率减动效","联机增量同步","共享公共容器读取","切换世界清缓存","长时性能检测","异常冷却"};
+    static constexpr char const* functions[]={"数量变化","还能放多少","多层收纳","收起空箱","快满提醒","漏斗方向","堵塞原因","漏斗收支与速率","信号曲线","脉冲周期","比较器输入输出","活塞推送","侦测器方向","合成材料","燃料与烧制","探测铁轨信号","追踪漏斗路线","村民补货","交易列表","村庄中心","村庄统计","认领异常","床与工作方向","旁看村长床","繁殖条件","生物效果","生物装备","掉落物参考","优先显示血量","生物头顶血条","成熟高亮","生长条件","耕地水分","骨粉提示","蜂巢采收","附近作物统计","避开常用界面","数字缓动","进度条缓动","变化格闪光","自动调透明度","按住才看详情","分类布局","自定动画时间","自定义设置快捷恢复","智能刷新","复用图标","低帧率减动效","联机增量同步","共享公共容器读取","切换世界清缓存","长时性能检测","异常冷却"};
     static_assert(std::size(functions)==std::size(glyph::tools) && std::size(functions)==toolIds.size());
     static_assert(start[7]==toolIds.size() && toolIds.back()!=0);
     void tune(extra::Tools& t,int i,int step){
@@ -411,7 +411,8 @@ struct AdvancedPage {
     int page=0,category=0;
     void turn(int d){page=(page+d+8)%8;}
     static Rect option(int i,int page){
-        if(page==3)return {12.f+(i%2)*193,82.f+(i/2)*22,187,20};
+        // Seven village settings on the left, six mob settings on the right.
+        if(page==3)return {i<7?12.f:205.f,82.f+(i<7?i:i-7)*19,187,17};
         return {12.f+(i%2)*193,84.f+(i/2)*25,187,21};
     }
     static Rect toolCategory(int i){return {12.f+i*96,88,92,20};}

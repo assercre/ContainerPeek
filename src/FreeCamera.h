@@ -32,6 +32,7 @@ inline std::atomic_bool listen=false;
 inline std::atomic_bool needView=false;
 // Creaking links also need the live view when no villager is selected.
 inline std::atomic_bool heartTracking=false;
+inline std::atomic_bool barTracking=false;
 inline std::atomic_uint64_t life=1;
 inline std::atomic<int> previewDistance=int(cameraReach);
 inline Sight worldPick(LocalPlayer& p,Pose const& pose,Clock::time_point when){
@@ -45,6 +46,7 @@ inline void forget(){
     ++life;
     needView=false;
     heartTracking=false;
+    barTracking=false;
     guideOwner=nullptr;
     std::lock_guard lock(frameMutex);
     frame={};
@@ -57,7 +59,8 @@ LL_TYPE_INSTANCE_HOOK(
 ) {
     origin(camera,alpha);
     bool requested=flight.active(&mClientInstance);
-    bool markers=tracking.load(std::memory_order_relaxed) || heartTracking.load(std::memory_order_relaxed);
+    bool markers=tracking.load(std::memory_order_relaxed) || heartTracking.load(std::memory_order_relaxed)
+                 || barTracking.load(std::memory_order_relaxed);
     bool needed=markers || needView.load(std::memory_order_relaxed);
     if((!requested && !needed) || camera.viewMatrixStack->stack->empty())return;
     auto const& m=*camera.viewMatrixStack->getTop()._m;
