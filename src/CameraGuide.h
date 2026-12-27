@@ -72,7 +72,9 @@ LL_TYPE_INSTANCE_HOOK(
     if(!region.getChunkAt(pos) || markedBed(client,pos))return;
     auto const& block=region.getBlock(pos);
     if(block.isAir() || !allowGuide(style,region,*target,block.getTypeName()))return;
-    if(whiteOutline(context,region,pos,block,style)){
+    auto const& cameraEye=view.pose->eye;
+    Vec3 eye{float(cameraEye[0]),float(cameraEye[1]),float(cameraEye[2])};
+    if(whiteOutline(context,region,pos,block,style,eye)){
         outlined=true;
         return;
     }

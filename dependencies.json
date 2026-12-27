@@ -1,7 +1,7 @@
 {
   "entt.zip": {
-    "url": "https://codeload.github.com/skypjack/entt/zip/v4.0.0",
-    "sha256": "6cae22c98a6a463b4152c65bfc3593cfaf6fda60b9bb65771d0752365af4fe83",
+    "url": "https://codeload.github.com/skypjack/entt/zip/refs/tags/v3.15.0",
+    "sha256": "bd05397459b0abc9a555d2346946b88e26630f413299191e06d03f2af707d5ce",
     "include": "src"
   },
   "glm.zip": {
@@ -74,11 +74,6 @@
     "sha256": "7c7a936145defe56e886bac7731ea16a52de65d73bda2b56702d0d0a61101c76",
     "include": "include"
   },
-  "prelink-release.zip": {
-    "url": "https://github.com/LiteLDev/prelink-release/releases/download/v0.8.8/prelink-v0.8.8-windows-x64.zip",
-    "sha256": "046811a5d1f8bdd0c1e74afdd3e0a2d778df03568c06c835424b2c821896e39c",
-    "include": "."
-  },
   "expected.hpp": {
     "url": "https://raw.githubusercontent.com/martinmoene/expected-lite/f339d2f73730f8fee4412f5e4938717866ecef48/include/nonstd/expected.hpp",
     "sha256": "14a2a36b32bcb66e1128c721e2ade36a90d9d9ad7207ea5ea81662d5d1f41cbf",
@@ -90,18 +85,18 @@
     "include": "include"
   },
   "SymbolProvider.zip": {
-    "url": "https://codeload.github.com/LiteLDev/SymbolProvider/zip/6c93ec45c8455992ee726d92df60316c8e731c44",
-    "sha256": "e4dcf2aa1c636192f32eb1345c2a93d6f75762a229bef08245368893a55ee862",
+    "url": "https://codeload.github.com/LiteLDev/SymbolProvider/zip/refs/tags/v1.3.0",
+    "sha256": "cfc7375c995998887bd71dbd491518e3f6381edb6e4ffeca719f6d77ce12c1da",
     "include": "src"
   },
-  "LeviLamina-26.60.14.zip": {
-    "url": "https://codeload.github.com/LiteLDev/LeviLamina/zip/refs/tags/v26.60.14",
-    "sha256": "9b35456d472e04148a2a484e27ec95178d0011fd6c4a1bb82c364912f029e7b5",
-    "include": "src"
+  "LeviLamina-26.40.6.zip": {
+    "include": "src",
+    "url": "https://codeload.github.com/LiteLDev/LeviLamina/zip/refs/tags/v26.40.6",
+    "sha256": "1ac33919aa8c2dcaf1ec2eb87c78d3d351f5e65b4f6ecb343731c5609e575a4f"
   },
-  "LeviLamina-26.60.7.zip": {
-    "url": "https://codeload.github.com/LiteLDev/LeviLamina/zip/refs/tags/v26.60.7",
-    "sha256": "7705793361a32d13078b9927ed138df6e590358db6a9e16a4f4efca6a8da515d",
-    "include": "src"
+  "prelink-release.zip": {
+    "url": "https://github.com/LiteLDev/prelink-release/releases/download/v0.8.5/prelink-v0.8.5-windows-x64.zip",
+    "sha256": "189974b8c672e44dfca6d9e218281789d881eb6388c9989f97a57f4d2ceb272c",
+    "include": "."
   }
 }

@@ -34,10 +34,18 @@ class Vanilla {
         if (!(state & unsigned(TextureLoadState::LoadedBit)) ||
              (state & unsigned(TextureLoadState::PendingBit))) return {};
         auto const& desc=tex->mTextureDescription.get();
-        auto const& handle=tex->mClientTexture.get().mResourcePointerBlock;
-        if(!desc.mWidth || !desc.mHeight || !handle) return {};
+        if(!desc.mWidth || !desc.mHeight) return {};
         auto const& fallback=mce::TexturePtr::mDefaultTextureData();
-        if(tex.get()==&fallback || handle==fallback.mClientTexture.get().mResourcePointerBlock) return {};
+        if(tex.get()==&fallback) return {};
+        // On older LL versions ClientResourcePointer is opaque. Use the
+        // documented load bits, texture size and placeholder identity there.
+        auto available=[](auto const& t,auto const& missing){
+            if constexpr(requires { t.mResourcePointerBlock; }){
+                auto const& ptr=t.mResourcePointerBlock;
+                return ptr && ptr!=missing.mResourcePointerBlock;
+            }else return true;
+        };
+        if(!available(tex->mClientTexture.get(),fallback.mClientTexture.get()))return {};
         return tex;
     }
     void image(Texture const& t,float x,float y,float width,float height,

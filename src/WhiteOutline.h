@@ -74,10 +74,9 @@ struct WhiteInk {
     ~WhiteInk(){shader.color=saved;shader.dirty=true;}
 };
 inline bool whiteOutline(BaseActorRenderContext& ctx,BlockSource& region,BlockPos const& pos,
-                         Block const& block,Layout const& layout){
+                         Block const& block,Layout const& layout,Vec3 const& eye){
     AABB scratch;
     auto const& bounds=block.getBlockType().getOutline(block,region,pos,scratch);
-    Vec3 const& eye=ctx.mImpl->mCameraPosition;
     constexpr float gap=.0025f;
     Vec3 lo{bounds.min.x-eye.x-gap,bounds.min.y-eye.y-gap,bounds.min.z-eye.z-gap};
     Vec3 hi{bounds.max.x-eye.x+gap,bounds.max.y-eye.y+gap,bounds.max.z-eye.z+gap};
