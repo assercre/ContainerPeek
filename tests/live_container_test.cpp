@@ -9,9 +9,9 @@ struct BlockPos {
     BlockPos const& get()const{return *this;}
 };
 struct Block {
-    BlockActorType type;
+    BlockActorType mBlockEntityType;
     Block const& getBlockType()const{return *this;}
-    BlockActorType getBlockEntityType()const{return type;}
+    BlockActorType getBlockEntityType()const{return mBlockEntityType;}
 };
 struct BlockActor {
     BlockPos pos;
@@ -56,13 +56,13 @@ int main(){
         r.current[1]=nullptr;assert(!ok(pair));r.current[1]=&replacement;
         assert(!ok(pair));r.current[1]=&right;
         right.pos=a;assert(!ok(pair));right.pos=b;
-        r.block[1].type=Air;assert(!ok(pair));r.block[1].type=Chest;
+        r.block[1].mBlockEntityType=Air;assert(!ok(pair));r.block[1].mBlockEntityType=Chest;
         right.mPairLead=true;assert(!ok(pair));right.mPairLead=false;
         right.mLargeChestPaired=nullptr;assert(!ok(pair) && !ok(solo));
         left.mLargeChestPaired=nullptr;assert(!ok(pair) && ok(solo));
         // A familiar block ID without a live actor is not a valid inventory.
         r.current[0]=nullptr;assert(!ok(solo));r.current[0]=&left;
-        r.block[0].type=Hopper;assert(!ok(solo));r.block[0].type=Chest;
+        r.block[0].mBlockEntityType=Hopper;assert(!ok(solo));r.block[0].mBlockEntityType=Chest;
     }
     std::cout<<"PASS: 10000 first-view, pair split, stale snapshot, unload and replacement cycles\n";
 }

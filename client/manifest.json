@@ -3,7 +3,7 @@
   "entry": "ContainerPeek.dll",
   "type": "native",
   "platform": "client",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "optionalDependencies": [
     {
       "name": "Lamium"

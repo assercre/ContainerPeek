@@ -297,7 +297,7 @@ public:
         diagnostics=ec ? std::filesystem::path{} : dir/"status.log";
         stages=0;
         counter=0;faultReported=false;
-        note(0,"ContainerPeek 2.0.0 server");
+        note(0,"ContainerPeek 2.0.1 server");
         options.refresh();
         note(15, options.operatorsOnly ? "script channel, operators only" : "script channel, all compatible players");
         messages.open(*this);

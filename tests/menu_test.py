@@ -144,6 +144,7 @@ struct Registry {
 struct HostTest {
     void connectIcons(bool) {}
     Integration& settingsMenu;
+    bool hostActive=false;
     LamiumKeys lamiumKeys;
     KeyCheck currentCheck;
     int lastInspect=2;
@@ -171,7 +172,7 @@ int main(int argc,char** argv){
                 "灵魂出窍","镜头显示","自动（优先 Lamium）","内置摄像机","仅 Lamium","内置开关键","飞行速度"})assert(tipFor(k));
     assert(tipFor("不透明度")!=tipFor("不透明度",true));
     for(auto& p:tr::phrases)for(int i=0;i<5;++i)assert(!p.get(Lang(i)).empty());
-    for(int i=0;i<5;++i)assert(tr::word("功能扩展",Lang(i)).find("52")!=std::string_view::npos);
+    for(int i=0;i<5;++i)assert(tr::word("功能扩展",Lang(i)).find("53")!=std::string_view::npos);
     {
         for(int i=0;i<glyph::Total;++i){
             int n=0;
@@ -189,11 +190,11 @@ int main(int argc,char** argv){
         for(auto a:AdvancedPage::fields)assert(AdvancedPage::numericIcon(a)!=glyph::NudgeX);
         static_assert(glyph::tools[0]==glyph::CountChange && glyph::tools[3]==glyph::Fold &&
                       glyph::tools[5]==glyph::Funnel && glyph::tools[10]==glyph::Comparator &&
-                      glyph::tools[18]==glyph::Trade && glyph::tools[23]==glyph::ChiefBed && glyph::tools[28]==glyph::HealthBar && glyph::tools[33]==glyph::Bee);
+                      glyph::tools[18]==glyph::Trade && glyph::tools[23]==glyph::ChiefBed && glyph::tools[28]==glyph::HealthBar && glyph::tools[29]==glyph::OverheadBar && glyph::tools[34]==glyph::Bee);
         static_assert(ObjectPage::icons[peek::types::buttonIndex]==glyph::Button &&
                       ObjectPage::icons[peek::types::plateIndex]==glyph::Plate);
         std::cout<<"PASS: "<<int(glyph::Total)<<" glyph bounds, 13 main rows, 11 groups, "
-                 <<ObjectPage::icons.size()<<" objects, "<<ObjectPage::materialInks.size()<<" materials, 52 tools\n";
+                 <<ObjectPage::icons.size()<<" objects, "<<ObjectPage::materialInks.size()<<" materials, 53 tools\n";
     }
     int bubbles=0;
     for(float w:{160.f,320.f,448.f,638.f,1152.f})for(float h:{96.f,180.f,247.f,333.f}){
@@ -424,7 +425,7 @@ int main(int argc,char** argv){
         auto orig=prefs;
         objectClick(Adv::toolsButton);
         assert(test.advanced.tab==Adv::toolsTab);
-        static_assert(std::size(Adv::functions)==52);
+        static_assert(std::size(Adv::functions)==53);
         constexpr auto retired=peek::extra::bit(1)|peek::extra::bit(5);
         {
             auto t=prefs.tools;
@@ -436,19 +437,25 @@ int main(int argc,char** argv){
             assert(!(peek::Settings::toolkitValues(t)["flags"].get<uint64_t>()&retired));
         }
         static_assert(peek::extra::bit(53)==0);
-        static_assert(peek::extra::bit(54)==0 && Adv::toolIds[28]==54 && Adv::start[4]-Adv::start[3]==12);
-        assert(!prefs.tools.on(53) && !prefs.tools.on(54));
-        for(int i=0;i<52;++i){
+        static_assert(peek::extra::bit(54)==0 && Adv::toolIds[28]==54 && Adv::start[4]-Adv::start[3]==13);
+        static_assert(peek::extra::bit(55)==0 && Adv::toolIds[29]==55);
+        assert(!prefs.tools.on(53) && !prefs.tools.on(54) && !prefs.tools.on(55));
+        for(int i=0;i<53;++i){
             int pg=test.advanced.page;
             if(i==Adv::start[pg+1]){objectClick(Adv::next);++pg;}
             auto mask=prefs.tools.flags;
             auto r=Adv::option(i-Adv::start[pg],pg);
             assert(r.y>=78 && r.y+r.h<=216);
             objectClick(r);
-            int id=i<3?i+2:i<23?i+3:i==23?53:i<28?i+2:i==28?54:i+1;
+            int id=i<3?i+2:i<23?i+3:i==23?53:i<28?i+2:i==28?54:i==29?55:i;
             assert(Adv::toolIds[i]==id && prefs.tools.flags==(mask^peek::extra::bit(id)));
             assert(prefs.tools.on(53)==(i>=23));
             assert(prefs.tools.on(54)==(i>=28));
+            assert(prefs.tools.on(55)==(i>=29));
+            for(int j=Adv::start[pg];j<i;++j){
+                auto other=Adv::option(j-Adv::start[pg],pg);
+                assert(r.x+r.w<=other.x || other.x+other.w<=r.x || r.y+r.h<=other.y || other.y+other.h<=r.y);
+            }
         }
         objectClick(Adv::next);
         assert(test.advanced.page==7);
@@ -458,7 +465,11 @@ int main(int argc,char** argv){
         peek::Settings reloaded;reloaded.apply(nlohmann::json::parse(saved.dump()));
         assert(reloaded.layout.tools==prefs.tools && !saved["toolkit"].contains("search"));
         assert(saved.at("toolkit").at("preferPreviewHealth")==true);
-        auto previous=saved;previous["toolkit"].erase("preferPreviewHealth");
+        assert(saved.at("toolkit").at("overheadHealth")==true);
+        auto previous=saved;previous["toolkit"].erase("overheadHealth");
+        reloaded.apply(previous);
+        assert(!reloaded.layout.tools.on(55) && reloaded.layout.tools.on(54));
+        previous["toolkit"].erase("preferPreviewHealth");
         reloaded.apply(previous);
         assert(!reloaded.layout.tools.on(54) && reloaded.layout.tools.on(53));
         saved["toolkit"]["search"]="dirt";
@@ -468,7 +479,7 @@ int main(int argc,char** argv){
         peek::Settings::writeValues(saved,reloaded.layout,164,75,0);
         assert(!saved["toolkit"].contains("search") && saved["toolkit"]["flags"]==prefs.tools.flags);
         prefs=orig;objectClick(Adv::section(0));
-        std::cout<<"PASS: 52 switch hitboxes, 8 pages, placement, timings, legacy flags migration\n";
+        std::cout<<"PASS: 53 switch hitboxes, 8 pages, placement, timings, legacy flags migration\n";
     }
     for(int mode:{1,2,0,2}){
         objectClick(Adv::mode(mode));
@@ -486,7 +497,7 @@ int main(int argc,char** argv){
     assert(test.advanced.tab==Adv::effectsTab && prefs.villageLine && prefs.transition==1);
     assert(prefs.villageKey=='J' && !test.linkStatus('J').blocked);
     objectClick(Adv::linkKey);
-    for(int key:{75,90,115,87}){
+    for(int key:{75,90,87}){
         typeRange(key);assert(test.advanced.listenLink && !test.advanced.message.empty() && prefs.villageKey=='J');
     }
     typeRange(27);assert(!test.advanced.capturing() && test.advanced.active);
@@ -536,70 +547,24 @@ int main(int argc,char** argv){
         objectClick(Adv::transition(3-i));assert(!prefs.transition);
         objectClick(Adv::animations);assert(prefs.transition==i);
     }
-    objectClick(Adv::section(Adv::flightTab));objectClick(Adv::cameraHUD);
-    objectClick(Adv::row(0));objectClick(Adv::row(5));objectClick(Adv::row(7));
-    assert(prefs.cameraSeparate && !prefs.cameraLabel && prefs.outlineOnlyKnown);
-    assert(!prefs.shouldOutline("minecraft:dirt") && prefs.shouldOutline("minecraft:powered_repeater"));
-    objectClick(Adv::row(6));assert(!prefs.shouldOutline("minecraft:chest"));objectClick(Adv::row(6));
-    auto typeAdvanced=[&](Action action,std::string digits,int want){
-        auto r=Adv::number(action);objectClick(r);
-        r=test.geo.map(r);
-        ll::event::MouseInputEvent up{1,0,int((r.x+r.w*.5f)/test.invScale),int((r.y+r.h*.5f)/test.invScale)};
-        test.mouse(up);assert(test.number.field==action && !test.number.down);
-        for(char c:digits)typeRange(c);
-        typeRange(13);assert(test.draft.value(action)==want && !test.number.active());
-    };
-    typeAdvanced(CamX,"14",14);typeAdvanced(CamY,"69",69);typeAdvanced(CamSize,"24",35);
-    typeAdvanced(LineWidth,"78",4);typeAdvanced(LineAlpha,"4",10);
-    test.mouse(farther);assert(test.draft.value(LineAlpha)==11);
-    typeAdvanced(Distance,"32",32);
-    objectClick(Adv::paint(3));assert(prefs.outlineColor==Adv::paints[3]);
-    assert(prefs.cameraMode==0 && prefs.flightKey==115 && prefs.flightSpeed==8);
-    objectClick(Adv::section(Adv::flightTab));assert(test.advanced.tab==Adv::flightTab && !test.usesFlight());
-    objectClick(Adv::source(2));assert(!test.usesFlight() && prefs.cameraMode==2);
-    objectClick(Adv::source(1));assert(test.usesFlight() && prefs.cameraMode==1);
-    objectClick(Adv::flightBind);
-    for(int vk:{'W','A','S','D',' ','K','Z'}){
-        typeRange(vk);
-        assert(test.advanced.listenFlight && !test.advanced.message.empty() && prefs.flightKey==115);
-    }
-    mask=1;typeRange('F');mask=0;assert(test.advanced.listenFlight);
-    typeRange(27);assert(test.advanced.active && !test.advanced.listenFlight);
-    objectClick(Adv::flightClear);assert(prefs.flightKey==0);
+    // The 1.21.124 build has player view only. Its disabled camera controls
+    // must neither capture F4 nor claim it as a conflict for another binding.
     using peek::flightMouseVk;using peek::validFlightKey;using peek::Shortcut;
-    static_assert(flightMouseVk(MouseAction::ActionX1)==5 && flightMouseVk(MouseAction::ActionX2)==6);
-    assert(validFlightKey(5) && validFlightKey(6) && validFlightKey(114) && !validFlightKey(4) && !validFlightKey('W'));
-    assert(!flightMouseVk(1) && !flightMouseVk(2) && !flightMouseVk(3) && !flightMouseVk(4) && !flightMouseVk(7));
-    assert(!test.flightStatus(5).blocked && !test.flightStatus(6).blocked);
+    objectClick(Adv::section(Adv::flightTab));
+    assert(!test.usesFlight() && !test.linkStatus(115).blocked);
+    auto mode=prefs.cameraMode;
+    objectClick(Adv::source(1));objectClick(Adv::flightBind);
+    assert(!test.advanced.listenFlight && !test.usesFlight() && prefs.cameraMode==mode);
+    std::cout<<"PASS: player view only and disabled free camera controls on 1.21.124\n";
     auto sideEvent=[&](int id,int down){
         ll::event::MouseInputEvent e{id,down,10,10};test.mouse(e);return e.stopped;
     };
-    objectClick(Adv::section(Adv::effectsTab));
-    objectClick(Adv::linkKey);
-    assert(sideEvent(5,1) && sideEvent(5,0) && prefs.villageKey==5 && !test.advanced.capturing());
-    assert(test.flightStatus(5).blocked);
-    objectClick(Adv::linkKey);typeRange('J');
-    objectClick(Adv::section(Adv::flightTab));
-    objectClick(Adv::flightBind);
-    assert(sideEvent(4,1) && test.advanced.listenFlight && !prefs.flightKey);
-    mask=1;assert(sideEvent(5,1) && sideEvent(5,0) && test.advanced.listenFlight && !prefs.flightKey);mask=0;
-    assert(sideEvent(5,1) && !test.advanced.listenFlight && prefs.flightKey==5);
-    assert(Shortcut(5,0).name()=="Mouse 4" && sideEvent(5,0));
-    assert(sideEvent(6,1) && sideEvent(6,0) && prefs.flightKey==5);
-    objectClick(Adv::flightBind);assert(sideEvent(6,1) && prefs.flightKey==6 && Shortcut(6,0).name()=="Mouse 5");
-    auto sideUntil=test.until;test.opened=false;test.until={};
-    assert(sideEvent(6,0) && !sideEvent(6,1) && !sideEvent(6,0));
-    test.opened=true;test.until=sideUntil;
-    objectClick(Adv::flightBind);typeRange(114);
-    assert(prefs.flightKey==114 && !test.advanced.listenFlight && test.pinStatus(114).blocked);
-    typeAdvanced(FlightSpeed,"987",40);typeAdvanced(FlightSpeed,"0",1);
-    typeAdvanced(FlightSpeed,"14",14);test.mouse(farther);assert(prefs.flightSpeed==15);
-    auto priorDy=prefs.dy;
-    test.number.begin(test.draft,FlightSpeed,5);test.number.follow(test.draft,25,false);
-    assert(prefs.flightSpeed==25);test.number.finish(test.draft,false);
-    assert(prefs.flightSpeed==15 && prefs.dy==priorDy);
-    assert(!test.advanced.listenPin);
-    std::cout<<"PASS: camera provider priority, flight key validation, input, wheel, drag and cancel\n";
+    // Profiles may have been saved by a newer client. Keep those fields on round trip.
+    prefs.flightKey=114;prefs.flightSpeed=15;prefs.cameraMode=1;
+    prefs.cameraX=.14f;prefs.cameraY=.69f;prefs.cameraScale=.35f;prefs.freeCameraDistance=32;
+    prefs.cameraSeparate=true;prefs.cameraLabel=false;prefs.outlineOnlyKnown=true;
+    prefs.outlineAlpha=.11f;prefs.outlineWidth=4;prefs.outlineColor=Adv::paints[3];
+    assert(!test.usesFlight());
     auto live=test.reader.file;
     auto sandbox=std::filesystem::path("menu-advanced-fixture")/std::to_string(Clock::now().time_since_epoch().count());
     std::filesystem::create_directories(sandbox);
@@ -628,6 +593,7 @@ int main(int argc,char** argv){
             for(int j=0;j<i;++j)assert(!overlaps(card,Adv::slot(j)));
             prefs.flightSpeed=11+i;
             prefs.tools.preferPreviewHealth=(i%2)==1;
+            prefs.tools.overheadHealth=i>=2;
             objectClick(card);
             assert(test.files.filled(i) && test.advanced.pendingSlot<0);
         }
@@ -684,6 +650,7 @@ int main(int argc,char** argv){
         for(int i=0;i<4;++i){
             assert(fresh.load(i,test.draft,test.binding));
             assert(prefs.tools.preferPreviewHealth==(i==0 || i%2==1));
+            assert(prefs.tools.overheadHealth==(i>=2));
             assert(prefs.flightSpeed==(i?11+i:37));
         }
         fresh.stop();
@@ -719,6 +686,19 @@ int main(int argc,char** argv){
         v["toolkit"]["preferPreviewHealth"]="true";
         std::ofstream(local)<<v.dump();
         assert(!importProfile() && prefs.tools.on(54)==enabled);
+    }
+    for(bool enabled:{true,false}){
+        auto v=profile;
+        v["toolkit"]=peek::Settings::toolkitValues(peek::extra::Tools{});
+        v["toolkit"]["overheadHealth"]=enabled;
+        std::ofstream(local)<<v.dump();
+        assert(importProfile() && prefs.tools.on(55)==enabled && !prefs.tools.on(54) && exportProfile());
+        auto fresh=nlohmann::json::parse(std::ifstream(local));
+        if(enabled)assert(fresh.at("toolkit").at("overheadHealth")==true);
+        else assert(!fresh.contains("toolkit"));
+        v["toolkit"]["overheadHealth"]=1;
+        std::ofstream(local)<<v.dump();
+        assert(!importProfile() && prefs.tools.on(55)==enabled);
     }
     for(bool custom:{false,true}){
         auto legacy=profile;
@@ -1098,7 +1078,7 @@ page+=r"""
             assert(contains("预览对象") && contains("进阶设置"));
             objectClick(Adv::entry);renderPause();
             assert(test.advanced.active && contains("容量和红石信号条") && contains("左上角性能信息") && !contains("调整布局"));
-            objectClick(Adv::section(Adv::flightTab));objectClick(Adv::cameraHUD);renderPause();assert(contains("描边颜色") && contains("格子大小"));
+            objectClick(Adv::section(Adv::flightTab));objectClick(Adv::cameraHUD);renderPause();assert(contains("1.21.124 兼容版使用人物视角") && !test.usesFlight());
             objectClick(Adv::section(Adv::filesTab));renderPause();
             assert(contains("设置一") && contains("设置四") && !contains("保存此设置") && contains("双击确认覆盖") && contains("未保存"));
             assert(contains("导入") && contains("导出"));
@@ -1434,10 +1414,7 @@ page+=r"""
         test.lastClick-=std::chrono::seconds(1);test.requestClick(true);test.requestClick(true);renderPause();
         assert(ctx.mClient.clicks==sounds+11);
         tapPhysical(test.geo.map(Adv::section(Adv::flightTab)));tapPhysical(test.geo.map(Adv::cameraHUD));
-        assert(contains(tr::word("镜头独立布局",lang)) && contains(tr::word("仅已开启的预览对象",lang)));
-        hoverTest({18,61,143,20},"镜头独立布局",true);
-        hoverTest({211,85,143,20},"仅已开启的预览对象",true);
-        hoverTest({209,133,78,20},"不透明度",true);
+        assert(test.advanced.tab==Adv::flightTab && !test.usesFlight());
         tapPhysical(test.geo.map(Adv::section(Adv::effectsTab)));renderPause();
         hoverTest(Adv::heartLink,"嘎枝与嘎枝之心连线");
         hoverTest(Adv::colorPage,"颜色设置");
@@ -1448,22 +1425,9 @@ page+=r"""
         assert(contains(tr::word("嘎枝与嘎枝之心连线",lang)));
         assert(test.advanced.tab==Adv::effectsTab && contains(tr::word("村民连线",lang)) && contains(tr::word("连线开关键",lang)));
         tapPhysical(test.geo.map(Adv::section(Adv::flightTab)));
-        assert(test.advanced.tab==Adv::flightTab && contains(tr::word("内置摄像机",lang)));
-        assert(contains(tr::word("飞行速度",lang)) && contains(tr::word("内置开关键",lang)));
-        auto savedFlight=l.flightKey;
-        sideKeys=1u<<5;tapPhysical(test.geo.map(Adv::flightBind));renderPause();
-        assert(test.advanced.listenFlight && contains(tr::word("按键或侧键",lang)));
-        sideKeys=0;renderPause();sideKeys=1u<<6;renderPause();
-        assert(!test.advanced.listenFlight && l.flightKey==6 && contains("Mouse 5"));
-        sideKeys=0;renderPause();
-        assert(sideEvent(6,0));l.flightKey=savedFlight;
-        hoverTest({14,105,84,20},"内置开关键");
-        hoverTest({209,105,78,20},"飞行速度");
-        hoverTest(Adv::source(0),"自动（优先 Lamium）");
-        auto modeBefore=l.cameraMode;
-        tapPhysical(test.geo.map(Adv::source(0)));assert(test.usesFlight() && contains(tr::word("将使用内置摄像机",lang)));
-        tapPhysical(test.geo.map(Adv::source(2)));assert(!test.usesFlight() && contains(tr::word("未启用 Lamium，摄像机暂不可用",lang)));
-        tapPhysical(test.geo.map(Adv::source(modeBefore)));
+        assert(test.advanced.tab==Adv::flightTab && !test.usesFlight());
+        tapPhysical(test.geo.map(Adv::flightBind));
+        assert(!test.advanced.listenFlight);
         tapPhysical(test.geo.map(Adv::back));
         tapPhysical(test.geo.map(ObjectPage::entry));
         if(i==0){
@@ -1511,7 +1475,7 @@ page+=r"""
         assert(l.collapsed==beforeBrowsing);
         assert(l.enabled==oldPreview && l.scale==priorScale);
     }
-    std::cout<<"PASS: 5 languages x 52 tools + all page 8 controls, silent hover, native clicks, independent heart links, no object hints\n";
+    std::cout<<"PASS: 5 languages x 53 tools + all page 8 controls, silent hover, native clicks, independent heart links, no object hints\n";
     tapPhysical(test.geo.map(langButton));keypress(40);keypress(13);renderPause();
     assert(l.language==Lang::English && !test.choosingLanguage);
     tapPhysical(test.geo.map(langButton));keypress(27);assert(!test.choosingLanguage && test.opened);
@@ -1659,25 +1623,10 @@ page+=r"""
         assert(contains("预览对象") && contains("进阶设置"));
         objectClick(Adv::entry);draw();assert(contains("固定预览") && !contains("开关键"));
         assert(!contains("镜头显示") && contains("灵魂出窍"));
-        objectClick(Adv::section(Adv::flightTab));draw();assert(contains("镜头显示"));
-        objectClick(Adv::cameraHUD);draw();assert(contains("描边颜色"));
-        objectClick(Adv::back);draw();assert(test.advanced.tab==Adv::flightTab && test.advanced.active);
-        objectClick(Adv::cameraHUD);typeRange(27);draw();assert(test.advanced.tab==Adv::flightTab && test.advanced.active);
-        objectClick(Adv::section(Adv::flightTab));draw();assert(contains("内置速度") && contains("Lamium 开关键"));
-        auto savedMode=test.draft.display.cameraMode;
-        objectClick(Adv::source(0));draw();assert(contains("将使用 Lamium 的自由摄像机") && !test.usesFlight());
-        int ownKey=test.draft.display.flightKey,oldSpeed=test.draft.display.flightSpeed;
-        test.draft.display.flightKey=220;draw();
-        assert(contains("Mouse 5") && contains(Shortcut(220,0).name()) && contains("内置开关键"));
-        objectClick(Adv::lamiumKey);draw();
-        assert(test.draft.display.flightKey==220 && !test.advanced.listenFlight &&
-               !test.number.active() && test.draft.display.flightSpeed==oldSpeed);
-        auto speedBox=Adv::number(FlightSpeed,true);
-        assert(speedBox.y>=Adv::lamiumKey.y+Adv::lamiumKey.h);
-        assert(Adv::numericAt({speedBox.x+1,speedBox.y+1},Adv::flightTab,true)==FlightSpeed);
-        test.draft.display.flightKey=ownKey;
-        objectClick(Adv::source(1));draw();assert(contains("将使用内置摄像机") && test.usesFlight());
-        objectClick(Adv::source(savedMode));draw();
+        objectClick(Adv::section(Adv::flightTab));draw();
+        assert(contains("1.21.124 兼容版使用人物视角") && !test.usesFlight());
+        objectClick(Adv::cameraHUD);draw();
+        assert(!test.advanced.listenFlight && !contains("描边颜色") && !test.usesFlight());
         objectClick(Adv::back);draw();assert(!test.advanced.active && contains("开关键"));
         objectClick(ObjectPage::entry);objectClick(ObjectPage::tab(ty::Friendly));draw();
         assert(test.objects.active && contains("返回设置") && contains("鸡") && !contains("开关键"));
@@ -1725,11 +1674,11 @@ page+=r"""
     verifyHost(true,false);assert(MenuText::attempts==0);
     registry.enabled=true;MenuText::result=1;
     verifyHost(true,true);
-    MenuText::result=0;verifyHost(false,true);
+    MenuText::result=0;verifyHost(true,true);
     registry.enabled=false;verifyHost(true,false);
-    registry.enabled=true;verifyHost(false,true);
-    assert(MenuText::attempts==2);
-    std::cout<<"PASS: absent, disabled, unavailable integration, enabled, disabled again, re-enabled\n";
+    registry.enabled=true;verifyHost(true,true);
+    assert(MenuText::attempts==0);
+    std::cout<<"PASS: standalone pause entry remains active, detects Lamium bindings without a menu hook\n";
     std::cout<<"PASS: modal render, toggle assets, absolute and relative cursor, buttons, wheel, trailing release, restored input\n";
     std::cout<<"PASS: 48 pause sizes, visual mode, top view, 4x clicks, drag, cancel/save, switching hosts\n";
     std::cout<<"PASS: layout entry with missing mouse event and stale event coordinates at all 48 sizes\n";
