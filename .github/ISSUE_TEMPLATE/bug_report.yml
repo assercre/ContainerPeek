@@ -1,0 +1,57 @@
+name: 问题反馈（可附游戏截图）
+description: 反馈容器预览的显示、卡顿、闪退、安装或联机问题。请尽量附上游戏截图。
+title: "[问题反馈] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **请尽量附上出现问题时的游戏截图。** 每个问题单独提交，方便按版本整理和跟进。
+        这是公开反馈区，上传前请遮住服务器地址、聊天记录等个人信息。
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: 游戏截图
+      description: 将截图粘贴或拖到这里。尽量保留准星、目标和预览框，设置问题请截到对应选项。遇到闪退来不及截图可以跳过。
+      placeholder: 可附一张或多张截图，并标出异常位置。
+  - type: dropdown
+    id: game
+    attributes:
+      label: 游戏版本
+      options:
+        - "1.26.60"
+        - "1.26.51"
+        - "1.26.40"
+        - "1.26.32"
+        - "1.26.20"
+        - "1.26.10"
+        - "1.21.132"
+        - "1.21.124"
+        - 其他或不确定（请在下方补充）
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: 出现问题的环境
+      options:
+        - 单人世界
+        - 联机（已安装配套服务端）
+        - 联机（仅个人端或不确定）
+        - 服务端运行或启动
+        - 启动器、安装或其他
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: 模组与加载器版本
+      description: 请尽量填写 ContainerPeek 和 LeviLamina 版本，以及是否启用了 Lamium。联机时也可以补充服务端版本。
+      placeholder: 例如 ContainerPeek 2.0.0，LeviLamina 26.60.14，启用 Lamium 0.11.0
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 操作步骤与异常表现
+      description: 当时做了什么？原本期待看到什么？实际出现了什么？偶发问题可以写明发生频率。
+      placeholder: 例如在两个大箱子之间快速移动准星时，预览框偶尔会短暂消失。
+    validations:
+      required: true

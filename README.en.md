@@ -6,6 +6,8 @@
 > **We recommend Bedrock 1.26.60. It is the only version with extensive in-game testing.**
 >
 > The other seven client and server builds have had limited testing. **1.21.124 carries the greatest compatibility risk** because it requires a release candidate of LeviLamina and has fewer rendering features. Back up your world and settings first. Try older builds on a test server before deploying them.
+>
+> Please [report problems](https://github.com/assercre/ContainerPeek/issues/new?template=bug_report.yml) with **an in-game screenshot** whenever possible.
 
 Aim at a chest to see its slots, item counts and remaining space without opening it. Check villager beds and workstations, inspect hoppers, and track mob conversions. Hold **Left Alt** for details, **F8** to pin, **J** for links, and **K** to toggle previews.
 
@@ -53,7 +55,11 @@ All 16 packages passed build and file checks. Only 1.26.60 received extensive in
 
 These checks reflect likely trouble spots. We have no failure-rate data. All older versions use script messaging and need a matching server package for live inventories and villager ownership. The mod does not enable cross-version multiplayer.
 
-Please include your game and LeviLamina versions, single-player or multiplayer mode, Lamium status and steps to reproduce when [reporting an issue](https://github.com/assercre/ContainerPeek/issues).
+## Reporting a problem
+
+Please [open an issue](https://github.com/assercre/ContainerPeek/issues/new?template=bug_report.yml) with **an in-game screenshot** when possible. Keep the crosshair, target and preview visible, or include the affected setting. Hide server addresses and private chat. If the game crashes before you can take a screenshot, you can still submit a report.
+
+Include your game, mod and LeviLamina versions, single-player or multiplayer mode, Lamium status and steps to reproduce.
 
 ![Double chest preview](assets/double-chest-shulker.png)
 
