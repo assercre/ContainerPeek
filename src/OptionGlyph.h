@@ -10,7 +10,7 @@ enum Icon { Eye, Tag, PointerTip, Grid, Drop, Across, Vertical, NudgeX, NudgeY, 
     Fire, Rail, Path, Trade, List, House, People, Bed, Heart, Spark, Armor, Seed, Sun, Leaf, Bee, Map, Layout,
     Play, Flash, Wrench, Refresh, Chip, Net, Trash, Stop, Camera, Box, Skull, Cart, Sprout, Gone, Paw, Link,
     Button, Plate, Ruler, Stroke, Speed, Comparator, Bone, Number, Progress, Hourglass, Notes,
-    Loot, Badge, Frame, PlantPot, Lamp, Brewing, Lever, Torch, ChestBoat, Crown, Pin, Pencil, Disk, ChiefBed, HealthBar, Total };
+    Loot, Badge, Frame, PlantPot, Lamp, Brewing, Lever, Torch, ChestBoat, Crown, Pin, Pencil, Disk, ChiefBed, HealthBar, OverheadBar, Total };
 struct Run {uint8_t x,y,w,h;};
 struct Shape {
     Run parts[28]{};
@@ -58,7 +58,8 @@ inline constexpr Shape shapes[]={
     {0,35,22,8,127,34,28}, {28,34,65,73,34,28,8}, {28,8,8,20,42,65,62},
     {3,3,4,8,16,62,127}, {28,34,28,8,8,8,8}, {0,28,20,28,127,34,28},
     {0,73,107,93,127,0,127}, {28,20,20,62,8,8,8}, {3,7,14,28,56,112,64}, {126,75,75,127,93,93,127}, {21,31,64,112,95,127,65},
-    {20,62,62,28,8,0,127} // Heart over a health bar
+    {20,62,62,28,8,0,127}, // Heart over a health bar
+    {127,97,127,0,62,42,62} // Health bar above a mob
 };
 static_assert(std::size(shapes)==Total);
 inline constexpr Icon mainRows[]={Eye,Tag,PointerTip,Grid,Drop,Across,Vertical,NudgeX,NudgeY,AlignX,AlignY,Key,Chart};
@@ -66,12 +67,12 @@ inline constexpr Icon tools[]={
     CountChange,Plus,Boxes,Fold,Warn, // Storage
     Funnel,Lock,Swap,Pulse,Clock,Comparator,
     Push,Sight,Grid,Fire,Rail,Path,
-    Refresh,Trade,House,People,Badge,Bed,ChiefBed,Heart,Spark,Armor,Loot,HealthBar,
+    Refresh,Trade,House,People,Badge,Bed,ChiefBed,Heart,Spark,Armor,Loot,HealthBar,OverheadBar,
     Sprout,Sun,Drop,Bone,Bee,Map,
     Frame,Number,Progress,Flash,Drop,PointerTip,Layout,Hourglass,Disk,
     Chip,Boxes,Stop,Net,Box,Trash,Chart,Clock
 };
-static_assert(std::size(tools)==52);
+static_assert(std::size(tools)==53);
 inline constexpr Icon tuning[]={Across,Play,Vertical,Frame,Grid,Hourglass};
 inline constexpr Icon links[]={People,Crown,Bed,Bed,Wrench,Leaf,Link};
 inline constexpr Icon category[]={Box,Fire,Tag,Chart,Seed,Leaf,Flash,Cart,Heart,Paw,Skull};

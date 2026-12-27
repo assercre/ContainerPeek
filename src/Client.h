@@ -16,6 +16,7 @@
 #include "CameraGuide.h"
 #include "RouteMarks.h"
 #include "CreakingLink.h"
+#include "MobBars.h"
 #include "ClientHistory.h"
 #include "AnimalPreview.h"
 #include "ReadMobFacts.h"
@@ -427,6 +428,7 @@ class Client final : public script::Sink {
         arrived=Clock::now();
     }
     void clear(bool keepCamera=false) {
+        mobBars.reset();
         animalArrival={};
         if(!keepCamera)forgetTools();
         camera::stopHeartTracking();
@@ -616,6 +618,7 @@ class Client final : public script::Sink {
         if (result && matches(*result,aim->sight)) publish(std::move(result));
         else if (!result && aim->sight.direct==*target) publish({});
     }
+    camera::MobBars mobBars;
     bool inactiveHud=false;
     void suspendHud(){
         if(inactiveHud && !rig.engaged() && !camera::flight.enabled())return;
@@ -740,6 +743,11 @@ class Client final : public script::Sink {
         auto id=p->getOrCreateUniqueID().rawID;
         std::shared_ptr<Preview const> received;
         auto& region=p->getDimensionBlockSource();
+        if(options.layout.tools.overheadHealth){
+            auto const& sz=client.getGuiData()->mScreenSizeData->clientUIScreenSize.get();
+            mobBars.draw(ui,*p,sight,sz.x>32?sz.x:screen.mSize->x,sz.y>32?sz.y:screen.mSize->y,
+                         client.getGuiData()->mInvGuiScale,now,generation.load(std::memory_order_relaxed));
+        }else if(camera::barTracking.load(std::memory_order_relaxed))mobBars.reset();
         auto direct=sight.direct;
         if(direct && (entityTarget(*direct) || sight.limit<=0 || pin.view)) direct.reset();
         if(direct && options.layout.filters.needsTargetCheck()){
@@ -841,8 +849,12 @@ class Client final : public script::Sink {
         bool needGear=false;
         std::optional<Health> hp;
         bool sameMob=sight.direct && entityTarget(*sight.direct) && (!pin.view || sight.direct==pin.view->target);
+        // Keep the preview as a fallback if a bar is clipped or unavailable.
+        auto targetForHealth=pin.view?std::optional{pin.view->target}:sight.direct;
+        bool above=layout.tools.overheadHealth && targetForHealth && entityTarget(*targetForHealth) &&
+                   mobBars.shown(runtimeId(*targetForHealth));
         bool ownBar=layout.tools.previewHealth(layout.filters.allows("mob_health"),
-                                              sameMob && lamiumKeys.showsHealth(sight.limit));
+                                              sameMob && lamiumKeys.showsHealth(sight.limit),above);
         if(!pin.view && (!view || (layout.showProgress && !view->resident)) && sight.direct && entityTarget(*sight.direct)){
             auto t=*sight.direct;
             auto a=detached?p->getLevel().getRuntimeEntity(ActorRuntimeID{runtimeId(t)},false):hit.getEntity();
@@ -1366,7 +1378,7 @@ public:
         std::filesystem::create_directories(dir,ec);
         status=ec ? std::filesystem::path{} : dir/"status.log";
         logged=0;more=0;villageNotes=0;altTimings={};
-        note(0,"ContainerPeek 2.0.0 client");
+        note(0,"ContainerPeek 2.0.4 client");
         hotkey=bus.emplaceListener<KeyInputEvent>([this](auto& e){keyEvent(e);},EventPriority::Low);
         messages.open(*this);
         capture.emplace();

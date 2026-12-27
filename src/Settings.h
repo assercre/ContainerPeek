@@ -17,6 +17,7 @@ struct Settings {
         nlohmann::json out={{"flags",t.flags&extra::activeToolMask},{"durations",t.times},{"layouts",t.places}};
         if(t.showChiefBed)out["showChiefBed"]=true;
         if(t.preferPreviewHealth)out["preferPreviewHealth"]=true;
+        if(t.overheadHealth)out["overheadHealth"]=true;
         return out;
     }
     // Keep the client profile separate from world data, server permissions,
@@ -180,6 +181,7 @@ struct Settings {
             if(auto v=it->find("flags");v!=it->end() && v->is_number_unsigned())t.flags=v->get<uint64_t>()&extra::activeToolMask;
             if(auto v=it->find("showChiefBed");v!=it->end() && v->is_boolean())t.showChiefBed=v->get<bool>();
             if(auto v=it->find("preferPreviewHealth");v!=it->end() && v->is_boolean())t.preferPreviewHealth=v->get<bool>();
+            if(auto v=it->find("overheadHealth");v!=it->end() && v->is_boolean())t.overheadHealth=v->get<bool>();
             if(auto v=it->find("durations");v!=it->end())load3(*v,t.times,true);
             if(auto v=it->find("layouts");v!=it->end() && v->is_array() && v->size()==4)
                 for(int i=0;i<4;++i)load3((*v)[i],t.places[i],false);
