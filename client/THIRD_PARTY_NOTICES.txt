@@ -1,8 +1,8 @@
 ContainerPeek | Third-party notices
 
-LeviLamina is distributed separately. Source and licenses at https://github.com/LiteLDev/LeviLamina (v26.60.14 client, v26.60.7 server).
+LeviLamina is distributed separately. Source and licenses at https://github.com/LiteLDev/LeviLamina (v26.10.14 client).
 
-SymbolProvider v1.3.0 | https://github.com/LiteLDev/SymbolProvider
+SymbolProvider v1.2.0 | https://github.com/LiteLDev/SymbolProvider
 
 ﻿/**
  * This file has no copyright assigned and is placed in the Public Domain.

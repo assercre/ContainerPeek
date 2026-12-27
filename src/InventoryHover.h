@@ -93,7 +93,7 @@ inline void begin(ll::event::BeforeUIRenderEvent& e,Settings& settings) {
     settings.refresh();
     if(!settings.layout.enabled) return;
     auto& c=static_cast<ContainerScreenController&>(*controller);
-    if(c.mSplitDraggingToPlace || c.mHoverTextSuppressedUntilPointerMoves) return;
+    if(c.mSplitDraggingToPlace) return;
     auto id=identity(c);
     auto const& native=c.mHoveredSlotData.get();
     bool tracked=hover.matches(id);

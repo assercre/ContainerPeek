@@ -1,10 +1,13 @@
 #pragma once
+#include <mc/entity/components/ActorUniqueIDComponent.h>
+#include <mc/world/effect/MobEffect.h>
+#include <mc/util/HudElement.h>
+#include <mc/deps/core/resource/ResourceFileSystem.h>
 #define LL_MEMORY_OPERATORS
 #include <ll/api/memory/MemoryOperators.h>
 #include <ll/api/mod/RegisterHelper.h>
 #include <ll/api/event/EventBus.h>
 #include <ll/api/event/world/ServerLevelTickEvent.h>
-#include <ll/api/network/packet/Packet.h>
 #include <mc/deps/core/utility/BinaryStream.h>
 #include <mc/world/actor/player/Player.h>
 #include <mc/world/Container.h>
@@ -29,4 +32,19 @@
 #include <mc/client/gui/CaretMeasureData.h>
 #include <mc/deps/input/RectangleArea.h>
 #include <mc/deps/core/math/Color.h>
+#include <variant>
+#include <mc/deps/minecraft_renderer/resources/UIActorOffscreenCaptureDescription.h>
+#include <mc/deps/minecraft_renderer/resources/UIThumbnailMeshOffscreenCaptureDescription.h>
+#include <mc/deps/minecraft_renderer/resources/UIMeshOffscreenCaptureDescription.h>
+#include <mc/deps/minecraft_renderer/resources/UIStructureVolumeOffscreenCaptureDescription.h>
+// The 26.20 renderer declares this variant directly in Font and MeshHelpers.
+using OffscreenCaptureDescription = std::variant<std::monostate,UIActorOffscreenCaptureDescription,
+    UIThumbnailMeshOffscreenCaptureDescription,UIMeshOffscreenCaptureDescription,UIStructureVolumeOffscreenCaptureDescription>;
+
+namespace peek {
+struct RectangleArea : ::RectangleArea {
+    RectangleArea(float left,float right,float top,float bottom)
+        : ::RectangleArea(left,top,right,bottom,false) {}
+};
+}
 #endif

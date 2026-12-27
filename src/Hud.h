@@ -357,7 +357,7 @@ class Hud {
             float top=y+4.5f*(k-size);
             TextMeasureData style{size,0.f,false,false,true,a};
             CaretMeasureData caret{-1,false};
-            ui.drawDebugText({x,x+width,top,top+12*size},std::string(text),mce::Color(color),reveal,a,style,caret);
+            ui.drawDebugText(RectangleArea{x,x+width,top,top+12*size},std::string(text),mce::Color(color),reveal,a,style,caret);
             hasText=true;
         }
         void glyph(Icon const& icon,Cell cell,float scale,bool count=true,float alpha=1.f) {
@@ -497,7 +497,7 @@ public:
             unsigned light=std::min({accent>>16,(accent>>8)&255,accent&255});
             if(light>182 && outer.w>6*k && outer.h>6*k){
                 float alpha=(light-182)*(.56f/73.f)*canvas.opacity;
-                canvas.ui.fillRectangle({outer.x+3*k,outer.x+outer.w-3*k,outer.y+3*k,outer.y+outer.h-3*k},
+                canvas.ui.fillRectangle(RectangleArea{outer.x+3*k,outer.x+outer.w-3*k,outer.y+3*k,outer.y+outer.h-3*k},
                                         mce::Color(accent),alpha);
                 canvas.hasFill=true;canvas.flushFill();
             }
@@ -519,7 +519,7 @@ public:
             float pad=3*b.k;
             active=&ui;
             ui.saveCurrentClippingRectangle();
-            ui.setClippingRectangle({b.x+pad,b.x+b.w-pad,b.y+pad,b.y+b.h-pad});
+            ui.setClippingRectangle(RectangleArea{b.x+pad,b.x+b.w-pad,b.y+pad,b.y+b.h-pad});
         }
         void finish(){
             if(active){active->restoreSavedClippingRectangle();active=nullptr;}
@@ -729,7 +729,7 @@ public:
             TextMeasureData style{size,0.f,false,false,true,align};
             CaretMeasureData caret{-1,false};
             float y=outer.y+(framed?13:11)*k-4.5f*size;
-            ui.drawDebugText({titleX+22*k,labelEnd,y,y+13*size},std::string(title),
+            ui.drawDebugText(RectangleArea{titleX+22*k,labelEnd,y,y+13*size},std::string(title),
                              mce::Color(theme?theme->title:0x3f3f3fu),canvas.reveal,align,style,caret);
             canvas.hasText=true;
             if(!heightText.empty())
@@ -810,7 +810,7 @@ public:
                     TextMeasureData style{size,0.f,false,false,true,align};
                     CaretMeasureData caret{-1,false};
                     float top=y+(height-9*size)*.5f;
-                    ui.drawDebugText({x,x+width,top,top+12*size},std::move(translated),mce::Color(color),canvas.reveal,align,style,caret);
+                    ui.drawDebugText(RectangleArea{x,x+width,top,top+12*size},std::move(translated),mce::Color(color),canvas.reveal,align,style,caret);
                     canvas.hasText=true;
                 },dashboard.plant.step(s.level,dashboard.now,smooth && l.tools.on(38)),l.tools.on(30) && extra::harvest(s));
             if(s.note() && (!below || !foundation.item))supportFallback(g,below?std::string_view(underId):std::string_view{},[&](auto... a){canvas.box(a...);});

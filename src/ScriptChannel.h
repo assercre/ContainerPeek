@@ -1,8 +1,13 @@
 #pragma once
-#include "Channel.h"
+#include "Sdk.h"
+#include "Preview.h"
+#include "PreviewStream.h"
+// LL 26.10.14 uses the negotiated ScriptMessagePacket transport only.
 #include <atomic>
 #include <ll/api/memory/Hook.h>
 #include <mc/network/packet/ScriptMessagePacket.h>
+#include <mc/network/MinecraftPacketIds.h>
+#include <mc/network/MinecraftPackets.h>
 #ifdef LL_PLAT_C
 #include <mc/client/network/ClientNetworkHandler.h>
 #else
@@ -43,15 +48,17 @@ LL_TYPE_INSTANCE_HOOK(
     }
     origin(source,packet);
 }
-inline void sendInterest(std::string data) {
-    ScriptMessagePacket{ScriptMessagePacketPayload{interest,std::move(data)}}.sendToServer();
+inline void send(std::string const& id, std::string data) {
+    auto packet=MinecraftPackets::createPacket(MinecraftPacketIds::ScriptMessagePacket);
+    if(!packet)return;
+    auto& p=static_cast<ScriptMessagePacket&>(*packet);
+    p.mMessageId.get()=id;
+    p.mMessageValue.get()=std::move(data);
+    p.sendToServer();
 }
-inline void sendView(std::string data) {
-    ScriptMessagePacket{ScriptMessagePacketPayload{view,std::move(data)}}.sendToServer();
-}
-inline void acknowledge(std::string_view protocol) {
-    ScriptMessagePacket{ScriptMessagePacketPayload{ready,std::string(protocol)}}.sendToServer();
-}
+inline void sendInterest(std::string data){ send(interest,std::move(data)); }
+inline void sendView(std::string data){ send(view,std::move(data)); }
+inline void acknowledge(std::string_view protocol){ send(ready,std::string(protocol)); }
 #else
 LL_TYPE_INSTANCE_HOOK(
     MessageHook, HookPriority::Normal, ServerNetworkHandler, &ServerNetworkHandler::$handle, void,

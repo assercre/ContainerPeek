@@ -3,7 +3,6 @@
 #include <mc/client/renderer/RenderMaterialGroup.h>
 #include <mc/client/renderer/Tessellator.h>
 #include <mc/common/client/renderer/helpers/MeshHelpers.h>
-#include <mc/deps/minecraft_renderer/resources/OffscreenCaptureDescription.h>
 #include <mc/deps/renderer/ShaderColor.h>
 #include <mc/deps/renderer/MatrixStack.h>
 #include <mc/deps/renderer/ViewportInfo.h>
@@ -74,10 +73,9 @@ struct WhiteInk {
     ~WhiteInk(){shader.color=saved;shader.dirty=true;}
 };
 inline bool whiteOutline(BaseActorRenderContext& ctx,BlockSource& region,BlockPos const& pos,
-                         Block const& block,Layout const& layout){
+                         Block const& block,Layout const& layout,Vec3 const& eye){
     AABB scratch;
     auto const& bounds=block.getBlockType().getOutline(block,region,pos,scratch);
-    Vec3 const& eye=ctx.mImpl->mCameraPosition;
     constexpr float gap=.0025f;
     Vec3 lo{bounds.min.x-eye.x-gap,bounds.min.y-eye.y-gap,bounds.min.z-eye.z-gap};
     Vec3 hi{bounds.max.x-eye.x+gap,bounds.max.y-eye.y+gap,bounds.max.z-eye.z+gap};
@@ -98,8 +96,8 @@ inline bool whiteOutline(BaseActorRenderContext& ctx,BlockSource& region,BlockPo
     if(width==1 || camera.viewMatrixStack->stack->empty() || camera.projectionMatrixStack->stack->empty())
         edges(lo,hi,lines);
     else {
-        auto const& m=*camera.viewMatrixStack->top()._m;
-        auto const& projection=*camera.projectionMatrixStack->top()._m;
+        auto const& m=*camera.viewMatrixStack->stack->back()._m;
+        auto const& projection=*camera.projectionMatrixStack->stack->back()._m;
         float height=screen.viewport.size->y;
         float scale=std::abs(projection[1][1])*height;
         ScreenStroke stroke{{m[0][0],m[1][0],m[2][0]}, {m[0][1],m[1][1],m[2][1]},

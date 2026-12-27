@@ -29,11 +29,11 @@ inline bool guiding(IClientInstance const& client){
 }
 LL_TYPE_INSTANCE_HOOK(
     BodySelection,ll::memory::HookPriority::Normal,LevelRendererPlayer,
-    &LevelRendererPlayer::renderHitSelect,void,
-    BaseActorRenderContext& context,BlockSource& region,BlockPos const& pos,bool fancy
+    &LevelRendererPlayer::_renderOutlineSelection,void,
+    BaseActorRenderContext& context,Block const& block,BlockSource& region,BlockPos const& pos
 ){
     if(!submitting && markedBed(context.mClientInstance,pos))return;
-    if(submitting || !guiding(context.mClientInstance)) origin(context,region,pos,fancy);
+    if(submitting || !guiding(context.mClientInstance)) origin(context,block,region,pos);
 }
 LL_TYPE_INSTANCE_HOOK(
     BodyCursor,ll::memory::HookPriority::Normal,HudCursorRenderer,
@@ -51,7 +51,7 @@ LL_TYPE_INSTANCE_HOOK(
 ){
     origin(context);
     IClientInstance& client=context.mClientInstance;
-    if(!guiding(client) || !context.mImpl || context.mIsRenderingOnMap)return;
+    if(!guiding(client) || context.mIsRenderingOnMap)return;
     auto* player=client.getLocalPlayer();
     if(!player || !player->isInWorld() || !player->isAlive() || !client.isInGameInputEnabled())return;
     auto view=current(client,*player);
@@ -72,7 +72,9 @@ LL_TYPE_INSTANCE_HOOK(
     if(!region.getChunkAt(pos) || markedBed(client,pos))return;
     auto const& block=region.getBlock(pos);
     if(block.isAir() || !allowGuide(style,region,*target,block.getTypeName()))return;
-    if(whiteOutline(context,region,pos,block,style)){
+    auto const& cameraEye=view.pose->eye;
+    Vec3 eye{float(cameraEye[0]),float(cameraEye[1]),float(cameraEye[2])};
+    if(whiteOutline(context,region,pos,block,style,eye)){
         outlined=true;
         return;
     }
@@ -81,7 +83,7 @@ LL_TYPE_INSTANCE_HOOK(
         Scope(){submitting=true;}
         ~Scope(){submitting=false;}
     } scope;
-    renderHitSelect(context,region,pos,true);
+    _renderOutlineSelection(context,block,region,pos);
 }
 inline bool cursor(MinecraftUIRenderContext& ui,float width,float height) {
     float x=width*.5f,y=height*.5f;

@@ -154,7 +154,7 @@ inline void townInfo(Actor& a,BlockSource& r,ExtraData& e,uint64_t f,bool showCh
     }
     auto d=a.getEntityContext().tryGetComponent<DwellerComponent>();
     auto* manager=r.getDimension().mVillageManager.get();
-    if(!manager || !d || !a.hasUniqueID())return;
+    if(!manager || !d || !a.getEntityContext().tryGetComponent<ActorUniqueIDComponent>())return;
     auto const& towns=manager->mVillages.get();
     auto found=towns.find(d->mDwellingUniqueID.get());
     if(found==towns.end() || !found->second){
@@ -355,7 +355,7 @@ inline std::string garden(BlockSource& r,BlockPos pos,ExtraData& e,uint64_t f,bo
         if(!enabled(f,34))return {};
         auto honey=value(block,"honey_level");
         if(honey>=0 && honey<=5)e.add(34,"蜂蜜 "+to_string(honey)+"/5"+(honey==5?" · 可采收":""));
-        if(owning)if(auto a=r.getBlockEntity(pos);a && a->getType()==BlockActorType::Beehive){
+        if(owning)if(auto a=r.getBlockEntity(pos);a && tileType(*a)==BlockActorType::Beehive){
             auto const& bees=static_cast<BeehiveBlockActor const&>(*a).mOccupants.get();
             e.add(34,"巢内蜜蜂 "+to_string(bees.size()));
         }
@@ -377,7 +377,7 @@ inline std::string garden(BlockSource& r,BlockPos pos,ExtraData& e,uint64_t f,bo
         }
         BlockPos up{tip.x,tip.y+1,tip.z};
         if(enabled(f,31)){
-            auto light=r.getBrightnessPair(tip);
+            auto light=r.getLightColor(tip,Brightness::MIN());
             int sky=int(light.sky->mValue)-int(r.getDimension().mSkyDarken->mValue);
             int level=std::max(sky,int(light.block->mValue));
             bool needs=key=="wheat" || key=="carrots" || key=="potatoes" || key=="beetroot" ||
