@@ -1,7 +1,7 @@
 #pragma once
 #include "Flight.h"
 #include <mc/client/game/IClientInstance.h>
-#include <mc/client/options/IOptionRegistry.h>
+#include <mc/client/options/IOptions.h>
 #include <mc/client/player/LocalPlayer.h>
 #include <mc/deps/ecs/gamerefs_entity/EntityContext.h>
 #include <mc/deps/minecraft_camera/components/ActiveCameraComponent.h>

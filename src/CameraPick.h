@@ -62,7 +62,7 @@ inline Sight trace(BlockSource& region,Actor const* viewer,Pose const& pose,doub
     Vec3 lo{std::min(from.x,end.x)-1,std::min(from.y,end.y)-1,std::min(from.z,end.z)-1};
     Vec3 hi{std::max(from.x,end.x)+1,std::max(from.y,end.y)+1,std::max(from.z,end.z)+1};
     for(Actor* a:region.fetchEntities(viewer,AABB{lo,hi},true,false)){
-        if(!a || a->mRemoved || !a->hasRuntimeID())continue;
+        if(!a || a->mRemoved || !a->getEntityContext().tryGetComponent<RuntimeIDComponent>())continue;
         auto hit=a->getAABB().clip(from,end);
         if(!hit.mIsHit)continue;
         double d=distance(ray.eye,point(hit.mPos));

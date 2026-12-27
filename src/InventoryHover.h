@@ -1,4 +1,6 @@
 #pragma once
+#include <mc/client/gui/screens/ScreenController.h>
+#include <mc/client/gui/screens/controllers/ContainerScreenController.h>
 #include "Panel.h"
 
 namespace peek::inventoryTip {
@@ -51,11 +53,6 @@ LL_TYPE_INSTANCE_HOOK(ContainerEnter,ll::memory::HookPriority::Normal,ContainerS
     if(active.load(std::memory_order_relaxed)) hover.enter(identity(*this),group,index);
     return origin(group,index);
 }
-LL_TYPE_INSTANCE_HOOK(InventoryEnter,ll::memory::HookPriority::Normal,CraftingScreenController,
-    &CraftingScreenController::$_onContainerSlotHovered,::ui::ViewRequest,std::string const& group,int index) {
-    if(active.load(std::memory_order_relaxed)) hover.enter(identity(*this),group,index);
-    return origin(group,index);
-}
 LL_TYPE_INSTANCE_HOOK(ContainerLeave,ll::memory::HookPriority::Normal,ContainerScreenController,
     &ContainerScreenController::$_onContainerSlotUnhovered,::ui::ViewRequest,std::string const& group,int index) {
     hover.leave(identity(*this),group,index);
@@ -69,17 +66,6 @@ LL_TYPE_INSTANCE_HOOK(ScreenLeave,ll::memory::HookPriority::Normal,ContainerScre
 }
 // Only replace the native tooltip for the slot read on this very frame.
 // With Lamium, a different item, or no usable data, leave the game untouched.
-LL_TYPE_INSTANCE_HOOK(Tooltip,ll::memory::HookPriority::Normal,HoverTextRenderer,
-    &HoverTextRenderer::$render,void,MinecraftUIRenderContext& ui,IClientInstance& client,UIControl& owner,int pass) {
-    if(active.load(std::memory_order_relaxed) && frame.slot && (!mContent->empty() || !mFormattedContent->empty())) {
-        frame.replaced=true;
-        if(std::isfinite(mCursorPosition->x) && std::isfinite(mCursorPosition->y) &&
-           (mCursorPosition->x>0 || mCursorPosition->y>0))
-            frame.cursor={mCursorPosition->x,mCursorPosition->y};
-        return;
-    }
-    origin(ui,client,owner,pass);
-}
 inline void reset() {frame={};hover={};}
 inline void begin(ll::event::BeforeUIRenderEvent& e,Settings& settings) {
     frame={};
@@ -93,7 +79,7 @@ inline void begin(ll::event::BeforeUIRenderEvent& e,Settings& settings) {
     settings.refresh();
     if(!settings.layout.enabled) return;
     auto& c=static_cast<ContainerScreenController&>(*controller);
-    if(c.mSplitDraggingToPlace || c.mHoverTextSuppressedUntilPointerMoves) return;
+    if(c.mSplitDraggingToPlace) return;
     auto id=identity(c);
     auto const& native=c.mHoveredSlotData.get();
     bool tracked=hover.matches(id);
@@ -132,9 +118,9 @@ inline unsigned finish(ll::event::AfterUIRenderEvent& e,Hud& cache) {
 }
 struct Entry {int(*attach)(bool);bool(*detach)(bool);};
 inline Entry hooks[]={
-    {ContainerEnter::hook,ContainerEnter::unhook},{InventoryEnter::hook,InventoryEnter::unhook},
+    {ContainerEnter::hook,ContainerEnter::unhook},
     {ContainerLeave::hook,ContainerLeave::unhook},{ScreenLeave::hook,ScreenLeave::unhook},
-    {Tooltip::hook,Tooltip::unhook}
+
 };
 inline void stop() {
     active.store(false);

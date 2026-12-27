@@ -3,7 +3,7 @@
 #include "Vanilla.h"
 #include <mc/client/renderer/BaseActorRenderContext.h>
 #include <mc/client/gui/controls/renderers/HudCursorRenderer.h>
-#include "WhiteOutline.h"
+
 #include "VillageLine.h"
 
 namespace peek::camera {
@@ -26,62 +26,6 @@ inline bool allowGuide(Layout const& l,BlockSource& region,Target t,std::string_
 inline thread_local bool submitting=false;
 inline bool guiding(IClientInstance const& client){
     return guideOwner.load(std::memory_order_relaxed)==&client;
-}
-LL_TYPE_INSTANCE_HOOK(
-    BodySelection,ll::memory::HookPriority::Normal,LevelRendererPlayer,
-    &LevelRendererPlayer::renderHitSelect,void,
-    BaseActorRenderContext& context,BlockSource& region,BlockPos const& pos,bool fancy
-){
-    if(!submitting && markedBed(context.mClientInstance,pos))return;
-    if(submitting || !guiding(context.mClientInstance)) origin(context,region,pos,fancy);
-}
-LL_TYPE_INSTANCE_HOOK(
-    BodyCursor,ll::memory::HookPriority::Normal,HudCursorRenderer,
-    &HudCursorRenderer::$render,void,
-    MinecraftUIRenderContext& ui,IClientInstance& client,UIControl& control,int pass
-){
-    // Inverting the destination twice would make a crosshair disappear.
-    if(!guiding(client))origin(ui,client,control,pass);
-}
-// The body may be looking at air, in which case the game never schedules
-// renderHitSelect. Draw in the normal 3D world pass even in that case.
-LL_TYPE_INSTANCE_HOOK(
-    WorldSelection,ll::memory::HookPriority::Normal,LevelRendererPlayer,
-    &LevelRendererPlayer::$renderEntityEffects,void,BaseActorRenderContext& context
-){
-    origin(context);
-    IClientInstance& client=context.mClientInstance;
-    if(!guiding(client) || !context.mImpl || context.mIsRenderingOnMap)return;
-    auto* player=client.getLocalPlayer();
-    if(!player || !player->isInWorld() || !player->isAlive() || !client.isInGameInputEnabled())return;
-    auto view=current(client,*player);
-    if(!view.pose || view.selected)return;
-    auto ray=worldPick(*player,*view.pose,view.when);
-    Layout style;
-    {
-        std::lock_guard lock(frameMutex);
-        if(frame.owner!=&client || frame.when!=view.when || frame.selected)return;
-        frame.selected=ray;
-        if(!guideLayout.outlineEnabled || !ray.direct || entityTarget(*ray.direct))return;
-        style=guideLayout;
-    }
-    auto& region=player->getDimensionBlockSource();
-    // The camera traversal has already resolved the chest seam.
-    auto target=ray.direct;
-    BlockPos pos{target->x,target->y,target->z};
-    if(!region.getChunkAt(pos) || markedBed(client,pos))return;
-    auto const& block=region.getBlock(pos);
-    if(block.isAir() || !allowGuide(style,region,*target,block.getTypeName()))return;
-    if(whiteOutline(context,region,pos,block,style)){
-        outlined=true;
-        return;
-    }
-    // Keep the vanilla outline if the pack has no selection material.
-    struct Scope {
-        Scope(){submitting=true;}
-        ~Scope(){submitting=false;}
-    } scope;
-    renderHitSelect(context,region,pos,true);
 }
 inline bool cursor(MinecraftUIRenderContext& ui,float width,float height) {
     float x=width*.5f,y=height*.5f;

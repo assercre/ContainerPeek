@@ -1,10 +1,16 @@
 #pragma once
+#include <mc/world/actor/provider/ActorAttribute.h>
+#include <mc/entity/components/RuntimeIDComponent.h>
+#include <mc/world/containers/ContainerRegistry.h>
+#include <mc/entity/components/ActorUniqueIDComponent.h>
+#include <mc/world/effect/MobEffect.h>
+#include <mc/util/HudElement.h>
+#include <mc/deps/core/resource/ResourceFileSystem.h>
 #define LL_MEMORY_OPERATORS
 #include <ll/api/memory/MemoryOperators.h>
 #include <ll/api/mod/RegisterHelper.h>
 #include <ll/api/event/EventBus.h>
-#include <ll/api/event/world/ServerLevelTickEvent.h>
-#include <ll/api/network/packet/Packet.h>
+#include <ll/api/event/world/LevelTickEvent.h>
 #include <mc/deps/core/utility/BinaryStream.h>
 #include <mc/world/actor/player/Player.h>
 #include <mc/world/Container.h>
@@ -13,7 +19,7 @@
 #include <mc/world/level/block/actor/ChestBlockActor.h>
 #include <mc/world/phys/HitResult.h>
 #include <mc/legacy/ActorUniqueID.h>
-#include <mc/deps/nbt/CompoundTag.h>
+#include <mc/nbt/CompoundTag.h>
 #include <mc/world/item/ItemInstance.h>
 #include <nlohmann/json.hpp>
 #include <fstream>

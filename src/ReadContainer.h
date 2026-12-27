@@ -30,7 +30,7 @@
 #include "ReadVillage.h"
 #include "ReadMob.h"
 #include <mc/world/item/Item.h>
-#include <mc/deps/nbt/CompoundTagVariant.h>
+#include <mc/nbt/CompoundTagVariant.h>
 
 namespace peek {
 inline Target asTarget(Player const& p, BlockPos const& b) {
@@ -137,7 +137,7 @@ inline bool readBundle(Level& level,CompoundTag const& tag,Slot& out,int depth,N
     FullContainerName name{};
     name.mName=ContainerEnumName::DynamicContainer;
     name.mDynamicId.get()=uint32_t(int(it->second));
-    auto registry=level.getContainerRegistryAccess();
+    auto const& registry=level.mContainerRegistry.get();
     auto storage=registry->getBackingContainer(name);
     if(!storage)return false;
     auto const& data=static_cast<Container const&>(*storage);
@@ -220,7 +220,7 @@ inline Slot displaySlot(ItemStackBase const& s) {
 inline std::optional<Preview> displayedItems(BlockSource const& region,Target target) {
     auto const* actor=liveActor(region,{target.x,target.y,target.z});
     if(!actor) return {};
-    auto type=actor->getType();
+    auto type=tileType(*actor);
     if(type==BlockActorType::Shelf) {
         auto const& shelf=static_cast<ShelfBlockActor const&>(*actor);
         if(shelf.getContainerSize()!=3) return {};
@@ -252,7 +252,7 @@ inline bool supported(BlockActorType type) {
         case T::Hopper: case T::BrewingStand: case T::Furnace:
         case T::BlastFurnace: case T::Smoker: case T::ChiseledBookshelf:
         case T::Jukebox: case T::Lectern: case T::DecoratedPot: case T::Beacon:
-        case T::DataDriven: case T::ItemFrame: case T::GlowItemFrame:
+        case T::ItemFrame: case T::GlowItemFrame:
         case T::EnderChest: case T::Campfire: case T::FlowerPot: case T::Shelf:
         case T::Cauldron: case T::ChemistryTable: case T::BrushableBlock: return true;
         default: return false;
@@ -260,7 +260,7 @@ inline bool supported(BlockActorType type) {
 }
 inline bool pendingLoot(BlockActor const& a) {
     using T=BlockActorType;
-    switch(a.getType()) {
+    switch(tileType(a)) {
         case T::Chest: case T::BarrelBlock: case T::ShulkerBox:
         case T::Dispenser: case T::Dropper: case T::Crafter:
         case T::DecoratedPot: case T::Jukebox: case T::BrushableBlock:
@@ -269,10 +269,9 @@ inline bool pendingLoot(BlockActor const& a) {
     }
 }
 inline Container const* inventory(BlockActor const& actor) {
-    if (actor.getType()==BlockActorType::DecoratedPot) return &static_cast<DecoratedPotBlockActor const&>(actor);
-    if (actor.getType()==BlockActorType::BrushableBlock) return &static_cast<BrushableBlockActor const&>(actor);
-    auto main=actor._getMainComponent();
-    return main ? main->getContainer() : nullptr;
+    if (tileType(actor)==BlockActorType::DecoratedPot) return &static_cast<DecoratedPotBlockActor const&>(actor);
+    if (tileType(actor)==BlockActorType::BrushableBlock) return &static_cast<BrushableBlockActor const&>(actor);
+    return actor.getContainer();
 }
 inline Slot worldSlot(Level& level,ItemStackBase const& stack,bool details=true) {
     if(!stack.mCount || !stack.mItem || stack.isNull())return {};
@@ -371,24 +370,20 @@ inline CompoundTag const* blockStates(Block const& block) {
 // fallbacks never infer an empty inventory from a missing slot packet.
 template<bool Owning>
 inline std::optional<Preview> publicStatus(Level* world,BlockSource& region,Target const& target,BlockPos const& pos,BlockActor const* actor,bool progress,Block const* sampled=nullptr) {
-    if(actor && actor->getType()==BlockActorType::Music) {
+    if(actor && tileType(*actor)==BlockActorType::Music) {
         auto const& note=static_cast<NoteBlockActor const&>(*actor);
         auto pitch=unsigned(note.mNote);
         if(pitch>24)return {};
-        using Instrument=SharedTypes::v1_26_20::NoteBlockInstrument;
-        static_assert(unsigned(Instrument::Harp)==0 && unsigned(Instrument::Bell)==6 &&
-                      unsigned(Instrument::Chime)==8 && unsigned(Instrument::CowBell)==11 &&
-                      unsigned(Instrument::Pling)==15 && unsigned(Instrument::Trumpet)==16 &&
-                      unsigned(Instrument::Zombie)==20 && unsigned(Instrument::None)==26);
-        // Read the engine's chosen instrument, including custom blocks and
-        // head overrides. Neither tuning nor triggering the block is necessary.
-        auto instrument=NoteBlockActor::getInstrument(region,pos).value_or(Instrument::None);
+        auto kind=NoteBlockActor::getInstrument(region,pos);
+        // Early SDK has no copper trumpet family at slots 16..19.
+        unsigned instrument=kind?unsigned(*kind):22;
+        if(instrument>=16)instrument+=4;
         Preview p{target,false,{}};
         p.info=BlockInfo{InfoKind::Note,uint8_t(pitch),uint8_t(instrument)};
         if(!p.info->valid(0))return {};
         return p;
     }
-    if((progress && (!actor || actor->getType()==BlockActorType::Cauldron)) || (actor && actor->getType()==BlockActorType::Beacon)) {
+    if((progress && (!actor || tileType(*actor)==BlockActorType::Cauldron)) || (actor && tileType(*actor)==BlockActorType::Beacon)) {
         auto const& block=sampled?*sampled:region.getBlock(pos);
         std::string_view id=block.getTypeName();
         if(id.starts_with("minecraft:")) id.remove_prefix(10);
@@ -407,13 +402,13 @@ inline std::optional<Preview> publicStatus(Level* world,BlockSource& region,Targ
             auto liquid=tagText(*states,"cauldron_liquid",24);
             if(id=="lava_cauldron") liquid="lava";
             if(id=="powder_snow_cauldron") liquid="powder_snow";
-            if(actor && actor->getType()==BlockActorType::Cauldron) {
+            if(actor && tileType(*actor)==BlockActorType::Cauldron) {
                 auto const& c=static_cast<CauldronBlockActor const&>(*actor);
                 p.info=cauldron(fill,liquid,c.mPotionId,int(c.mPotionType),c.mHasCustomColor,c.mCustomColor);
             } else p.info=cauldron(fill,liquid,-1,-1,false,0);
             return p;
         }
-        if(actor && actor->getType()==BlockActorType::Beacon) {
+        if(actor && tileType(*actor)==BlockActorType::Beacon) {
             auto const& b=static_cast<BeaconBlockActor const&>(*actor);
             p.info=beaconInfo(b.mNumLevels,b.mPrimaryEffectId,b.mSecondaryEffectId);
             if constexpr(!Owning)return p;
@@ -447,7 +442,7 @@ inline BlockInfo pumpkinEstimate(BlockSource& region,BlockPos const& pos,int sta
         if(name=="randomtickspeed" || name=="randomTickSpeed" || name=="random_tick_speed")
             if(auto n=std::get_if<int>(&rule.mValue.get());n && *n>=0)speed=*n;
     }
-    auto light=region.getBrightnessPair(pos);
+    auto light=region.getLightColor(pos,Brightness::MIN());
     int sky=int(light.sky->mValue)-int(region.getDimension().mSkyDarken->mValue);
     return patch.status(stage,std::max(sky,int(light.block->mValue)),speed);
 }
@@ -526,7 +521,7 @@ inline std::optional<BlockInfo> animalData(Actor& actor,bool owning){
     // The client-side component may be initialized with a species default,
     // even for a nearly grown animal. Read ticks only on the owning thread.
     if(baby && owning)if(auto age=actor.getEntityContext().tryGetComponent<AgeableComponent>())
-        return animalStage(true,age->mAge,age->mGrowthPaused);
+        return animalStage(true,age->mAge,false);
     return animalStage(baby);
 }
 // A dedicated server must explicitly confirm the live channel before
@@ -543,7 +538,7 @@ inline std::optional<Preview> inspectBlock(Level& level, BlockSource& region, Ta
     auto const& block=region.getBlock(pos);
     auto const* actor=liveActor(region,pos,block);
     if(info)if(auto card=publicStatus<true>(&level,region,target,pos,actor,true,&block))return card;
-    if (!actor || !supported(actor->getType())) {
+    if (!actor || !supported(tileType(*actor))) {
         if(machinesEnabled)if(auto status=machines::read<true>(region,pos,actor);!status.summary.empty()){
             Preview p{target,false,{}};
             p.machine=std::move(status);
@@ -553,19 +548,19 @@ inline std::optional<Preview> inspectBlock(Level& level, BlockSource& region, Ta
         return {};
     }
     using Type=BlockActorType;
-    if(actor->getType()==Type::ItemFrame || actor->getType()==Type::GlowItemFrame) {
+    if(tileType(*actor)==Type::ItemFrame || tileType(*actor)==Type::GlowItemFrame) {
         auto const& frame=static_cast<ItemFrameBlockActor const&>(*actor);
         auto slot=worldSlot(level,frame.mItem.get());
         if(!slot.count) return {};
         return Preview{target,false,{std::move(slot)}};
     }
-    if(actor->getType()==Type::Campfire) {
+    if(tileType(*actor)==Type::Campfire) {
         Preview p{target,false,{}};
         for(auto const& item:static_cast<CampfireBlockActor const&>(*actor).mCookingItem)
             p.slots.push_back(worldSlot(level,item.get()));
         return p;
     }
-    if(actor->getType()==Type::FlowerPot) {
+    if(tileType(*actor)==Type::FlowerPot) {
         auto plant=static_cast<FlowerPotBlockActor const&>(*actor).mPlant;
         Preview p{target,false,std::vector<Slot>(1)};
         if(plant && validId(plant->getTypeName())) p.slots[0]={std::string(plant->getTypeName()),1};
@@ -573,7 +568,7 @@ inline std::optional<Preview> inspectBlock(Level& level, BlockSource& region, Ta
     }
     BlockActor const* other=nullptr;
     std::optional<Target> mate;
-    if (actor->getType()==BlockActorType::Chest) {
+    if (tileType(*actor)==BlockActorType::Chest) {
         auto chest=static_cast<ChestBlockActor const*>(actor);
         if (chest->mLargeChestPaired) {
             auto pair=livePartner(region,*chest);
@@ -586,7 +581,7 @@ inline std::optional<Preview> inspectBlock(Level& level, BlockSource& region, Ta
         }
     }
     Container const* first=nullptr;
-    if(actor->getType()==Type::EnderChest) {
+    if(tileType(*actor)==Type::EnderChest) {
         if(!viewer) return {};
         auto own=viewer->getEnderChestContainer();
         if(own) first=&*own;
@@ -607,8 +602,8 @@ inline std::optional<Preview> inspectBlock(Level& level, BlockSource& region, Ta
         p.extra.signal=p.machine.power.value;
     }
     if (n==54) p.mate=mate;
-    if (n==3 && (actor->getType()==Type::Furnace || actor->getType()==Type::BlastFurnace ||
-                 actor->getType()==Type::Smoker)) {
+    if (n==3 && (tileType(*actor)==Type::Furnace || tileType(*actor)==Type::BlastFurnace ||
+                 tileType(*actor)==Type::Smoker)) {
         auto const& f=static_cast<FurnaceBlockActor const&>(*actor);
         p.furnace=furnaceState(f.mLitTime,f.mLitDuration,f.mCookingProgress,f.mBurnInterval);
     }
@@ -617,7 +612,7 @@ inline std::optional<Preview> inspectBlock(Level& level, BlockSource& region, Ta
         ItemStack const& s=(second && i>=27) ? second->getItem(i-27) : first->getItem(i);
         p.slots[i]=worldSlot(level,s,details.wants(i));
     }
-    if (actor->getType()==Type::Shelf && std::none_of(p.slots.begin(),p.slots.end(),
+    if (tileType(*actor)==Type::Shelf && std::none_of(p.slots.begin(),p.slots.end(),
         [](Slot const& s){return s.count!=0;})) return {};
     return p;
 }

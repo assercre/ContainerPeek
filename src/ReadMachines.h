@@ -28,7 +28,7 @@ inline void addBreedInfo(Actor& a,MachineInfo& info){
         if(c->mLoveTimer<=0 && c->mBreedCooldown<=0){
             if(auto def=c->mStaticData){
                 if((def->mTame && !a.isTame() && !a.getStatusFlag(ActorFlags::Tamed)) ||
-                   (def->mRequireFullHealth && a.getHealth()<a.getMaxHealth()))return;
+                   (def->mRequireFullHealth && ActorAttribute::getHealth(a.getEntityContext())<a.getMaxHealth()))return;
             }
         }
         machines::breed(info,c->mLoveTimer,c->mBreedCooldown,c->mBreedCooldownTime);
@@ -93,7 +93,7 @@ inline MachineInfo read(BlockSource& region,BlockPos const& pos,BlockActor const
     if(id=="powered_comparator" || id=="unpowered_comparator"){
         int out=-1,rear=-1,side=-1;
         if constexpr(Owning){
-            if(actor && actor->getType()==T::Comparator)out=static_cast<ComparatorBlockActor const&>(*actor).mOutput;
+            if(actor && tileType(*actor)==T::Comparator)out=static_cast<ComparatorBlockActor const&>(*actor).mOutput;
             if(auto c=circuit<ComparatorCapacitor>(region,pos,CircuitComponentType::ComparatorCapacitor)){
                 rear=c->mRearStrength;
                 side=c->mSideStrengths;
@@ -107,28 +107,28 @@ inline MachineInfo read(BlockSource& region,BlockPos const& pos,BlockActor const
     }
     if(id=="hopper"){
         int cool=-1,move=-1;
-        if constexpr(Owning)if(actor && actor->getType()==T::Hopper){
+        if constexpr(Owning)if(actor && tileType(*actor)==T::Hopper){
             auto const& h=static_cast<HopperBlockActor const&>(*actor);
             cool=std::max(0,h.mCooldownTime);
-            move=std::max(0,h.mMoveCooldownTime);
+            move=cool;
         }
         return powered(hopper(value("toggle_bit"),cool,move),magnitude);
     }
     if(id=="crafter"){
         int mask=-1;
-        if constexpr(Owning)if(actor && actor->getType()==T::Crafter)
+        if constexpr(Owning)if(actor && tileType(*actor)==T::Crafter)
             mask=int(static_cast<CrafterBlockActor const&>(*actor).mDisabledSlots->to_ulong());
         return powered(crafter(value("triggered_bit"),value("crafting"),mask),magnitude);
     }
     if(port!=Connector::None)return electric(id,magnitude,value);
     if(id=="bee_nest" || id=="beehive"){
         int bees=-1;
-        if constexpr(Owning)if(actor && actor->getType()==T::Beehive)
+        if constexpr(Owning)if(actor && tileType(*actor)==T::Beehive)
             bees=int(static_cast<BeehiveBlockActor const&>(*actor).mOccupants->size());
         return hive(id=="bee_nest",value("honey_level"),bees);
     }
     if(!actor)return {};
-    if(actor->getType()==T::MobSpawner && id=="mob_spawner"){
+    if(tileType(*actor)==T::MobSpawner && id=="mob_spawner"){
         // The client has a display mob, not the simulation countdown.
         auto const& base=static_cast<MobSpawnerBlockActor const&>(*actor).mSpawner;
         if(!base)return {};
@@ -138,11 +138,11 @@ inline MachineInfo read(BlockSource& region,BlockPos const& pos,BlockActor const
         return spawner(name,-1,false);
     }
     if constexpr(Owning){
-        if(actor->getType()==T::Furnace || actor->getType()==T::BlastFurnace || actor->getType()==T::Smoker){
+        if(tileType(*actor)==T::Furnace || tileType(*actor)==T::BlastFurnace || tileType(*actor)==T::Smoker){
             auto const& f=static_cast<FurnaceBlockActor const&>(*actor);
             return furnace(f.mLitTime,f.mLitDuration,f.mCookingProgress,f.mBurnInterval);
         }
-        if(actor->getType()==T::BrewingStand){
+        if(tileType(*actor)==T::BrewingStand){
             auto const& b=static_cast<BrewingStandBlockActor const&>(*actor);
             return brew(b.mBrewTime,b.mFuelAmount,b.mFuelTotal);
         }

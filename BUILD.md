@@ -1,10 +1,10 @@
-# 构建 ContainerPeek 2.0.0 · 1.26.60
+# 构建 ContainerPeek 2.0.0 · 1.21.124
 
 [简体中文](README.md) · [English](README.en.md)
 
-此标签针对 Windows x64，个人端依赖 LeviLamina 26.60.14，服务端依赖 26.60.7。其他游戏版本请从 README 表格中选择匹配的源码标签。模组内部版本均为 2.0.0，lip 清单版本为 2.0.0。
+此标签针对 Windows x64，个人端依赖 LeviLamina 1.8.0-rc.2，服务端依赖 1.8.0-rc.2。其他游戏版本请从 README 表格中选择匹配的源码标签。模组内部版本均为 2.0.0，lip 清单版本为 2.0.0-mc1.21.124。
 
-在 Windows 上安装 Python 3.11 或更新版本、Visual Studio 2022 C++ 生成工具、Clang-cl 和 Windows SDK。将 BEDROCK_CLIENT 与 BEDROCK_SERVER 分别指向已有匹配加载器的实例根目录。个人端应有 mods/LeviLamina，服务端应有 mods/LeviLamina，各自提供该版本的 bedrock_runtime_data。
+在 Windows 上安装 Python 3.11 或更新版本、Visual Studio 2022 C++ 生成工具、Clang-cl 和 Windows SDK。将 BEDROCK_CLIENT 与 BEDROCK_SERVER 分别指向已有匹配加载器的实例根目录。个人端应有 mods/LeviLamina，服务端应有 plugins/LeviLamina，各自提供该版本的 bedrock_runtime_data。
 
 Use the Git tag that matches the game. Set the two environment variables to the corresponding instance roots. Run only the command for the side you need. The last command packages both compiled DLLs.
 

@@ -91,7 +91,6 @@ inline bool fresh(uint64_t now,uint64_t last,std::chrono::steady_clock::duration
 #include <mc/entity/components_json_legacy/EconomyTradeableComponent.h>
 #include <mc/entity/definitions/BreedableDefinition.h>
 #include "ReadMobFacts.h"
-#include <mc/world/actor/ActorDefinitionBreedItem.h>
 #include <mc/world/actor/ActorDataIDs.h>
 #include <mc/world/effect/MobEffectInstance.h>
 #include <mc/world/item/trading/MerchantRecipe.h>
@@ -154,7 +153,7 @@ inline void townInfo(Actor& a,BlockSource& r,ExtraData& e,uint64_t f,bool showCh
     }
     auto d=a.getEntityContext().tryGetComponent<DwellerComponent>();
     auto* manager=r.getDimension().mVillageManager.get();
-    if(!manager || !d || !a.hasUniqueID())return;
+    if(!manager || !d || !a.getEntityContext().tryGetComponent<ActorUniqueIDComponent>())return;
     auto const& towns=manager->mVillages.get();
     auto found=towns.find(d->mDwellingUniqueID.get());
     if(found==towns.end() || !found->second){
@@ -263,18 +262,18 @@ inline void living(Actor& a,ExtraData& e,uint64_t f){
     if(enabled(f,26))if(auto breed=ctx.tryGetComponent<BreedableComponent>()){
         if(auto def=breed->mStaticData){
             if(def->mTame)e.add(26,(a.isTame() || a.getStatusFlag(ActorFlags::Tamed))?"已驯服":"需驯服");
-            if(def->mRequireFullHealth && a.getHealth()<a.getMaxHealth())e.add(26,"需满血");
+            if(def->mRequireFullHealth && ActorAttribute::getHealth(a.getEntityContext())<a.getMaxHealth())e.add(26,"需满血");
             size_t seen=0;
             for(auto const& ref:def->mBreedItems.get()){
                 if(++seen>scanLimit || e.lines.size()>=e.maxLines()){e.partial();break;}
-                if(!ref.mItemDescriptor->mImpl.get())continue;
-                auto name=compactId(ref.mItemDescriptor->getRawNameId());
+                if(!ref.mImpl.get())continue;
+                auto name=compactId(ref.getRawNameId());
                 if(!name.empty() && name!="…" && name!="?")e.add(26,"繁殖食物 "+name);
             }
         }
     }
     if(enabled(f,26))if(auto diet=breeding::lookup(a.getTypeName()))
-        breeding::hints(e,diet,a.isTame() || a.getStatusFlag(ActorFlags::Tamed),a.getHealth()>=a.getMaxHealth());
+        breeding::hints(e,diet,a.isTame() || a.getStatusFlag(ActorFlags::Tamed),ActorAttribute::getHealth(a.getEntityContext())>=a.getMaxHealth());
     if(enabled(f,27))if(auto effects=ctx.tryGetComponent<MobEffectsComponent>())
         effectRows(e,effects->mMobEffects.get());
     if(!handUser(a.getTypeName()))return;
@@ -355,7 +354,7 @@ inline std::string garden(BlockSource& r,BlockPos pos,ExtraData& e,uint64_t f,bo
         if(!enabled(f,34))return {};
         auto honey=value(block,"honey_level");
         if(honey>=0 && honey<=5)e.add(34,"蜂蜜 "+to_string(honey)+"/5"+(honey==5?" · 可采收":""));
-        if(owning)if(auto a=r.getBlockEntity(pos);a && a->getType()==BlockActorType::Beehive){
+        if(owning)if(auto a=r.getBlockEntity(pos);a && tileType(*a)==BlockActorType::Beehive){
             auto const& bees=static_cast<BeehiveBlockActor const&>(*a).mOccupants.get();
             e.add(34,"巢内蜜蜂 "+to_string(bees.size()));
         }
@@ -377,7 +376,7 @@ inline std::string garden(BlockSource& r,BlockPos pos,ExtraData& e,uint64_t f,bo
         }
         BlockPos up{tip.x,tip.y+1,tip.z};
         if(enabled(f,31)){
-            auto light=r.getBrightnessPair(tip);
+            auto light=r.getLightColor(tip,Brightness::MIN());
             int sky=int(light.sky->mValue)-int(r.getDimension().mSkyDarken->mValue);
             int level=std::max(sky,int(light.block->mValue));
             bool needs=key=="wheat" || key=="carrots" || key=="potatoes" || key=="beetroot" ||
@@ -454,7 +453,7 @@ inline void collect(Player& player,Target t,std::optional<Preview>& p,uint64_t f
     if(!entity && (f & (bit(36)-bit(31))))title=garden(region,{t.x,t.y,t.z},e,f,owning);
     if(runtime && (f & (bit(30)-bit(20)))){
         auto a=player.getLevel().getRuntimeEntity(ActorRuntimeID{runtime},false);
-        if(a && a->isInWorld() && !a->isPlayer() && a->isAlive() && a->hasType(ActorType::Mob) &&
+        if(a && a->isInWorld() && !a->isPlayer() && a->isAlive() && a->hasCategory(ActorCategory::Mob) &&
            a->getRuntimeID().rawID==runtime && int(a->getDimensionId())==t.dim){
             auto id=types::base(a->getTypeName());
             if(entity && owning && id!="armor_stand")livestock::ownerFacts(*a,id,e);

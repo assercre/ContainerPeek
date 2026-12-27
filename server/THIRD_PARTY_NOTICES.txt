@@ -1,8 +1,8 @@
 ContainerPeek | Third-party notices
 
-LeviLamina is distributed separately. Source and licenses at https://github.com/LiteLDev/LeviLamina (v26.60.14 client, v26.60.7 server).
+LeviLamina is distributed separately. Source and licenses at https://github.com/LiteLDev/LeviLamina (v1.8.0-rc.2 server).
 
-SymbolProvider v1.3.0 | https://github.com/LiteLDev/SymbolProvider
+SymbolProvider v1.2.0 | https://github.com/LiteLDev/SymbolProvider
 
 ﻿/**
  * This file has no copyright assigned and is placed in the Public Domain.
@@ -14,7 +14,7 @@ SymbolProvider v1.3.0 | https://github.com/LiteLDev/SymbolProvider
  *
  * Modified By BDSLiteloader Developers in ordered to support SymDB
 
-LeviLamina-26.60.14 | COPYING.LESSER
+LeviLamina-1.8.0-rc.2 | COPYING.LESSER
 
                    GNU LESSER GENERAL PUBLIC LICENSE
                        Version 3, 29 June 2007
@@ -183,7 +183,7 @@ permanent authorization for you to choose that version for the
 Library.
 
 
-LeviLamina-26.60.14 | COPYING
+LeviLamina-1.8.0-rc.2 | COPYING
 
                     GNU GENERAL PUBLIC LICENSE
                        Version 3, 29 June 2007
@@ -1174,11 +1174,11 @@ it freely, subject to the following restrictions:
    source distribution.
 
 
-entt-4.0.0 | LICENSE
+entt-3.14.0 | LICENSE
 
 The MIT License (MIT)
 
-Copyright (c) 2017-2026 Michele Caini, author of EnTT
+Copyright (c) 2017-2024 Michele Caini, author of EnTT
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -1197,7 +1197,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
 
 expected-lite-0.8.0 | LICENSE.txt
 

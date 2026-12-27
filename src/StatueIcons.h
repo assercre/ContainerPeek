@@ -193,7 +193,7 @@ inline void paint(MinecraftUIRenderContext& ui,Anchor anchor,bool redrawCounts) 
             ui.flushImages(mce::Color{1,1,1,1},1.f,HashedString{"ui_fillColor"});
             rc.mItemRenderer.renderGuiItemNew(rc,model,0,x,y,false,1.f,1.f,1.f,0);
             if(redrawCounts && s.count>1) {
-                TextMeasureData style{1.f,0.f,true,false,true,ui::TextAlignment::Right};
+                TextMeasureData style{1.f,0.f,true,false,true};
                 CaretMeasureData caret{-1,false};
                 ui.drawDebugText(RectangleArea{x-1,x+17,y+8,y+18},std::to_string(s.count),
                     mce::Color(0xffffffu),1.f,ui::TextAlignment::Right,style,caret);

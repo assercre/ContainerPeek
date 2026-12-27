@@ -13,7 +13,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent
 BUILD = ROOT / ".build"
-VERSIONS = {"client": "26.60.14", "server": "26.60.7"}
+VERSIONS = {"client": "1.8.0-rc.2", "server": "1.8.0-rc.2"}
 
 
 def run(*args):
@@ -75,7 +75,7 @@ def toolchain():
 
 def build(side, base):
     base = base.resolve()
-    loader = base / "mods/LeviLamina"
+    loader = base / ("mods" if side == "client" else "plugins") / "LeviLamina"
     version = VERSIONS[side]
     if json.loads((loader / "manifest.json").read_text(encoding="utf-8-sig"))["version"] != version:
         raise ValueError("This target needs LeviLamina " + version)
@@ -87,9 +87,7 @@ def build(side, base):
     src = paths.pop(sdk)
     provider = paths.pop("SymbolProvider.zip")
     prelink = paths.pop("prelink-release.zip")
-    inc = [src / s for s in ("client/windows", "client/common", "common/windows", "common/common")]
-    if side == "server":
-        inc = [src, src.parent / "src-server"]
+    inc = [src, src.parent / ("src-" + side)]
     inc += list(paths.values())
     out = Path(side)
     (BUILD / out / "pre/lib").mkdir(exist_ok=True, parents=True)
@@ -107,7 +105,7 @@ def build(side, base):
     run("clang-cl.exe", *flags, f"/Fo{out}/sp.obj", provider / "SymbolProvider.cpp")
     defines = ["LL_PLAT_C" if side == "client" else "LL_PLAT_S", "NDEBUG", "_HAS_CXX23=1",
         "_AMD64_", "UNICODE", "NOMINMAX", "WIN32_LEAN_AND_MEAN", "FMT_HEADER_ONLY",
-        "FMT_USE_FULL_CACHE_DRAGONBOX=1", "ENTT_PACKED_PAGE=128", "ENTT_SPARSE_PAGE=4096", "ENTT_NO_MIXIN"]
+        "FMT_USE_FULL_CACHE_DRAGONBOX=1", "ENTT_PACKED_PAGE=128", "ENTT_SPARSE_PAGE=2048"]
     run("clang-cl.exe", *flags, "/permissive-", "/bigobj", "-Wno-everything", "-Wdeprecated-declarations",
         *["/D"+d for d in defines], *["/I"+str(p) for p in inc], f"/Fo{out}/peek.obj", source / "Main.cpp")
     shutil.copyfile(base / "bedrock_runtime_data", BUILD / out / "bedrock_runtime_data")

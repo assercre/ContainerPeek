@@ -1,6 +1,6 @@
 #pragma once
 #include "Settings.h"
-#include "StatueIcons.h"
+
 #include "HudLayout.h"
 #include "SettingHelp.h"
 #include "ColorPicker.h"
@@ -259,10 +259,7 @@ class Integration {
 #endif
         return {};
     }
-    bool usesFlight()const{
-        auto mode=draft.display.cameraMode;
-        return mode==1 || (!mode && standalone && !conflicts.connected());
-    }
+    bool usesFlight()const{return false;}
     KeyCheck flightStatus(int k)const{
         if(!k)return {};
         if(flightKeyReserved(k))return {true,"请避开移动键"};
@@ -275,7 +272,7 @@ class Integration {
         if(!k)return {};
         if(k==binding.key)return {true,"与显示开关键冲突"};
         if(k==draft.display.pinKey)return {true,"与固定预览冲突"};
-        if(k==draft.display.flightKey)return {true,"与内置开关键冲突"};
+        if(usesFlight() && k==draft.display.flightKey)return {true,"与内置开关键冲突"};
         return conflicts.checkFlight(k,draft.key);
     }
     bool flightCapture()const{
@@ -444,24 +441,10 @@ class Integration {
             if(!a.message.empty())info=a.message;
             label(map({14,182,375,18}),info,a.listenPin || check.blocked?0xffcf86u:soft,false,.9f);
             hint=l.viewMode==0?"保留原始格子顺序":l.viewMode==1?"收起空格，仅显示有物品的格子":"按物品汇总数量";
-        } else if(a.tab==1){
-            toggle(Page::row(0),"镜头独立布局",l.cameraSeparate,glyph::Layout);
-            toggle(Page::row(5),"镜头提示",l.cameraLabel,glyph::Camera);
-            toggle(Page::row(6),"方块描边",l.outlineEnabled,glyph::Box);
-            toggle(Page::row(7),"仅已开启的预览对象",l.outlineOnlyKnown,glyph::Eye);
-            constexpr char const* names[]={"水平位置","垂直位置","格子大小","距离（格）","线宽","不透明度"};
-            int i=0;
-            for(auto field:Page::fields)numeric(field,names[i++]);
-            label(map({209,157,170,20}),"描边颜色",ink,false,.94f);
-            for(int j=0;j<int(std::size(Page::paints));++j){
-                auto r=Page::paint(j);
-                bool chosen=l.outlineColor==Page::paints[j];
-                rect(map(r),chosen?0xb6ff8du:map(r).hit(pointer)?0xffffffu:0x16191fu);
-                rect(map({r.x+2,r.y+2,r.w-4,r.h-4}),Page::paints[j]);
-                if(chosen)rect(map({r.x,r.y+r.h+1,r.w,2}),0xa2e175);
-            }
-            hint=number.active()?"拖动或滚轮调整 · 回车确认 · Esc 撤销":l.cameraSeparate?
-                "自由摄像机独立位置与缩放 · 距离 1–64 格":"位置与缩放跟随主布局 · 距离 1–64 格";
+        } else if(a.tab==Page::hudTab || a.tab==Page::flightTab){
+            label(map({14,85,370,23}),"1.21.124 兼容版使用人物视角",ink,true,1.f);
+            label(map({14,112,370,23}),"此版本不支持自由摄像机与镜头描边",soft,true,.9f);
+            label(map({14,140,370,23}),"镜头设置仍会随设置卡和导出文件保留",soft,true,.87f);
         }else if(a.tab==Page::colorTab){
             constexpr char const* names[]={"村民框","村长框","床头框","村长床头框","工作方块框","嘎枝框","树心框与连线"};
             static_assert(std::size(names)==Preferences::linkCount);
@@ -509,40 +492,6 @@ class Integration {
             auto check=linkStatus(l.villageKey);
             hint=!a.message.empty()?a.message:a.listenLink?"按键盘或鼠标侧键 · 退格清除 · Esc 取消":
                 check.blocked?check.message:"只开关连线，不影响固定和坐标";
-        }else if(a.tab==Page::flightTab){
-            constexpr char const* names[]={"自动（优先 Lamium）","内置摄像机","仅 Lamium"};
-            conflicts.refresh();
-            bool builtIn=usesFlight();
-            bool linked=conflicts.connected();
-            auto state=builtIn?"将使用内置摄像机":linked?"将使用 Lamium 的自由摄像机":"未启用 Lamium，摄像机暂不可用";
-            label(map({12,54,380,15}),state,standalone && !builtIn?0xffcf86u:soft,false,.86f);
-            for(int i=0;i<3;++i)button(map(Page::source(i)),names[i],l.cameraMode==i,.94f);
-            optionGlyph(glyph::Key,map({15,105,7,20}),0xb1cedd,rect);
-            label(map({26,105,74,20}),"内置开关键",ink,false,.94f,12);
-            button(map(Page::flightBind),a.listenFlight?"按键或侧键":Shortcut{l.flightKey,0}.name(),a.listenFlight,.93f);
-            button(map(Page::flightClear),"x");
-            if(linked){
-                label(map({209,105,79,20}),"Lamium 开关键",ink,false,.93f);
-                auto field=map(Page::lamiumKey);
-                rect(field,builtIn?0x19252e:0x195346);
-                label(field,conflicts.cameraName(),builtIn?soft:0xb7ffdb,true,.94f);
-            }
-            if(!linked)numeric(FlightSpeed,"飞行速度");
-            auto check=builtIn?flightStatus(l.flightKey):KeyCheck{};
-            std::string info=a.listenFlight?"按键盘或鼠标侧键 · 退格清除 · Esc 取消":
-                check.blocked || !check.message.empty()?check.message:
-                !l.flightKey?"还没给内置摄像机设按键":"支持键盘和鼠标侧键 · 点击 x 清除";
-            if(!builtIn && !a.listenFlight)info=linked?"在 Lamium 中改键，这里会自动更新":"未启用 Lamium，摄像机暂不可用";
-            if(!a.message.empty())info=a.message;
-            label(map({14,130,378,16}),info,a.listenFlight || check.blocked || !a.message.empty()?0xffcf86u:soft,false,.9f);
-            rect(map({12,151,380,51}),standalone?0x383b40:0x212c35);
-            float guideWidth=linked?178.f:364.f;
-            label(map({20,152,guideWidth,16}),"内置操作 · WASD 移动，鼠标转向",0xb7edc2,false,.92f);
-            label(map({20,168,guideWidth,16}),"空格上升 · Shift 下降 · Ctrl 加速",ink,false,.92f);
-            label(map({20,184,guideWidth,16}),"速度范围 1–40 格每秒",soft,false,.89f);
-            if(linked)numeric(FlightSpeed,"内置速度");
-            hint=number.active()?"拖动或滚轮调整 · 回车确认 · Esc 撤销":
-                builtIn?"再按一次开关键回到人物视角":"Lamium 的按键和速度在它自己的设置里改";
         }else{
             bool busy=a.dialogPending;
             if(a.overwrite>=0){
@@ -603,10 +552,7 @@ class Integration {
             hint=busy?"请在系统窗口中完成操作":
                 !a.message.empty()?a.message:l.tools.on(44)?"按 1–4 载入，点铅笔改名":"点已保存的卡片载入，点铅笔改名";
         }
-        if(a.tab==Page::flightTab || a.tab==Page::hudTab){
-            button(map(Page::cameraHUD),"镜头显示",a.tab==Page::hudTab);
-            label(map({110,217,191,20}),hint,soft,false,.86f);
-        }else if(a.tab==Page::colorTab)label(map({109,217,191,20}),hint,soft,true,.86f);
+        if(a.tab==Page::colorTab)label(map({109,217,191,20}),hint,soft,true,.86f);
         else label(map({14,217,285,20}),hint,soft,false,.9f);
         button(map(Page::back),(a.tab==Page::hudTab || a.tab==Page::colorTab)?"返回上一级":"返回设置",true);
     }
@@ -640,7 +586,7 @@ class Integration {
         }
         a.listenLink=a.listenPin=a.listenFlight=false;a.message.clear();
         if(press(Page::back)){a.backOne();return;}
-        if(a.tab==Page::flightTab && press(Page::cameraHUD)){a.tab=Page::hudTab;return;}
+
         if(press(Page::toolsButton)){a.resetSlots();a.tab=Page::toolsTab;return;}
         for(int i:Page::mainTabs)if(press(Page::section(i))){
             a.resetSlots();a.tab=i;
@@ -693,29 +639,7 @@ class Integration {
             if(press(Page::animations))l.toggleAnimation();
             if(l.transition)for(int i=1;i<=2;++i)if(press(Page::transition(i)))l.transition=l.lastTransition=i;
             break;
-        case Page::flightTab:
-        case 1:{
-            auto field=Page::numericAt(p,a.tab,conflicts.connected());
-            if(field!=Nothing){
-                auto r=Page::number(field,conflicts.connected());
-                requestClick();
-                if(r.hit(p))number.begin(draft,field,p.x);
-                else draft.change(field,p.x<r.x?-1:1);
-                return;
-            }
-            if(a.tab==Page::flightTab){
-                for(int i=0;i<3;++i)if(press(Page::source(i)))l.cameraMode=i;
-                if(press(Page::flightBind)){a.listenFlight=true;flightHeld=sideState();}
-                if(press(Page::flightClear))l.flightKey=0;
-                return;
-            }
-            if(press(Page::row(0)))l.cameraSeparate=!l.cameraSeparate;
-            if(press(Page::row(5)))l.cameraLabel=!l.cameraLabel;
-            if(press(Page::row(6)))l.outlineEnabled=!l.outlineEnabled;
-            if(press(Page::row(7)))l.outlineOnlyKnown=!l.outlineOnlyKnown;
-            for(int i=0;i<int(std::size(Page::paints));++i)if(press(Page::paint(i)))l.outlineColor=Page::paints[i];
-            break;
-        }
+        case Page::flightTab: case Page::hudTab: break;
         case Page::filesTab:
             for(int i=0;i<4;++i){
                 if(!Page::slot(i).hit(p))continue;
@@ -932,7 +856,7 @@ class Integration {
                     }
                     int link=draft.display.villageKey;
                     if(link && (link==binding.key || link==draft.key || link==draft.display.pinKey ||
-                                link==draft.display.flightKey || !validFlightKey(link))){
+                                !validFlightKey(link))){
                         advanced={};advanced.active=true;advanced.tab=AdvancedPage::effectsTab;
                         advanced.message=linkStatus(link).message;
                         continue;
@@ -1099,13 +1023,6 @@ class Integration {
                         advanced.tune(draft.display.tools,i,delta*((heldModifiers()&2)?5:1));e.cancel();return;
                     }
                     advanced.turn(-delta);
-                }else if(advanced.tab==1 || advanced.tab==AdvancedPage::flightTab){
-                    auto field=AdvancedPage::numericAt(geo.local(pointer),advanced.tab,conflicts.connected());
-                    if(field!=Nothing){
-                        requestClick(true);
-                        number.finish(draft);
-                        draft.change(field,(e.buttonData()>0?1:-1)*((heldModifiers()&2)?10:1));
-                    }
                 }
                 e.cancel();return;
             }
@@ -1501,7 +1418,7 @@ public:
         };
         auto drawLine=[&](Rect r,unsigned ink,float size,bool center,std::string value){
             auto align=center?ui::TextAlignment::Center:ui::TextAlignment::Left;
-            TextMeasureData style{size,0.f,false,false,true,align};
+            TextMeasureData style{size,0.f,false,false,true};
             CaretMeasureData caret{-1,false};
             RectangleArea area{r.x,r.x+r.w,r.y,r.y+r.h};
             if(font)ui.drawText(*font,area,std::move(value),mce::Color(ink),size,align,style,caret);
@@ -2003,40 +1920,12 @@ inline std::atomic<Integration*> active=nullptr;
 // Lamium builds a native dialog, draws its own settings, then cancels the
 // vanilla render event. Observe the game's text batch at the end of that draw.
 // Never edit the batch, patch Lamium or touch any of its files.
-LL_TYPE_INSTANCE_HOOK(MenuText,ll::memory::HookPriority::Normal,MinecraftUIRenderContext,
-    &MinecraftUIRenderContext::$flushText,void,float delta,std::optional<float> obfuscate) {
-    statues::beforeCounts(*this);
-    auto self=active.load();
-    std::optional<Geometry> result;
-    std::optional<Rect> idle;
-    Font* titleFont=nullptr;
-    if (self && frame.context==this && !frame.drawn && frame.h>0) {
-        auto const& batch=mTextToDraw.get();
-        size_t cap=std::min<size_t>(batch.size(),32);
-        for(size_t j=0;j<cap;++j) {
-            auto const& item=batch[j];
-            RectangleArea const& a=item.mArea;
-            auto height=a._y1-a._y0;
-            if (a._x1-a._x0<15.f || a._x0>frame.w*.5f || a._y0>frame.h*.5f) continue;
-            std::variant<std::string,std::string_view> const& text=item.mText;
-            if (text.valueless_by_exception()) continue;
-            auto line=std::visit([](auto const& str)->std::string_view{return str;},text);
-            if (line=="Lamium") result=place(frame.w,frame.h,a._x0,a._y0,height);
-            else idle=editorPanel(line,{a._x0,a._y0,a._x1-a._x0,height},frame.w,frame.h);
-            if (result || idle) { titleFont=&item.mFont; frame.drawn=true; break; }
-        }
-    }
-    origin(delta,obfuscate);
-    if(titleFont && active.load()==self) {
-        try { self->paint(*this,result.value_or(Geometry{}),titleFont,idle,frame); } catch (...) { /* Keep gameplay UI available. */ }
-    }
-};
 inline void Integration::start(std::filesystem::path const& path,Notice log) {
     using namespace ll::event;
     reader.file=path; note=std::move(log);
     auto& bus=EventBus::getInstance();
     view=bus.emplaceListener<BeforeUIRenderEvent>([this](BeforeUIRenderEvent& ev){
-        statues::beforeView(ev);
+
         if(standalone) {
             beforePause(ev,ev.screenView().getScreenName());
             return;
@@ -2054,10 +1943,6 @@ inline void Integration::start(std::filesystem::path const& path,Notice log) {
 inline void Integration::connect(std::filesystem::path const& bindings) {
     if(!view || !click || !key) return;
     active.store(nullptr);
-    if(!bindings.empty() && !hooked) {
-        hooked=MenuText::hook(true)==0;
-        if(!hooked) note(25,"Lamium menu integration unavailable");
-    }
     std::lock_guard hold(mutex);
     selectHost(hooked?bindings:std::filesystem::path{});
     if(!hooked && !bindings.empty())conflicts.connect(bindings);
@@ -2091,7 +1976,7 @@ inline void Integration::stop() {
         ll::event::EventBus::getInstance().removeListener(*ptr);
         ptr->reset();
     }
-    if(hooked) { MenuText::unhook(true); hooked=false; }
+
     std::lock_guard hold(mutex);
     dismiss();files.stop(); standalone=false;
 }

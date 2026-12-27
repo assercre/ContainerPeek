@@ -6,11 +6,11 @@
 #include "Hud.h"
 #include "InspectInput.h"
 #include "LamiumMenu.h"
-#include "PauseDialogLayer.h"
+
 #include <mc/deps/input/HIDController.h>
 #include <mc/client/game/ClientInstance.h>
 #include <ll/api/service/TargetedBedrock.h>
-#include "StatueIcons.h"
+
 #include "InventoryHover.h"
 #include "Flight.h"
 #include "CameraGuide.h"
@@ -25,10 +25,9 @@
 #include "Performance.h"
 
 namespace peek {
-class Client final : public net::IPacketHandler, public script::Sink {
+class Client final : public script::Sink {
     script::Connection messages;
-    std::optional<ll::memory::HookRegistrar<camera::Capture,camera::WorldSelection,camera::BodySelection,camera::BodyCursor,camera::SpectatorHand,
-        camera::FlightInput,camera::HoldPerspective,camera::LookOnly,menu::PauseDialogLayer>> capture;
+
     std::atomic_bool cameraOffered=false,rangeOffered=false;
     bool detached=false;
     work::Relay traffic;
@@ -139,7 +138,7 @@ class Client final : public net::IPacketHandler, public script::Sink {
     menu::Integration settingsMenu;
     ll::event::ListenerPtr tick,render,inventoryStart,overlayEnd,leave,mouse,hotkey;
     TogglePress press,pinPress,flightPress{true},linkPress{true};
-    camera::FlightRig rig;
+
     PlanCache plans;
     PanelMotion motion;
     livestock::Arrival animalArrival;
@@ -200,7 +199,8 @@ class Client final : public net::IPacketHandler, public script::Sink {
     LamiumKeys lamiumKeys;
     std::atomic_bool hostChanged=false;
     using Registry=ll::mod::ModManagerRegistry;
-    std::optional<Registry::CallbackId> onEnableMod,onDisableMod;
+    std::chrono::steady_clock::time_point nextHost{};
+    bool hostActive=false;
     Shortcut lastBinding{0,0};
     int lastInspect=-1;
     KeyCheck currentCheck;
@@ -216,13 +216,13 @@ class Client final : public net::IPacketHandler, public script::Sink {
         inventoryHud.clear();
         if(!inventoryTip::connect(!linked)) note(75,"standalone inventory tooltip unavailable");
         else if(!linked) note(76,"standalone inventory tooltip ready");
-        if(!statues::connect(linked)) note(63,"Lamium statue route unavailable");
     }
     void syncHost() {
         auto mod=Registry::getInstance().getMod("Lamium");
         std::filesystem::path bindings;
         if(mod && mod->isEnabled()) bindings=mod->getConfigDir()/"settings.json";
-        connectIcons(!bindings.empty());
+        hostActive=!bindings.empty();
+        connectIcons(hostActive);
         settingsMenu.connect(bindings);
         lamiumKeys.connect(bindings);
         currentCheck={}; lastInspect=-1; noticeUntil={};
@@ -249,11 +249,7 @@ class Client final : public net::IPacketHandler, public script::Sink {
         if(pinPress.matches(vk))pinPress.observe(vk,true,mods,game);
     }
     bool releaseFlight(bool worldGone=false){
-        bool had=camera::flight.stop();
-        if(!rig.engaged())return had;
-        auto c=ll::service::getClientInstance();
-        rig.release(c?&*c:nullptr,worldGone);
-        return true;
+        return camera::flight.stop();
     }
     void endFlight(){
         if(releaseFlight()){
@@ -261,69 +257,6 @@ class Client final : public net::IPacketHandler, public script::Sink {
             clear();
             note(115,"built-in camera released");
         }
-    }
-    template<class Notify>
-    void flightFrame(IClientInstance& client,LocalPlayer& player,Clock::time_point now,bool keyScan,Notify notify){
-        auto const& l=options.layout;
-        Shortcut key{l.flightKey,0};
-        bool offered=camera::chooseInternal(l.cameraMode,!standalonePreview);
-        bool allowed=offered && validFlightKey(key.key) &&
-                     key.key!=l.pinKey && key.key!=options.toggleKey && key.key!=options.inspectKey;
-        if(allowed && (keyScan || key.key!=checkedFlight)){
-            checkedFlight=key.key;
-            flightBlocked=lamiumKeys.checkFlight(key.key,options.inspectKey).blocked;
-        }
-        if(!allowed || flightBlocked){
-            if(checkedFlight<0 && !rig.engaged() && !camera::flight.enabled())return;
-            flightPress.clear();endFlight();
-            if(!allowed)checkedFlight=-1;
-            return;
-        }
-        bool binding= !flightPress.matches(key.key);
-        flightPress.bind(key);
-        auto& fly=camera::flight;
-        bool side=flightMouseKey(key.key);
-        auto held=[](int k){return k && (GetAsyncKeyState(k)&0x8000)!=0;};
-        if(side){
-            // Some mice report XBUTTON only to Windows. Feeding both sources
-            // through the same edge latch avoids switching twice on one press.
-            DWORD pid=0;
-            GetWindowThreadProcessId(GetForegroundWindow(),&pid);
-            if(pid!=GetCurrentProcessId()){flightPress.clear();endFlight();return;}
-            flightPress.observe(key.key,held(key.key),0,!binding && (!heldModifiers() || fly.enabled()));
-        }
-        bool requested=flightPress.take(key);
-        if(!requested && !fly.enabled() && !rig.pending())return;
-        DWORD pid=0;
-        GetWindowThreadProcessId(GetForegroundWindow(),&pid);
-        if(pid!=GetCurrentProcessId()){endFlight();return;}
-        if(requested && rig.engaged()){
-            endFlight();notify("已回到人物视角");return;
-        }
-        if(!fly.enabled() && !standalonePreview && camera::lamiumActive(player)){
-            endFlight();
-            if(requested)notify("请先关闭 Lamium 自由摄像机");
-            return;
-        }
-        const int dim=int(player.getDimensionId());
-        auto failed=[&]{
-            endFlight();notify("镜头暂时无法开启，请切到第一人称再试");
-            note(116,"native camera unavailable, player view restored");
-        };
-        try{
-            if(requested && !rig.start(client,player,now)){failed();return;}
-            if(rig.pending()){
-                auto result=rig.acquire(client,player,now);
-                if(result==camera::FlightRig::Status::Wait)return;
-                camera::Pose start{dim,camera::bodyEye(player),camera::point(player.getViewVector())};
-                if(result!=camera::FlightRig::Status::Ready || !fly.begin(&client,start,now)){failed();return;}
-                clear();camera::forget();
-                notify("内置镜头已开启");
-                note(114,"native camera attached");
-            }
-            auto delta=fly.update(&client,dim,l.flightSpeed,held(options.inspectKey),now);
-            if(!delta || !rig.move(client,player,*delta))endFlight();
-        }catch(...){failed();}
     }
     bool flightBlocked=false;
     int checkedFlight=-1,checkedLink=-1;
@@ -366,7 +299,7 @@ class Client final : public net::IPacketHandler, public script::Sink {
                 notify(next?"村民连线已开启":"村民连线已关闭");
             }else notify("容器预览 · 设置已变动或保存失败");
         }
-        if(auto player=ui.mClient.getLocalPlayer())flightFrame(ui.mClient,*player,now,keyScan,notify);
+
         if(pinNow){
             if(pin.view){pin={};pinNow=false;notify("已取消固定");}
             else if(fixed.key==chosen.key || lamiumKeys.check(fixed,options.inspectKey).blocked){
@@ -392,12 +325,11 @@ class Client final : public net::IPacketHandler, public script::Sink {
         ui.fillRectangle({x,x+width,y,y+16},mce::Color(0x14201du),.88f);
         ui.flushImages(mce::Color{1.f,1.f,1.f,1.f},1.f,HashedString{"ui_fillColor"});
         auto align=ui::TextAlignment::Center;
-        TextMeasureData style{std::min(.90f,(width-6)/std::max(1.f,loc::width(notice))),0.f,false,false,true,align};
+        TextMeasureData style{std::min(.90f,(width-6)/std::max(1.f,loc::width(notice))),0.f,false,false,true};
         CaretMeasureData caret{-1,false};
         ui.drawDebugText({x,x+width,y+3,y+15},std::string(notice),mce::Color(0xffffffu),1.f,align,style,caret);
         ui.flushText(0,std::nullopt);
     }
-    bool channel=false;
     bool sawHud=false, sawPreview=false;
     Vanilla::Warmup textures;
     std::atomic_bool restartTextures=true;
@@ -514,43 +446,6 @@ class Client final : public net::IPacketHandler, public script::Sink {
             } else note(4,"invalid preview ignored");
         }
     }
-    void handle(NetworkIdentifier const&, NetEventCallback&, net::PacketSide side, net::Packet const& packet) const override {
-        if (side!=net::PacketSide::Client || !acceptPreviews.load()) return;
-        std::string_view data;
-        bool villageCap=packet.getRuntimeId()==VillagePacket::id;
-        bool transport=packet.getRuntimeId()==TransportPacket::id;
-        bool realtime=villageCap || transport || packet.getRuntimeId()==LivePacket::id;
-        if(villageCap)data=static_cast<VillagePacket const&>(packet).data;
-        else if(transport)data=static_cast<TransportPacket const&>(packet).data;
-        else if(realtime)data=static_cast<LivePacket const&>(packet).data;
-        else if (packet.getRuntimeId()==InfoPacket::id) data=static_cast<InfoPacket const&>(packet).data;
-        else if (packet.getRuntimeId()==StoragePacket::id) {
-            data=static_cast<StoragePacket const&>(packet).data;
-            note(60,"storage protocol received");
-        } else if (packet.getRuntimeId()==DetailsPacket::id) data=static_cast<DetailsPacket const&>(packet).data;
-        else if (packet.getRuntimeId()==SnapshotPacket::id) data=static_cast<SnapshotPacket const&>(packet).data;
-        else return;
-        bool withHealth=false;
-        uint32_t revision;
-        {
-            std::lock_guard lock(mutex);
-            if(!stream.consume(data))return;
-            if(stream.extras && stream.active()){
-                auto v=incoming.read(data,false,stream.revision);
-                if(incoming.resync)streamOffered=true;
-                if(v && aim && matches(*v,aim->sight))publish(std::move(v),true);
-                return;
-            }
-            revision=stream.revision;withHealth=stream.vitals;
-        }
-        if (auto view=decode(data,realtime,villageCap,revision!=0,withHealth)) {
-            std::lock_guard lock(mutex);
-            if(!acceptPreviews.load() || stream.revision!=revision ||
-               (revision && (!aim || !matches(*view,aim->sight))))return;
-            publish(std::move(view),true);
-            note(5,"remote preview decoded via LeviLamina");
-        }
-    }
     void localTick(Level& level) {
         if(!acceptPreviews.load())return;
         liveWorld.store(true,std::memory_order_relaxed);
@@ -656,24 +551,16 @@ class Client final : public net::IPacketHandler, public script::Sink {
     }
     bool inactiveHud=false;
     void suspendHud(){
-        if(inactiveHud && !rig.engaged() && !camera::flight.enabled())return;
+        if(inactiveHud && !camera::flight.enabled())return;
         endFlight();flightPress.clear();clear();
         inactiveHud=true;
     }
     void paint(ll::event::AfterUIRenderEvent& ev) {
-        if(hostChanged.exchange(false)) syncHost();
-        statues::beginOverlay(ev);
-        auto icons=statues::stages.exchange(0);
-        if(icons&1) note(64,"inventory overlay observed");
-        if(icons&2) note(65,"hovered shulker inventory read");
-        if(icons&4) note(66,"statue present in stored shulker slots");
-        if(icons&8) note(67,"shulker tooltip marker observed");
-        if(icons&16) note(68,"shulker grid positioned");
-        if(icons&32) note(69,"statue drawing failed");
-        if(icons&64) note(70,"statue icon drawn from raw shulker slot");
-        if(icons&128) note(71,"tooltip quantity batch observed");
-        if(icons&256) note(72,"shulker quantity positions matched");
-        if(icons&512) note(73,"shulker grid drawn at end of overlay");
+        if(auto now=std::chrono::steady_clock::now(); now>=nextHost){
+            nextHost=now+std::chrono::seconds(2);
+            auto host=Registry::getInstance().getMod("Lamium");
+            if(bool(host && host->isEnabled())!=hostActive)syncHost();
+        }
         auto& screen=ev.screenView();
         auto name=screen.getScreenName();
         if(menu::pauseScreen(name)) {
@@ -707,7 +594,7 @@ class Client final : public net::IPacketHandler, public script::Sink {
         syncPreviewState();
         if (!options.layout.enabled) return;
         if(!playing){suspendHud();return;}
-        if (!client.getGuiData()->isHudElementVisible(HudElement::Crosshair)) {
+        if (client.getGuiData()->mHudVisibilityState.get()[size_t(HudElement::Crosshair)]==HudVisibility::Hide) {
             clear();
             return;
         }
@@ -1169,7 +1056,7 @@ class Client final : public net::IPacketHandler, public script::Sink {
             if(now>=sampledLight){
                 sampledLight=now+std::chrono::milliseconds(220);
                 auto eye=p->getHeadPos();
-                auto light=region.getBrightnessPair(BlockPos{int(std::floor(eye.x)),int(std::floor(eye.y)),int(std::floor(eye.z))});
+                auto light=region.getLightColor(BlockPos{int(std::floor(eye.x)),int(std::floor(eye.y)),int(std::floor(eye.z))},Brightness::MIN());
                 int sky=int(light.sky->mValue)-int(region.getDimension().mSkyDarken->mValue);
                 luminance=std::clamp(float(std::max(sky,int(light.block->mValue)))/15.f,0.f,1.f);
             }
@@ -1265,10 +1152,10 @@ class Client final : public net::IPacketHandler, public script::Sink {
                       extra::breeding::lookup(type):nullptr;
             bool observed=cardLayout.showProgress && !view->resident && !view->pendingLoot &&
                           (age || view->localAge || (view->info && view->info->animal()));
-            bool keep=cardLayout.filters.allows("mob_retention",true) && actor->hasType(ActorType::Mob) &&
+            bool keep=cardLayout.filters.allows("mob_retention",true) && actor->hasCategory(ActorCategory::Mob) &&
                       !actor->isPlayer() && types::base(type)!="armor_stand";
             bool spawn=cardLayout.filters.allows("mob_spawn") && !view->pendingLoot &&
-                       actor->hasType(ActorType::Mob) && !actor->isPlayer();
+                       actor->hasCategory(ActorCategory::Mob) && !actor->isPlayer();
             if(diet || observed || keep || spawn || !view->extra.lines.empty()){
                 bool tame=actor->isTame() || actor->getStatusFlag(ActorFlags::Tamed);
                 // A confirmed tame-only breeding timer also covers the single
@@ -1286,7 +1173,7 @@ class Client final : public net::IPacketHandler, public script::Sink {
                     facts.retention=facts.reason2=facts.reason3={};
                     if(facts.hint=="时间到或售罄后准备离开" || facts.hint=="已命名 · 天亮保留")facts.hint={};
                 }
-                animalState=extra::gear::State{extra::handUser(type),tame,actor->getHealth()>=actor->getMaxHealth(),diet,facts};
+                animalState=extra::gear::State{extra::handUser(type),tame,ActorAttribute::getHealth(actor->getEntityContext())>=actor->getMaxHealth(),diet,facts};
                 if(observed && types::base(type)=="sulfur_cube" && !view->slots.empty() && view->slots.front().count)
                     animalState->facts.primary="体内方块";
                 if(keep){
@@ -1399,8 +1286,6 @@ public:
     bool enable() {
         using namespace ll::event;
         auto& bus=EventBus::getInstance();
-        channel=registerChannel(this);
-        if (!channel) return false;
         auto dir=ll::mod::NativeMod::current()->getDataDir();
         std::error_code ec;
         std::filesystem::create_directories(dir,ec);
@@ -1409,7 +1294,7 @@ public:
         note(0,"ContainerPeek 2.0.0 client");
         hotkey=bus.emplaceListener<KeyInputEvent>([this](auto& e){keyEvent(e);},EventPriority::Low);
         messages.open(*this);
-        capture.emplace();
+
         mouse=bus.emplaceListener<MouseInputEvent>([this](auto& e){
             auto id=e.actionButtonId();
             if(int vk=flightMouseVk(id);vk && linkPress.matches(vk)){
@@ -1436,7 +1321,7 @@ public:
             // Keep native look input. Suppress presses that could interact from the body.
             if(e.buttonData()!=MouseAction::DataUp)e.cancel();
         });
-        tick=bus.emplaceListener<ServerLevelTickEvent>([this](auto& e){localTick(e.level());});
+        tick=bus.emplaceListener<LevelTickEvent>([this](auto& e){localTick(e.level());});
         render=bus.emplaceListener<AfterUIRenderEvent>([this](auto& e){paint(e);});
         inventoryStart=bus.emplaceListener<BeforeUIRenderEvent>([this](auto& e){
             if(settingsMenu.refreshSaved(options))syncPreviewState();
@@ -1449,7 +1334,6 @@ public:
         });
         // Lamium uses Lowest. Register just after it for boxes with only single items.
         overlayEnd=bus.emplaceListener<AfterUIRenderEvent>([this](auto& e){
-            statues::finish(e);
             if(!standalonePreview) return;
             try {
                 inventoryHud.setLanguage(options.layout.language);
@@ -1463,31 +1347,21 @@ public:
         leave=bus.emplaceListener<ClientExitLevelEvent>([this](auto&){exitLevel();});
         if (!tick || !render || !inventoryStart || !overlayEnd || !leave || !mouse || !hotkey) { disable(); return false; }
         settingsMenu.start(options.file,[this](unsigned n,char const* msg){note(n,msg);});
-        auto change=[this](std::string_view name){if(name=="Lamium") hostChanged=true;};
-        auto& registry=Registry::getInstance();
-        onEnableMod=registry.executeOnModEnable(change);
-        onDisableMod=registry.executeOnModDisable(change);
         syncHost();
         ll::mod::NativeMod::current()->getLogger().info("ContainerPeek client enabled | local + server");
         return true;
     }
     bool disable() {
-        auto& registry=Registry::getInstance();
-        if(onEnableMod) registry.eraseOnModCallback(*onEnableMod);
-        if(onDisableMod) registry.eraseOnModCallback(*onDisableMod);
-        onEnableMod.reset(); onDisableMod.reset();
         inventoryTip::stop();
-        statues::stop();
         releaseFlight();flightPress.clear();
         settingsMenu.stop();
         camera::listen=false;
         camera::forget();
-        capture.reset();
+
         messages.close();
         auto& bus=ll::event::EventBus::getInstance();
         pointer.reset();
         for (auto ptr : {&hotkey,&mouse,&overlayEnd,&inventoryStart,&render,&tick,&leave}) if (*ptr) {bus.removeListener(*ptr); ptr->reset();}
-        if (channel) { unregisterChannel(); channel=false; }
         exitLevel();
         return true;
     }

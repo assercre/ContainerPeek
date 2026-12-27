@@ -193,7 +193,7 @@ struct Settings {
         operatorsOnly=!j.contains("operatorsOnly") || !j["operatorsOnly"].is_boolean() || j["operatorsOnly"].get<bool>();
         interval=int(decimal("intervalTicks",2,1,10));
         range=decimal("maxDistance",6,1,6);
-        cameraRange=decimal("cameraDistance",15.f,1,maxViewDistance);
+        cameraRange=decimal("cameraDistance",15,1,maxViewDistance);
     }
 };
 } // namespace peek

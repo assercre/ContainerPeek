@@ -1,9 +1,4 @@
 {
-  "entt.zip": {
-    "url": "https://codeload.github.com/skypjack/entt/zip/v4.0.0",
-    "sha256": "6cae22c98a6a463b4152c65bfc3593cfaf6fda60b9bb65771d0752365af4fe83",
-    "include": "src"
-  },
   "glm.zip": {
     "url": "https://codeload.github.com/g-truc/glm/zip/1.0.1",
     "sha256": "09c5716296787e1f7fcb87b1cbdbf26814ec1288ed6259ccd30d5d9795809fa5",
@@ -74,11 +69,6 @@
     "sha256": "7c7a936145defe56e886bac7731ea16a52de65d73bda2b56702d0d0a61101c76",
     "include": "include"
   },
-  "prelink-release.zip": {
-    "url": "https://github.com/LiteLDev/prelink-release/releases/download/v0.8.8/prelink-v0.8.8-windows-x64.zip",
-    "sha256": "046811a5d1f8bdd0c1e74afdd3e0a2d778df03568c06c835424b2c821896e39c",
-    "include": "."
-  },
   "expected.hpp": {
     "url": "https://raw.githubusercontent.com/martinmoene/expected-lite/f339d2f73730f8fee4412f5e4938717866ecef48/include/nonstd/expected.hpp",
     "sha256": "14a2a36b32bcb66e1128c721e2ade36a90d9d9ad7207ea5ea81662d5d1f41cbf",
@@ -89,19 +79,24 @@
     "sha256": "a2a92ebb20e4562e69c996bfd67fac5c170afc8681dbab4f20a1b1ba337cbc6b",
     "include": "include"
   },
+  "entt.zip": {
+    "url": "https://codeload.github.com/skypjack/entt/zip/v3.14.0",
+    "sha256": "3c3d8014294bf1918e5e1aae537dc823f68964fa3c3dec99d10fa22e5d63a6fe",
+    "include": "src"
+  },
   "SymbolProvider.zip": {
-    "url": "https://codeload.github.com/LiteLDev/SymbolProvider/zip/6c93ec45c8455992ee726d92df60316c8e731c44",
-    "sha256": "e4dcf2aa1c636192f32eb1345c2a93d6f75762a229bef08245368893a55ee862",
+    "url": "https://codeload.github.com/LiteLDev/SymbolProvider/zip/refs/tags/v1.2.0",
+    "sha256": "29740c17aa4e221eb297b4e63a21316014039deb82658d440cc0f60a4e224691",
     "include": "src"
   },
-  "LeviLamina-26.60.14.zip": {
-    "url": "https://codeload.github.com/LiteLDev/LeviLamina/zip/refs/tags/v26.60.14",
-    "sha256": "9b35456d472e04148a2a484e27ec95178d0011fd6c4a1bb82c364912f029e7b5",
+  "LeviLamina-1.8.0-rc.2.zip": {
+    "url": "https://codeload.github.com/LiteLDev/LeviLamina/zip/refs/tags/v1.8.0-rc.2",
+    "sha256": "de669ce82167cb0baf0e4567f79952e1f19b17ee889ebf74a1f33a7a676ffdc6",
     "include": "src"
   },
-  "LeviLamina-26.60.7.zip": {
-    "url": "https://codeload.github.com/LiteLDev/LeviLamina/zip/refs/tags/v26.60.7",
-    "sha256": "7705793361a32d13078b9927ed138df6e590358db6a9e16a4f4efca6a8da515d",
-    "include": "src"
+  "prelink-release.zip": {
+    "url": "https://github.com/LiteLDev/prelink-release/releases/download/v0.7.1/prelink-v0.7.1-windows-x64.zip",
+    "sha256": "186a6539b0602e386554acc66422b2daf4a587ae514ccf73fb4238df86a134f1",
+    "include": "."
   }
 }
