@@ -2,6 +2,11 @@
 
 [简体中文](README.md) · **English** · [Build instructions](BUILD.md)
 
+> [!WARNING]
+> **We recommend Bedrock 1.26.60. It is the only version with extensive in-game testing.**
+>
+> The other seven client and server builds have had limited testing. **1.21.124 carries the greatest compatibility risk** because it requires a release candidate of LeviLamina and has fewer rendering features. Back up your world and settings first. Try older builds on a test server before deploying them.
+
 Aim at a chest to see its slots, item counts and remaining space without opening it. Check villager beds and workstations, inspect hoppers, and track mob conversions. Hold **Left Alt** for details, **F8** to pin, **J** for links, and **K** to toggle previews.
 
 ![ContainerPeek](assets/containerpeek.jpg)
@@ -34,11 +39,21 @@ Choose the green **Container Preview** button at the top, immediately left of Se
 
 Enable **Keep health in preview** on page 4 of the advanced tools, under Villages and mobs. Leave Mob health enabled in the object filter. This keeps both health displays visible.
 
-## Compatibility
+## Compatibility and test coverage
 
-Bedrock 26.60 supports both transports. Older versions use the script channel. Start the built-in camera in first person on 26.10 and 26.20. Bedrock 1.21.132 may show different growth and hover states. On 1.21.124 use the pause menu and player view. Items use 2D textures or labels. The camera and custom outlines are unavailable, and changing the field of view may shift links.
+All 16 packages passed build and file checks. Only 1.26.60 received extensive in-game testing. Its release server package also started, ran and shut down in an isolated Bedrock Dedicated Server. The other seven versions had client replay and server protocol simulations, with detailed in-game and multiplayer testing still pending.
 
-All packages were compiled and checked. The 26.60 server package was run in an isolated BDS. Older ports underwent simulated protocol and HUD checks. Full in-game coverage is still pending.
+| Bedrock version | Known differences | What to check first |
+| --- | --- | --- |
+| **1.26.60** (recommended) | Binary and script messaging | Switching double chests, breaking one as its preview appears, thin links in crowded villages and long sessions in settings |
+| **1.26.51, 1.26.40, 1.26.32** | Script messaging | Inventory refreshes after switching chests and correct bed and workstation links |
+| **1.26.20, 1.26.10** | Start the built-in camera in first person | Target and link alignment after switching camera modes |
+| **1.21.132** | Limited information on growth pauses and hover state | Growth indicators and duplicate hover tooltips |
+| **1.21.124** (highest compatibility risk) | Requires LeviLamina 1.8.0-rc.2. Use the pause menu and player view. Free camera and custom outlines are unavailable. Items use 2D textures or labels with counts. | Check loading and item icons. Changing the field of view may shift villager links. |
+
+These checks reflect likely trouble spots. We have no failure-rate data. All older versions use script messaging and need a matching server package for live inventories and villager ownership. The mod does not enable cross-version multiplayer.
+
+Please include your game and LeviLamina versions, single-player or multiplayer mode, Lamium status and steps to reproduce when [reporting an issue](https://github.com/assercre/ContainerPeek/issues).
 
 ![Double chest preview](assets/double-chest-shulker.png)
 
