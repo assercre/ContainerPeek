@@ -161,14 +161,14 @@ LL_TYPE_INSTANCE_HOOK(HoveredItem,ll::memory::HookPriority::Normal,ContainerScre
     return item;
 }
 LL_TYPE_INSTANCE_HOOK(GridText,ll::memory::HookPriority::Normal,Font,&Font::$drawCached,void,
-    ScreenContext& screen,std::string_view text,float x,float y,mce::Color const& color,
+    ScreenContext& screen,std::string const& text,float x,float y,mce::Color const& color,
     bool ignore,bool darken,bool symbol,mce::MaterialPtr const* mat,int caret,bool shadow,
     float padding,mce::Color const& reset,mce::Color const& shader,float outline,float offset,
     OffscreenCaptureDescription const& capture,bool normals) {
     if(pass.inventory && !pass.drawing && active.load(std::memory_order_relaxed)) {
         if(auto m=marker(text)) {
             stages.fetch_or(8);
-            pass.position=locate(*m,x,y,float(getLineLength(blank,1,false)),pass.inv);
+            pass.position=locate(*m,x,y,float(getLineLength(std::string(blank),1,false)),pass.inv);
             if(pass.position) stages.fetch_or(16);
         }
     }
@@ -180,7 +180,8 @@ inline void paint(MinecraftUIRenderContext& ui,Anchor anchor,bool redrawCounts) 
     if(pass.drawing || pass.drawn || !pass.box.copper || !std::isfinite(anchor.x) || !std::isfinite(anchor.y)) return;
     pass.drawing=true;
     try {
-        BaseActorRenderContext rc(ui.mScreenContext,ui.mClient,ui.mClient.getMinecraftGame_DEPRECATED());
+        LegacyRenderContext context(ui.mScreenContext,ui.mClient,ui.mClient.getMinecraftGame_DEPRECATED());
+        auto& rc=context.get();
         bool labels=false;
         pass.box.visit(anchor,[&](Slot const& s,float x,float y){
             auto model=ItemStack::EMPTY_ITEM();
@@ -193,7 +194,7 @@ inline void paint(MinecraftUIRenderContext& ui,Anchor anchor,bool redrawCounts) 
             ui.flushImages(mce::Color{1,1,1,1},1.f,HashedString{"ui_fillColor"});
             rc.mItemRenderer.renderGuiItemNew(rc,model,0,x,y,false,1.f,1.f,1.f,0);
             if(redrawCounts && s.count>1) {
-                TextMeasureData style{1.f,0.f,true,false,true,ui::TextAlignment::Right};
+                TextMeasureData style{1.f,0.f,true,false,true};
                 CaretMeasureData caret{-1,false};
                 ui.drawDebugText(RectangleArea{x-1,x+17,y+8,y+18},std::to_string(s.count),
                     mce::Color(0xffffffu),1.f,ui::TextAlignment::Right,style,caret);

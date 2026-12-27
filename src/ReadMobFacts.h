@@ -27,11 +27,11 @@ inline Lead leashOf(Actor const& a){
 // Only the owning simulation reads the heart's saved entity reference.
 inline heart::Bond readHeart(Level& level,BlockSource& region,BlockPos pos,int dim){
     auto tile=region.getBlockEntity(pos);
-    if(!tile || tile->getType()!=BlockActorType::CreakingHeart)return {heart::State::Unknown};
+    if(!tile || tileType(*tile)!=BlockActorType::CreakingHeart)return {heart::State::Unknown};
     auto const& uid=static_cast<CreakingHeartBlockActor const*>(tile)->mSpawnedCreakingID.get();
     if(uid==ActorUniqueID::INVALID_ID() || uid.rawID==0)return {heart::State::Empty};
     auto* a=level.fetchEntity(uid,false);
-    if(!a || !a->hasUniqueID() || a->getOrCreateUniqueID()!=uid)return {heart::State::Missing};
+    if(!a || !a->getEntityContext().tryGetComponent<ActorUniqueIDComponent>() || a->getOrCreateUniqueID()!=uid)return {heart::State::Missing};
     uint64_t rid=a->getRuntimeID().rawID;
     if(!heart::matches(a,dim,rid))return {heart::State::Missing};
     auto home=a->getEntityContext().tryGetComponent<HomeComponent>();
@@ -43,7 +43,7 @@ inline void ownerFacts(Actor& a,std::string_view id,ExtraData& out){
     out.add(26,std::string(persistence(ctx.hasComponent<PersistentComponent>(),
         ctx.hasComponent<DespawnComponent>(),ctx.hasComponent<InstantDespawnComponent>())));
     // Only accept a two-way owner link. No radius scan or nearest-heart guess.
-    if(id=="creaking" && a.hasUniqueID()){
+    if(id=="creaking" && a.getEntityContext().tryGetComponent<ActorUniqueIDComponent>()){
         auto& world=a.getDimensionBlockSource();
         auto home=ctx.tryGetComponent<HomeComponent>();
         if(!home)out.add(26,"未绑定树心"); // only the heart-spawned variant owns a home
@@ -51,7 +51,7 @@ inline void ownerFacts(Actor& a,std::string_view id,ExtraData& out){
             auto pos=home->mHomePos.get();
             if(world.getChunkAt(pos)){
                 auto tile=world.getBlockEntity(pos);
-                if(tile && tile->getType()==BlockActorType::CreakingHeart &&
+                if(tile && tileType(*tile)==BlockActorType::CreakingHeart &&
                    static_cast<CreakingHeartBlockActor const*>(tile)->mSpawnedCreakingID->rawID==a.getOrCreateUniqueID().rawID)
                     out.mark(22,pos.x,pos.y,pos.z,0xffad45);
             }
@@ -80,7 +80,7 @@ inline void ownerFacts(Actor& a,std::string_view id,ExtraData& out){
         // Wax is not replicated. Never interpret its client default as evidence.
         static HashedString const key{"minecraft:is_waxed"};
         if(auto props=a.getEntityContext().tryGetComponent<PropertyComponent>())
-            if(auto wax=props->tryGetBool(key.getHash()))out.add(26,*wax?"已涂蜡":"未涂蜡");
+            if(props->getPropertyType(key.getHash())==PropertyMetadata::ContainedType::BoolProperty)out.add(26,props->getBool(key.getHash())?"已涂蜡":"未涂蜡");
     }
 }
 #ifdef LL_PLAT_C
@@ -121,8 +121,7 @@ inline Facts observe(Actor const& a,std::string_view id,ExtraData const& extra,b
         static HashedString const state{"minecraft:creaking_state"};
         bool crumbling=false;
         if(auto props=a.getEntityContext().tryGetComponent<PropertyComponent>()){
-            auto v=props->mPropertyContainer->getValueVariant(state.getHash());
-            if(v)if(auto s=std::get_if<std::string>(&*v))crumbling=*s=="crumbling";
+            if(auto s=props->tryGetString(state.getHash()))crumbling=s->getString()=="crumbling";
         }
         return creakingFacts(binding,!a.getNameTag().empty(),crumbling);
     }else if(id=="warden"){
@@ -168,8 +167,7 @@ inline Facts observe(Actor const& a,std::string_view id,ExtraData const& extra,b
         f.primary=oxidation({});
         static HashedString const key{"minecraft:oxidation_level"};
         if(auto props=a.getEntityContext().tryGetComponent<PropertyComponent>()){
-            auto v=props->mPropertyContainer->getValueVariant(key.getHash());
-            if(v)if(auto s=std::get_if<std::string>(&*v))f.primary=oxidation(*s);
+            if(auto s=props->tryGetString(key.getHash()))f.primary=oxidation(s->getString());
         }
         f.hint="可用蜜脾防氧化";
         for(auto const& line:extra.lines)if(line.id==26){

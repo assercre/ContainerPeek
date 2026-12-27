@@ -19,7 +19,7 @@ inline std::optional<village::Info> mobChange(Actor& actor,bool owning){
             }
             // A restored or rolled-over soak timer must not hide a live
             // conversion when its delay component is temporarily absent.
-            if(converting || (shaking && actor.isImmersedInWater()))
+            if(converting || (shaking && actor.isInWater()))
                 return village::Info{village::phase(id,false)};
         }
         if(auto timer=ctx.tryGetComponent<TimerComponent>()){
@@ -37,7 +37,7 @@ inline std::optional<village::Info> mobChange(Actor& actor,bool owning){
             }
             // A restored one-shot timer can keep only the remaining ticks in
             // mTime. Accept a bounded deadline for a confirmed submerged mob.
-            if(water && actor.isImmersedInWater() &&
+            if(water && actor.isInWater() &&
                !timer->mLooping && !timer->mHasExecuted && timer->mTimeStamp>now &&
                timer->mTimeStamp-now<=600 && (timer->mTime==600 || timer->mStartTime==600 ||
                     (timer->mMinTime==600 && timer->mMaxTime==600))){
@@ -49,7 +49,7 @@ inline std::optional<village::Info> mobChange(Actor& actor,bool owning){
     if(converting)return village::Info{village::phase(id,false)};
     // A replicated flag identifies the phase only. WaterClock handles
     // separately labelled estimates on the client, outside the wire format.
-    if(water && actor.isImmersedInWater())
+    if(water && actor.isInWater())
         return village::Info{village::phase(id,!shaking)};
     return {};
 }

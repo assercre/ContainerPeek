@@ -2,7 +2,6 @@
 #include "Preview.h"
 #include <iterator>
 #include <mc/world/actor/ActorFlags.h>
-#include <mc/world/effect/MobEffectIds.h>
 #include <mc/world/actor/ai/village/VillageManager.h>
 #include <mc/world/actor/ai/village/Village.h>
 #include <mc/world/actor/ai/village/POIInstance.h>
@@ -53,7 +52,7 @@ inline std::optional<BlockPos> bedHead(BlockSource& region,BlockPos const& pos);
 inline void membership(Actor& a,BlockSource& region,Info& r,VillagerSites* sites){
     auto dweller=a.getEntityContext().tryGetComponent<DwellerComponent>();
     auto* manager=region.getDimension().mVillageManager.get();
-    if(!manager || !dweller || !a.hasUniqueID())return;
+    if(!manager || !dweller || !a.getEntityContext().tryGetComponent<ActorUniqueIDComponent>())return;
     auto const& towns=manager->mVillages.get();
     auto found=towns.find(dweller->mDwellingUniqueID.get());
     if(found==towns.end() || !found->second)return;
@@ -100,7 +99,9 @@ inline std::optional<Info> describe(Actor& a,BlockSource* owning,VillagerSites* 
            (change && id=="zombie_villager_v2")){
             r.state=State::Curing;
             if(change)r.seconds=secondsLeft(change->mDelayTicks);
-        }else r.state=a.getEffect(unsigned(MobEffectIds::Weakness))?State::NeedsApple:State::NeedsWeakness;
+        }else if(auto const* weakness=MobEffect::getById(18u)) {
+            r.state=a.getEffect(*weakness)?State::NeedsApple:State::NeedsWeakness;
+        }
     }
     return r;
 }

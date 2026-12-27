@@ -2,7 +2,7 @@
 #include "Sdk.h"
 #include "Preview.h"
 #include "Localize.h"
-#include <mc/deps/nbt/CompoundTagVariant.h>
+#include <mc/nbt/CompoundTagVariant.h>
 #include <mc/safety/RedactableString.h>
 #include <mc/world/item/Item.h>
 #include <mc/locale/I18n.h>

@@ -60,7 +60,7 @@ LL_TYPE_INSTANCE_HOOK(
     bool markers=tracking.load(std::memory_order_relaxed) || heartTracking.load(std::memory_order_relaxed);
     bool needed=markers || needView.load(std::memory_order_relaxed);
     if((!requested && !needed) || camera.viewMatrixStack->stack->empty())return;
-    auto const& m=*camera.viewMatrixStack->top()._m;
+    auto const& m=*camera.viewMatrixStack->getTop()._m;
     Point forward{-m[0][2],-m[1][2],-m[2][2]};
     auto norm=length(forward);
     if(!std::isfinite(norm) || norm<1.e-6)return;
@@ -73,7 +73,7 @@ LL_TYPE_INSTANCE_HOOK(
         f.up={m[0][1],m[1][1],m[2][1]};
         f.alpha=alpha;
         if(!camera.projectionMatrixStack->stack->empty()){
-            auto const& p=*camera.projectionMatrixStack->top()._m;
+            auto const& p=*camera.projectionMatrixStack->getTop()._m;
             if(std::abs(p[2][3])>.5f)f.zoom=std::abs(p[1][1]);
         }
         if(!(f.zoom>.1f && f.zoom<20.f)){

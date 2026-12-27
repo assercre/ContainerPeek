@@ -1501,7 +1501,7 @@ public:
         };
         auto drawLine=[&](Rect r,unsigned ink,float size,bool center,std::string value){
             auto align=center?ui::TextAlignment::Center:ui::TextAlignment::Left;
-            TextMeasureData style{size,0.f,false,false,true,align};
+            TextMeasureData style{size,0.f,false,false,true};
             CaretMeasureData caret{-1,false};
             RectangleArea area{r.x,r.x+r.w,r.y,r.y+r.h};
             if(font)ui.drawText(*font,area,std::move(value),mce::Color(ink),size,align,style,caret);

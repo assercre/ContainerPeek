@@ -1,7 +1,7 @@
 #pragma once
+#include <mc/client/input/ClientInputHandler.h>
 #include "FlightRig.h"
 #include <mc/client/renderer/game/ItemInHandRenderer.h>
-#include <mc/client/entity/systems/ClientInputUpdateSystem.h>
 #include <mc/client/input/ClientMoveInputHandler.h>
 #include <mc/client/game/ClientInputCallbacks.h>
 #include <mc/entity/components/RawMoveInputComponent.h>
@@ -33,43 +33,43 @@ LL_STATIC_HOOK(
 ){
     if(!flight.active(&client))origin(client);
 }
-// Read remapped keyboard/gamepad movement after vanilla's input extraction.
-// Consume just the movement fields on the owner, preserving look and device state.
-LL_STATIC_HOOK(
-    FlightInput,ll::memory::HookPriority::Normal,&ClientInputUpdateSystem::extractRawHIDInput,void,
-    MovementAbilitiesComponent const& abilities,MoveInputComponent const& input,
-    ActorDataFlagComponent const& data,RawMoveInputComponent& raw,
-    Optional<SneakingComponent const> sneak,Optional<WasInWaterFlagComponent const> water
+// Read remapped client controls after the legacy handler updates both views.
+LL_TYPE_INSTANCE_HOOK(
+    FlightInput,ll::memory::HookPriority::Normal,ClientInputHandler,
+    &ClientInputHandler::updatePlayerState,void,
+    gsl::not_null<IClientInstance const*> owner,MovementAbilitiesComponent const& abilities,
+    MobEffectsComponent const& effects,ActorDataFlagComponent const& flags,MoveInputComponent& input,
+    bool riding,bool inWater
 ){
-    origin(abilities,input,data,raw,sneak,water);
-    if(!flight.enabled())return;
-    auto c=ll::service::getClientInstance();
-    if(!c || !flight.active(&*c) || ClientMoveInputHandler::getMoveInput(*c)!=&input)return;
+    origin(owner,abilities,effects,flags,input,riding,inWater);
+    if(!flight.enabled() || !flight.active(owner.get()))return;
     using F=MoveInputState::Flag;
-    auto& bits=raw.mRawInput->mFlagValues.get();
+    auto const& bits=input.mInputState->mFlagValues.get();
     auto down=[&](F f){return bits.test(size_t(f));};
     Travel keys;
     if(down(F::Up)||down(F::Down)||down(F::Left)||down(F::Right)){
         keys.ahead=down(F::Up)-down(F::Down);
         keys.right=down(F::Right)-down(F::Left);
     }else{
-        keys.ahead=std::clamp(raw.mRawMove->z,-1.f,1.f);
-        keys.right=std::clamp(raw.mRawMove->x,-1.f,1.f);
+        keys.ahead=std::clamp(input.mMove->z,-1.f,1.f);
+        keys.right=std::clamp(input.mMove->x,-1.f,1.f);
     }
     keys.rise=(down(F::JumpDown)||down(F::Ascend))-(down(F::SneakDown)||down(F::Descend));
     keys.boost=down(F::SprintDown);
-    if(!flight.input(&*c,keys,Clock::now()))return;
-    raw.mRawMove.get()=Vec2{};
-    raw.mRawInput->mAnalogMoveVector.get()=Vec2{};
-    // 26.60 has two non-movement flags. Keep both, including look centering.
-    for(size_t i=0;i<size_t(F::Count);++i)
-        if(i!=size_t(F::BlockSelectDown) && i!=size_t(F::LookCenter))bits.set(i,false);
+    if(!flight.input(owner.get(),keys,Clock::now()))return;
+    input.mMove.get()=Vec2{};
+    auto clear=[](MoveInputState& state){
+        state.mAnalogMoveVector.get()=Vec2{};
+        for(size_t i=0;i<size_t(F::Count);++i)
+            if(i!=size_t(F::BlockSelectDown) && i!=size_t(F::LookCenter))state.mFlagValues->set(i,false);
+    };
+    clear(input.mInputState.get());clear(input.mRawInputState.get());
 }
 LL_TYPE_INSTANCE_HOOK(
     SpectatorHand,ll::memory::HookPriority::Normal,ItemInHandRenderer,
     &ItemInHandRenderer::renderFirstPerson,void,BaseActorRenderContext& context,
-    Matrix const& projection,ItemContextFlags flags
+    ItemContextFlags flags
 ){
-    if(!flight.active(&mClient))origin(context,projection,flags);
+    if(!flight.active(&mClient))origin(context,flags);
 }
 } // namespace peek::camera

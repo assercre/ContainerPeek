@@ -25,7 +25,7 @@ class Vanilla {
         "textures/ui/arrow_inactive","textures/ui/arrow_active"
     };
     Texture load(std::string_view name) {
-        auto ptr=ui.getTexture(ResourceLocation(Core::PathView(name)),false);
+        auto ptr=ui.getTexture(ResourceLocation(Core::PathView(name),ResourceFileSystem::UserPackage),false);
         Texture tex=ptr.mClientTexture;
         // A request can yield a placeholder even with mIsMissingTexture=No.
         // Load state is a bitmask; metadata alone is not the pixel data.
@@ -34,10 +34,7 @@ class Vanilla {
         if (!(state & unsigned(TextureLoadState::LoadedBit)) ||
              (state & unsigned(TextureLoadState::PendingBit))) return {};
         auto const& desc=tex->mTextureDescription.get();
-        auto const& handle=tex->mClientTexture.get().mResourcePointerBlock;
-        if(!desc.mWidth || !desc.mHeight || !handle) return {};
-        auto const& fallback=mce::TexturePtr::mDefaultTextureData();
-        if(tex.get()==&fallback || handle==fallback.mClientTexture.get().mResourcePointerBlock) return {};
+        if(!desc.mWidth || !desc.mHeight || tex.get()==&mce::TexturePtr::mDefaultTextureData())return {};
         return tex;
     }
     void image(Texture const& t,float x,float y,float width,float height,

@@ -366,7 +366,7 @@ public:
                     note(19,"join observed");
                 }
             });
-        tick=ll::event::EventBus::getInstance().emplaceListener<ll::event::ServerLevelTickEvent>(
+        tick=ll::event::EventBus::getInstance().emplaceListener<ll::event::LevelTickEvent>(
             [this](auto& e){try{update(e.level());}catch(...){fault();}});
         if (!tick || !join || !leave) { disable(); return false; }
         ll::mod::NativeMod::current()->getLogger().info(std::string("ContainerPeek server enabled | ")+

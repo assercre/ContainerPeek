@@ -93,7 +93,7 @@ class Hud {
             auto& loader=client.getResourcePackManager();
             for(std::string_view path:{"ui/ui_common.json","ui/chest_screen.json"}) {
                 std::string json;
-                if(loader.load(ResourceLocation(Core::PathView(path)),json))pack.read(json);
+                if(loader.load(ResourceLocation(Core::PathView(path),ResourceFileSystem::UserPackage),json))pack.read(json);
             }
         } catch(...) {pack=PackStyle{};}
         pack.finish();
@@ -343,19 +343,19 @@ class Hud {
         }
         bool hasText=false;
         void text(std::string label,RectangleArea const& rect,ui::TextAlignment align,float size) {
-            TextMeasureData style{size,0.f,true,false,true,align};
+            TextMeasureData style{size,0.f,true,false,true};
             CaretMeasureData caret{-1,false};
             ui.drawDebugText(rect,std::move(label),mce::Color(0xffffffu),reveal,align,style,caret);
             hasText=true;
         }
         void flush(){if (hasText) {ui.flushText(0.f,std::nullopt);hasText=false;}}
-        std::optional<BaseActorRenderContext> rc;
+        std::optional<LegacyRenderContext> rc;
         void line(float x,float y,float width,float k,std::string const& text,unsigned color=0x252730,bool right=false){
             if(text.empty() || width<=0)return;
             auto a=right?ui::TextAlignment::Right:ui::TextAlignment::Left;
             float size=std::min(k,width/std::max(1.f,estimate(text)));
             float top=y+4.5f*(k-size);
-            TextMeasureData style{size,0.f,false,false,true,a};
+            TextMeasureData style{size,0.f,false,false,true};
             CaretMeasureData caret{-1,false};
             ui.drawDebugText({x,x+width,top,top+12*size},std::string(text),mce::Color(color),reveal,a,style,caret);
             hasText=true;
@@ -366,8 +366,8 @@ class Hud {
             auto x=cell.x+(cell.size-16*scale)*.5f,y=cell.y+(cell.size-16*scale)*.5f;
             if (icon.item) {
                 if (!rc) rc.emplace(ui.mScreenContext,ui.mClient,ui.mClient.getMinecraftGame_DEPRECATED());
-                rc->mItemRenderer.renderGuiItemNew(*rc,*icon.item,0,x,y,false,alpha,1.f,scale,0);
-                if (icon.src.foil) rc->mItemRenderer.renderGuiItemNew(*rc,*icon.item,0,x,y,true,alpha,1.f,scale,0);
+                rc->get().mItemRenderer.renderGuiItemNew(rc->get(),*icon.item,0,x,y,false,alpha,1.f,scale,0);
+                if (icon.src.foil) rc->get().mItemRenderer.renderGuiItemNew(rc->get(),*icon.item,0,x,y,true,alpha,1.f,scale,0);
                 if (!icon.item->mShowPickUp && !icon.item->mWasPickedUp) features|=16;
             } else text("?",{x,x+16*scale,y+2*scale,y+16*scale},ui::TextAlignment::Center,scale);
             if (icon.src.maximum && icon.src.damage && !icon.src.unbreakable) {
@@ -726,7 +726,7 @@ public:
             float titleWidth=std::max(1.f,estimate(title));
             float size=std::min(k,std::max(k,labelEnd-titleX-23*k)/titleWidth);
             auto align=ui::TextAlignment::Left;
-            TextMeasureData style{size,0.f,false,false,true,align};
+            TextMeasureData style{size,0.f,false,false,true};
             CaretMeasureData caret{-1,false};
             float y=outer.y+(framed?13:11)*k-4.5f*size;
             ui.drawDebugText({titleX+22*k,labelEnd,y,y+13*size},std::string(title),
@@ -807,7 +807,7 @@ public:
                                     (s.potion() && !potionTitle.empty() && line==potionTitle);
                     auto translated=nativeName?std::string(loc::word(line,language)):loc::text(line,language);
                     float size=std::min(k,width/std::max(1.f,estimate(translated)));
-                    TextMeasureData style{size,0.f,false,false,true,align};
+                    TextMeasureData style{size,0.f,false,false,true};
                     CaretMeasureData caret{-1,false};
                     float top=y+(height-9*size)*.5f;
                     ui.drawDebugText({x,x+width,top,top+12*size},std::move(translated),mce::Color(color),canvas.reveal,align,style,caret);

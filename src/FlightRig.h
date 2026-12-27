@@ -1,7 +1,7 @@
 #pragma once
 #include "Flight.h"
 #include <mc/client/game/IClientInstance.h>
-#include <mc/client/options/IOptionRegistry.h>
+#include <mc/client/options/IOptions.h>
 #include <mc/client/player/LocalPlayer.h>
 #include <mc/deps/ecs/gamerefs_entity/EntityContext.h>
 #include <mc/deps/minecraft_camera/components/ActiveCameraComponent.h>
@@ -30,7 +30,7 @@ class FlightRig {
     Clock::time_point deadline{};
     EntityId cameraId{};
     bool owned{},addedOffset{},addedBody{},addedInside{},unlinked{};
-    Link::LookMode mode{};
+
     float yaw{},pitch{};
     Point base{};
     bool same(IClientInstance const& client,LocalPlayer& p)const{
@@ -61,9 +61,9 @@ public:
             if(!ecs.valid(id))continue;
             auto* look=ecs.try_get<Look>(id);
             if(!look)continue; // Wait until an orbit camera has really switched.
-            auto* link=ecs.try_get<Link>(id);
+            bool link=ecs.all_of<Link>(id);
             if(!link)return Status::Failed; // Detached by another provider.
-            yaw=look->mYaw;pitch=look->mPitch;mode=link->mLookMode;
+            yaw=look->mYaw;pitch=look->mPitch;
             if(!std::isfinite(yaw) || !std::isfinite(pitch))return Status::Failed;
             cameraId=id;owned=true;
             auto* existing=ecs.try_get<Offset>(id);
@@ -115,7 +115,7 @@ public:
                             if(auto* l=ecs.try_get<Look>(cameraId)){
                                 l->mYaw=yaw;l->mPitch=pitch;l->mYawDelta=0.f;
                             }
-                            if(!ecs.all_of<Link>(cameraId))ecs.emplace<Link>(cameraId).mLookMode=mode;
+                            if(!ecs.all_of<Link>(cameraId))ecs.emplace<Link>(cameraId);
                         }
                     }
                 }

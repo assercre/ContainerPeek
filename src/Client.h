@@ -25,7 +25,7 @@
 #include "Performance.h"
 
 namespace peek {
-class Client final : public net::IPacketHandler, public script::Sink {
+class Client final : public script::Sink {
     script::Connection messages;
     std::optional<ll::memory::HookRegistrar<camera::Capture,camera::WorldSelection,camera::BodySelection,camera::BodyCursor,camera::SpectatorHand,
         camera::FlightInput,camera::HoldPerspective,camera::LookOnly,menu::PauseDialogLayer>> capture;
@@ -198,9 +198,9 @@ class Client final : public net::IPacketHandler, public script::Sink {
         Clock::time_point retry{};
     } merged;
     LamiumKeys lamiumKeys;
-    std::atomic_bool hostChanged=false;
     using Registry=ll::mod::ModManagerRegistry;
-    std::optional<Registry::CallbackId> onEnableMod,onDisableMod;
+    std::chrono::steady_clock::time_point nextHost{};
+    bool hostActive=false;
     Shortcut lastBinding{0,0};
     int lastInspect=-1;
     KeyCheck currentCheck;
@@ -222,7 +222,8 @@ class Client final : public net::IPacketHandler, public script::Sink {
         auto mod=Registry::getInstance().getMod("Lamium");
         std::filesystem::path bindings;
         if(mod && mod->isEnabled()) bindings=mod->getConfigDir()/"settings.json";
-        connectIcons(!bindings.empty());
+        hostActive=!bindings.empty();
+        connectIcons(hostActive);
         settingsMenu.connect(bindings);
         lamiumKeys.connect(bindings);
         currentCheck={}; lastInspect=-1; noticeUntil={};
@@ -392,12 +393,11 @@ class Client final : public net::IPacketHandler, public script::Sink {
         ui.fillRectangle({x,x+width,y,y+16},mce::Color(0x14201du),.88f);
         ui.flushImages(mce::Color{1.f,1.f,1.f,1.f},1.f,HashedString{"ui_fillColor"});
         auto align=ui::TextAlignment::Center;
-        TextMeasureData style{std::min(.90f,(width-6)/std::max(1.f,loc::width(notice))),0.f,false,false,true,align};
+        TextMeasureData style{std::min(.90f,(width-6)/std::max(1.f,loc::width(notice))),0.f,false,false,true};
         CaretMeasureData caret{-1,false};
         ui.drawDebugText({x,x+width,y+3,y+15},std::string(notice),mce::Color(0xffffffu),1.f,align,style,caret);
         ui.flushText(0,std::nullopt);
     }
-    bool channel=false;
     bool sawHud=false, sawPreview=false;
     Vanilla::Warmup textures;
     std::atomic_bool restartTextures=true;
@@ -514,43 +514,6 @@ class Client final : public net::IPacketHandler, public script::Sink {
             } else note(4,"invalid preview ignored");
         }
     }
-    void handle(NetworkIdentifier const&, NetEventCallback&, net::PacketSide side, net::Packet const& packet) const override {
-        if (side!=net::PacketSide::Client || !acceptPreviews.load()) return;
-        std::string_view data;
-        bool villageCap=packet.getRuntimeId()==VillagePacket::id;
-        bool transport=packet.getRuntimeId()==TransportPacket::id;
-        bool realtime=villageCap || transport || packet.getRuntimeId()==LivePacket::id;
-        if(villageCap)data=static_cast<VillagePacket const&>(packet).data;
-        else if(transport)data=static_cast<TransportPacket const&>(packet).data;
-        else if(realtime)data=static_cast<LivePacket const&>(packet).data;
-        else if (packet.getRuntimeId()==InfoPacket::id) data=static_cast<InfoPacket const&>(packet).data;
-        else if (packet.getRuntimeId()==StoragePacket::id) {
-            data=static_cast<StoragePacket const&>(packet).data;
-            note(60,"storage protocol received");
-        } else if (packet.getRuntimeId()==DetailsPacket::id) data=static_cast<DetailsPacket const&>(packet).data;
-        else if (packet.getRuntimeId()==SnapshotPacket::id) data=static_cast<SnapshotPacket const&>(packet).data;
-        else return;
-        bool withHealth=false;
-        uint32_t revision;
-        {
-            std::lock_guard lock(mutex);
-            if(!stream.consume(data))return;
-            if(stream.extras && stream.active()){
-                auto v=incoming.read(data,false,stream.revision);
-                if(incoming.resync)streamOffered=true;
-                if(v && aim && matches(*v,aim->sight))publish(std::move(v),true);
-                return;
-            }
-            revision=stream.revision;withHealth=stream.vitals;
-        }
-        if (auto view=decode(data,realtime,villageCap,revision!=0,withHealth)) {
-            std::lock_guard lock(mutex);
-            if(!acceptPreviews.load() || stream.revision!=revision ||
-               (revision && (!aim || !matches(*view,aim->sight))))return;
-            publish(std::move(view),true);
-            note(5,"remote preview decoded via LeviLamina");
-        }
-    }
     void localTick(Level& level) {
         if(!acceptPreviews.load())return;
         liveWorld.store(true,std::memory_order_relaxed);
@@ -661,7 +624,11 @@ class Client final : public net::IPacketHandler, public script::Sink {
         inactiveHud=true;
     }
     void paint(ll::event::AfterUIRenderEvent& ev) {
-        if(hostChanged.exchange(false)) syncHost();
+        if(auto now=std::chrono::steady_clock::now(); now>=nextHost){
+            nextHost=now+std::chrono::seconds(2);
+            auto host=Registry::getInstance().getMod("Lamium");
+            if(bool(host && host->isEnabled())!=hostActive)syncHost();
+        }
         statues::beginOverlay(ev);
         auto icons=statues::stages.exchange(0);
         if(icons&1) note(64,"inventory overlay observed");
@@ -707,7 +674,7 @@ class Client final : public net::IPacketHandler, public script::Sink {
         syncPreviewState();
         if (!options.layout.enabled) return;
         if(!playing){suspendHud();return;}
-        if (!client.getGuiData()->isHudElementVisible(HudElement::Crosshair)) {
+        if (client.getGuiData()->mHudVisibilityState.get()[size_t(HudElement::Crosshair)]==HudVisibility::Hide) {
             clear();
             return;
         }
@@ -1169,7 +1136,7 @@ class Client final : public net::IPacketHandler, public script::Sink {
             if(now>=sampledLight){
                 sampledLight=now+std::chrono::milliseconds(220);
                 auto eye=p->getHeadPos();
-                auto light=region.getBrightnessPair(BlockPos{int(std::floor(eye.x)),int(std::floor(eye.y)),int(std::floor(eye.z))});
+                auto light=region.getLightColor(BlockPos{int(std::floor(eye.x)),int(std::floor(eye.y)),int(std::floor(eye.z))},Brightness::MIN());
                 int sky=int(light.sky->mValue)-int(region.getDimension().mSkyDarken->mValue);
                 luminance=std::clamp(float(std::max(sky,int(light.block->mValue)))/15.f,0.f,1.f);
             }
@@ -1399,8 +1366,6 @@ public:
     bool enable() {
         using namespace ll::event;
         auto& bus=EventBus::getInstance();
-        channel=registerChannel(this);
-        if (!channel) return false;
         auto dir=ll::mod::NativeMod::current()->getDataDir();
         std::error_code ec;
         std::filesystem::create_directories(dir,ec);
@@ -1436,7 +1401,7 @@ public:
             // Keep native look input. Suppress presses that could interact from the body.
             if(e.buttonData()!=MouseAction::DataUp)e.cancel();
         });
-        tick=bus.emplaceListener<ServerLevelTickEvent>([this](auto& e){localTick(e.level());});
+        tick=bus.emplaceListener<LevelTickEvent>([this](auto& e){localTick(e.level());});
         render=bus.emplaceListener<AfterUIRenderEvent>([this](auto& e){paint(e);});
         inventoryStart=bus.emplaceListener<BeforeUIRenderEvent>([this](auto& e){
             if(settingsMenu.refreshSaved(options))syncPreviewState();
@@ -1463,19 +1428,11 @@ public:
         leave=bus.emplaceListener<ClientExitLevelEvent>([this](auto&){exitLevel();});
         if (!tick || !render || !inventoryStart || !overlayEnd || !leave || !mouse || !hotkey) { disable(); return false; }
         settingsMenu.start(options.file,[this](unsigned n,char const* msg){note(n,msg);});
-        auto change=[this](std::string_view name){if(name=="Lamium") hostChanged=true;};
-        auto& registry=Registry::getInstance();
-        onEnableMod=registry.executeOnModEnable(change);
-        onDisableMod=registry.executeOnModDisable(change);
         syncHost();
         ll::mod::NativeMod::current()->getLogger().info("ContainerPeek client enabled | local + server");
         return true;
     }
     bool disable() {
-        auto& registry=Registry::getInstance();
-        if(onEnableMod) registry.eraseOnModCallback(*onEnableMod);
-        if(onDisableMod) registry.eraseOnModCallback(*onDisableMod);
-        onEnableMod.reset(); onDisableMod.reset();
         inventoryTip::stop();
         statues::stop();
         releaseFlight();flightPress.clear();
@@ -1487,7 +1444,6 @@ public:
         auto& bus=ll::event::EventBus::getInstance();
         pointer.reset();
         for (auto ptr : {&hotkey,&mouse,&overlayEnd,&inventoryStart,&render,&tick,&leave}) if (*ptr) {bus.removeListener(*ptr); ptr->reset();}
-        if (channel) { unregisterChannel(); channel=false; }
         exitLevel();
         return true;
     }
