@@ -1,24 +1,24 @@
 format = 4
 id = "github.com/assercre/ContainerPeek"
-version = "2.0.0"
+version = "2.0.0-mc26.51"
 
 [info]
 name = "ContainerPeek"
-description = "容器预览 · Bedrock 1.26.60 · Aim at a container to see its contents without opening it. Hold Left Alt for details. Includes cauldron, composter and beacon status."
+description = "容器预览 · Bedrock 1.26.51 · Aim at a container to see its contents without opening it. Hold Left Alt for details. Includes cauldron, composter and beacon status."
 tags = ["utility", "inventory"]
 
 [[variants.""]]
 side = "server"
 platform = "win-x64"
-preserve = ["mods/ContainerPeek/config/"]
+preserve = ["plugins/ContainerPeek/config/"]
 
 [variants."".deps]
-"github.com/LiteLDev/LeviLamina" = "26.60.7"
+"github.com/LiteLDev/LeviLamina" = "26.51.9"
 
 [[variants."".assets]]
 type = "zip"
-urls = ["https://{{id}}/releases/download/v2.0.0/ContainerPeek-Server-v2.0.0-MC26.60-Windows-x64.zip"]
-place = [{ src = "mods/ContainerPeek/", dest = "mods/ContainerPeek/" }]
+urls = ["https://{{id}}/releases/download/v2.0.0/ContainerPeek-Server-v2.0.0-MC26.51-Windows-x64.zip"]
+place = [{ src = "plugins/ContainerPeek/", dest = "plugins/ContainerPeek/" }]
 
 [[variants.""]]
 side = "client"
@@ -26,9 +26,9 @@ platform = "win-x64"
 preserve = ["mods/ContainerPeek/config/"]
 
 [variants."".deps]
-"github.com/LiteLDev/LeviLamina" = "26.60.14"
+"github.com/LiteLDev/LeviLamina" = "26.51.9"
 
 [[variants."".assets]]
 type = "zip"
-urls = ["https://{{id}}/releases/download/v2.0.0/ContainerPeek-Survival-Client-v2.0.0-MC26.60-Windows-x64.mcmod"]
+urls = ["https://{{id}}/releases/download/v2.0.0/ContainerPeek-Survival-Client-v2.0.0-MC26.51-Windows-x64.mcmod"]
 place = [{ src = "", dest = "mods/ContainerPeek/" }]

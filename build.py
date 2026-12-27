@@ -13,7 +13,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent
 BUILD = ROOT / ".build"
-VERSIONS = {"client": "26.60.14", "server": "26.60.7"}
+VERSIONS = {"client": "26.51.9", "server": "26.51.9"}
 
 
 def run(*args):
@@ -75,7 +75,7 @@ def toolchain():
 
 def build(side, base):
     base = base.resolve()
-    loader = base / "mods/LeviLamina"
+    loader = base / ("mods" if side == "client" else "plugins") / "LeviLamina"
     version = VERSIONS[side]
     if json.loads((loader / "manifest.json").read_text(encoding="utf-8-sig"))["version"] != version:
         raise ValueError("This target needs LeviLamina " + version)
@@ -87,9 +87,7 @@ def build(side, base):
     src = paths.pop(sdk)
     provider = paths.pop("SymbolProvider.zip")
     prelink = paths.pop("prelink-release.zip")
-    inc = [src / s for s in ("client/windows", "client/common", "common/windows", "common/common")]
-    if side == "server":
-        inc = [src, src.parent / "src-server"]
+    inc = [src, src.parent / ("src-" + side)]
     inc += list(paths.values())
     out = Path(side)
     (BUILD / out / "pre/lib").mkdir(exist_ok=True, parents=True)

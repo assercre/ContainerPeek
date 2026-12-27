@@ -18,8 +18,8 @@ def package(side):
     name = "Survival-Client" if client else "Server"
     ext = "mcmod" if client else "zip"
     display = version
-    target = OUT / f"ContainerPeek-{name}-v{display}-MC26.60-Windows-x64.{ext}"
-    prefix = "" if client else "mods/ContainerPeek/"
+    target = OUT / f"ContainerPeek-{name}-v{display}-MC26.51-Windows-x64.{ext}"
+    prefix = "" if client else "plugins/ContainerPeek/"
     entries = {
         "ContainerPeek.dll": ROOT / ".build" / side / "ContainerPeek.dll",
         "manifest.json": spec / "manifest.json",
