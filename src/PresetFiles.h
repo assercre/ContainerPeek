@@ -64,7 +64,7 @@ private:
             if(auto v=it->find("flags");v!=it->end() && v->is_number_unsigned())
                 *v=v->get<uint64_t>()&~extra::retiredTools;
             // These local switches are omitted when off. Also accept explicit false.
-            for(auto key:{"showChiefBed","preferPreviewHealth"})
+            for(auto key:{"showChiefBed","preferPreviewHealth","overheadHealth"})
                 if(auto v=it->find(key);v!=it->end() && v->is_boolean() && !v->get<bool>())it->erase(v);
             if(!valid.contains("toolkit"))valid["toolkit"]=Settings::toolkitValues(temp.layout.tools);
         }
