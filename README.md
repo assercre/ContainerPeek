@@ -1,5 +1,7 @@
 > 本mod全程用ai制作，我只是提供思路，本人神魔都不懂
 
+<img align="right" src="assets/containerpeek-icon.png" width="96" height="96" alt="准星对准箱子，下方预览钻石、金锭和苹果">
+
 # ContainerPeek 2.0.8 · 容器预览
 
 **简体中文** · [English](README.en.md) · [2.0 更新说明](CHANGELOG.md) · [完整功能表](ContainerPeek-功能总表.md) · [构建说明](BUILD.md)

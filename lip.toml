@@ -4,6 +4,7 @@ version = "2.0.8"
 
 [info]
 name = "ContainerPeek"
+logo = "https://raw.githubusercontent.com/assercre/ContainerPeek/main/assets/containerpeek-icon.png"
 description = "容器预览 · 基岩版 1.26.60 · 生物头顶血条、容器内容与村民连线。Container previews, villager links and overhead health bars for Bedrock 1.26.60."
 tags = ["utility", "inventory"]
 

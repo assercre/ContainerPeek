@@ -1,3 +1,5 @@
+<img align="right" src="assets/containerpeek-icon.png" width="96" height="96" alt="A crosshair on a chest with a diamond, a gold ingot and an apple in the preview below">
+
 # ContainerPeek 2.0.8 · Bedrock 1.26.60
 
 [简体中文](README.md) · **English** · [Build instructions](BUILD.md)
