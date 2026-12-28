@@ -7,10 +7,13 @@ src=(build.ROOT/'src/ReadVillage.h').read_text('utf8')
 nature=(build.ROOT/"src/ExtraNature.h").read_text("utf8")
 code=r"""
 #include "Preview.h"
+#define PEEK_NATURE_TEST
+#include "ExtraNature.h"
 #include <cassert>
 #include <iostream>
 #include <memory>
 #include <map>
+#include <unordered_set>
 using namespace peek;
 
 namespace mce {using UUID=int;}
@@ -28,6 +31,10 @@ struct Village {
     Tick* mGameTick=&tick;
     Field<std::array<std::map<ActorUniqueID,DwellerData>,1>> mDwellers;
     Field<std::map<ActorUniqueID,std::array<std::weak_ptr<POIInstance>,3>>> mClaimedPOIs;
+    Field<std::array<std::vector<std::weak_ptr<POIInstance>>,3>> mUnclaimedPOIStacks;
+    Field<std::vector<std::pair<ActorUniqueID,Tick>>> mVillagerWorkTimestamps;
+    struct Bounds{BlockPos center()const{return {0,70,0};}};
+    Field<Bounds> mBounds;
 };
 struct Manager {
     Field<std::map<int,std::shared_ptr<Village>>> mVillages;
@@ -40,15 +47,20 @@ struct Block {
 struct BlockSource{
     std::unique_ptr<Manager> mVillageManager=std::make_unique<Manager>();
     bool loaded=true;
+    mutable int blocks=0,chunks=0;
+    Village::Tick tick{120};
+    auto& getLevel(){return *this;}
+    auto const& getCurrentTick()const{return tick;}
     auto& getDimension(){return *this;}
     int getDimensionId()const{return 0;}
-    bool getChunkAt(BlockPos)const{return loaded;}
-    Block getBlock(BlockPos b)const{return {b.x==10};}
+    bool getChunkAt(BlockPos)const{++chunks;return loaded;}
+    Block getBlock(BlockPos b)const{++blocks;return {b.x==10};}
 };
 struct DwellerComponent {
     bool mHasJoinedDwelling=false;
     Field<int> mDwellingUniqueID;
 };
+enum class ActorFlags{Sleeping};
 struct Actor {
     DwellerComponent dw;
     ActorUniqueID id{1};
@@ -62,6 +74,8 @@ struct Actor {
     auto& getEntityContext(){return *this;}
     template<class T> T* tryGetComponent(){return &dw;}
     bool hasUniqueID()const{return true;}
+    bool isBaby()const{return false;}
+    bool getStatusFlag(ActorFlags)const{return false;}
     ActorUniqueID getOrCreateUniqueID()const{return id;}
 };
 struct Level {
@@ -70,13 +84,25 @@ struct Level {
 };
 namespace peek::village {
 uint8_t jobOf(Actor const&){return 2;}
-inline std::optional<BlockPos> bedHead(BlockSource&,BlockPos const& p){return p;}
-std::optional<BlockPos> otherHalf(BlockSource&,BlockPos const&,Block const&){return {};}
+inline std::optional<BlockPos> bedHead(BlockSource& r,BlockPos const& p){
+    // Match resolveBed: the resolver owns the chunk and block check.
+    if(!r.getChunkAt(p) || !r.getBlock(p).isBed)return {};
+    return p.z==4?BlockPos{p.x,p.y,5}:p;
+}
+std::optional<BlockPos> otherHalf(BlockSource&,BlockPos const& p,Block const& b){
+    if(!b.isBed || (p.z!=4 && p.z!=5))return {};
+    return BlockPos{p.x,p.y,9-p.z};
+}
 """ + src[src.index("inline void position("):src.index("// Only an owning world")] + src[src.index("// Owner tick only."):]+r"""
 using VillageManager=Manager;
-""" + nature[nature.index("inline std::optional<BlockPos> chiefPillow"):nature.index("inline void townInfo")]+r"""
+namespace peek::extra::natural {
+using std::to_string;
+""" + nature[nature.index("inline std::optional<BlockPos> chiefPillow"):nature.index("inline void living(")]+r"""
+}
 int main(){
     using namespace peek::village;
+    using namespace peek::extra::natural;
+    using peek::extra::bit;
     const BlockPos bedPos{10,70,5},jobPos{8,70,5};
     for(int entry=0;entry<4;++entry){
         Actor a;Level level{&a};BlockSource region;
@@ -113,6 +139,36 @@ int main(){
             return sites;
         };
         auto forward=[&](BlockPos pos){return lookupSite(level,region,pos);};
+        {
+            // Reproduced on BDS when many beds are assembled one half
+            // at a time. First assign different owners to the two halves.
+            BlockPos foot{10,70,4};
+            auto orphan=add(POIType::Bed,foot);
+            claims[{2}][0]=bedSite;
+            assert(!reverse().bed && !atCentre());
+            assert(forward(bedPos)->rank==2 && forward(foot)->rank==2);
+            // Once only the foot is claimed, either half resolves to V1.
+            bedSite->mOwnerCount=0;
+            assert(reverse().bed->z==5 && atCentre());
+            assert(forward(bedPos)->rank==1 && forward(foot)->rank==1);
+            bedSite->mOwnerCount=1;claims[{2}][0].reset();
+            claims[a.id][0]=bedSite;
+            mgr.mClusteredPOIs.get()[0].erase(foot);
+        }
+        auto inspect=[&](VillagerSites const* verified){
+            ExtraData ext;
+            townInfo(a,region,ext,bit(20)|bit(24)|bit(25),false,verified);
+            return ext.lines;
+        };
+        town->mVillagerWorkTimestamps.get().push_back({a.id,{60}});
+        region.blocks=region.chunks=0;
+        auto checked=reverse();
+        auto lines=inspect(&checked);
+        assert(region.blocks==2 && region.chunks==2 && lines.size()==3);
+        assert(lines[0].text.starts_with("床 ΔX") && lines[1].text.starts_with("工作站 ΔX"));
+        assert(lines[2].text=="上次工作 3 s" && inspect(nullptr)==lines);
+        town->mVillagerWorkTimestamps.get().clear();
+        assert(inspect(&checked).size()==2);
         for(int i=0;i<3;++i){
             auto sites=reverse();
             assert(sites.bed && sites.bed->x==10 && sites.job && sites.job->x==8);
@@ -150,6 +206,8 @@ int main(){
         auto& index=mgr.mClusteredPOIs.get()[0];
         index[bedPos]=std::make_shared<POIInstance>(*bedSite);assert(!atCentre());
         assert(forward(bedPos)->state==State::Unavailable && !reverse().bed);
+        checked=reverse();
+        assert(inspect(&checked).front().text=="床 未认领" && inspect(&checked)==inspect(nullptr));
         index[bedPos]->mOwnerCount=0;
         assert(forward(bedPos)->state==State::Vacant);
         index[bedPos]=bedSite;
@@ -158,9 +216,16 @@ int main(){
         assert(!reverse().bed && reverse().job);
         assert(forward(bedPos)->state==State::LastKnown && forward(bedPos)->rank==2);
         a.id={2};assert(forward(bedPos)->runtime==1002 && reverse().bed && !reverse().job);
+        Info reused;VillagerSites reusedSites;
+        membership(a,region,reused,&reusedSites);
+        assert(reused.rank==2 && reusedSites.bed);
         region.loaded=false;assert(!forward(bedPos) && !reverse().bed);
+        checked=reverse();
+        assert(inspect(&checked).front().text=="床 区块未加载");
         region.loaded=true;
         mgr.mVillages.get().erase(37);
+        membership(a,region,reused,&reusedSites);
+        assert(!reused.rank && !reused.population && !reused.claimed && !reusedSites.bed && !reusedSites.job);
         assert(forward(bedPos)->state==State::Unavailable && !reverse().bed);
     }
     std::cout<<"PASS: live ranks for villager, bed and job, fresh and restored claims, cache invalidation, ownership change, block replacement, unloaded chunks\n";

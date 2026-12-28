@@ -18,6 +18,13 @@ struct Settings {
         if(t.showChiefBed)out["showChiefBed"]=true;
         if(t.preferPreviewHealth)out["preferPreviewHealth"]=true;
         if(t.overheadHealth)out["overheadHealth"]=true;
+        extra::Tools defaults;
+        if(t.barRange!=defaults.barRange)out["barRange"]=t.barRange;
+        if(t.barLimit!=defaults.barLimit)out["barLimit"]=t.barLimit;
+        if(t.barScale!=defaults.barScale)out["barScale"]=t.barScale;
+        if(t.barMode!=defaults.barMode)out["barMode"]=t.barMode;
+        if(t.barAvoid!=defaults.barAvoid)out["barAvoid"]=t.barAvoid;
+        if(t.fullPercent!=defaults.fullPercent)out["fullPercent"]=t.fullPercent;
         return out;
     }
     // Keep the client profile separate from world data, server permissions,
@@ -182,6 +189,18 @@ struct Settings {
             if(auto v=it->find("showChiefBed");v!=it->end() && v->is_boolean())t.showChiefBed=v->get<bool>();
             if(auto v=it->find("preferPreviewHealth");v!=it->end() && v->is_boolean())t.preferPreviewHealth=v->get<bool>();
             if(auto v=it->find("overheadHealth");v!=it->end() && v->is_boolean())t.overheadHealth=v->get<bool>();
+            auto bounded=[&](char const* key,int& value,int low,int high){
+                auto v=it->find(key);
+                if(v==it->end() || !v->is_number_integer())return;
+                if(v->is_number_unsigned())value=int(std::clamp<uint64_t>(v->get<uint64_t>(),low,high));
+                else value=int(std::clamp<int64_t>(v->get<int64_t>(),low,high));
+            };
+            bounded("barRange",t.barRange,8,64);
+            bounded("barLimit",t.barLimit,4,128);
+            bounded("barScale",t.barScale,50,200);
+            bounded("barMode",t.barMode,0,2);
+            bounded("fullPercent",t.fullPercent,50,100);
+            if(auto v=it->find("barAvoid");v!=it->end() && v->is_boolean())t.barAvoid=v->get<bool>();
             if(auto v=it->find("durations");v!=it->end())load3(*v,t.times,true);
             if(auto v=it->find("layouts");v!=it->end() && v->is_array() && v->size()==4)
                 for(int i=0;i<4;++i)load3((*v)[i],t.places[i],false);

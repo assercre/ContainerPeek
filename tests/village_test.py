@@ -80,7 +80,7 @@ int main(){
     for(int i=0;i<200;++i){
         l.villageColor=0xfa3017;l.villageWidth=i%4+1;
         SiteFrame f;f.show(client,pin.view->target,pin.tracked,l);
-        assert(tracking && selection.runtime==123 && selection.width==std::max(l.villageWidth,2) && selection.tint==l.villageColor);
+        assert(tracking && selection.runtime==123 && selection.width==l.villageWidth && selection.tint==l.villageColor);
     }
     Target work{0,3,62,11},pillow{0,11,62,41},self=forEntity(0,123);
     {SiteFrame f;f.show(client,self,123,l,{work,pillow},false,1);

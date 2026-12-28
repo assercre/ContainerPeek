@@ -3,6 +3,7 @@
 #include "Breeding.h"
 #include <chrono>
 #include <atomic>
+#include <optional>
 namespace peek::extra {
 inline std::atomic<uint64_t> natureGeneration{1};
 inline void clearNatureCaches() noexcept {natureGeneration.fetch_add(1,std::memory_order_acq_rel);}
@@ -28,6 +29,12 @@ inline int stock(int tier,int recipeTier,int maximum,int used){
 // Bound the work of malformed or unusually large add-on lists independently
 // of the number of rows displayed. Locked entries do not consume a row.
 inline constexpr size_t scanLimit=1024;
+// The SDK exposes a flag only. A missing component is different from a
+// confirmed false flag. The state is independent of existing offers.
+inline void restockRow(ExtraData& e,std::optional<bool> state,bool hasTrades){
+    if(state)e.add(20,*state?"已补货":"暂无补货记录");
+    else if(hasTrades)e.add(20,"补货记录不可用");
+}
 inline void tradeRows(ExtraData& e,int tier,uint64_t f,auto const& recipes,auto name){
     using std::to_string;
     bool listing=enabled(f,21),summary=enabled(f,20);
@@ -43,7 +50,9 @@ inline void tradeRows(ExtraData& e,int tier,uint64_t f,auto const& recipes,auto 
         ++offers;
         if(!remaining)++sold;
         if(!listing)continue;
-        if(e.lines.size()>=e.maxLines()){
+        // Keep one line for the sold-out summary on capped hosts. Even
+        // the first offer needs both a heading and an item row.
+        if(e.lines.size()+size_t(summary)+size_t(!shown)>=e.maxLines()){
             incomplete=true;
             if(!summary)break;
             continue;
@@ -115,6 +124,12 @@ inline std::string itemName(ItemStackBase const& i){
 inline void trades(Actor& a,ExtraData& e,uint64_t f){
     auto& ctx=a.getEntityContext();
     auto c=ctx.tryGetComponent<EconomyTradeableComponent>();
+    if(enabled(f,20)){
+        auto state=ctx.tryGetComponent<TradeResupplyComponent>();
+        std::optional<bool> flag;
+        if(state)flag=bool(state->mHasResupplied);
+        restockRow(e,flag,c && c->mOffers.get());
+    }
     if(!c || !c->mOffers.get()){
         if(enabled(f,21))e.add(21,"暂无现成交易");
         return;
@@ -126,12 +141,6 @@ inline void trades(Actor& a,ExtraData& e,uint64_t f){
     if(tier<0 || tier>127){if(enabled(f,21))e.add(21,"交易等级未知");return;}
     // Read existing offers only. Accessors that lazily generate trades are excluded.
     tradeRows(e,tier,f,c->mOffers.get()->mRecipeList.get(),itemName);
-    if(enabled(f,20)){
-        // This version exposes a resupply flag, not a daily counter.
-        // Never infer a daily count from offer uses or workstation activity.
-        if(auto state=ctx.tryGetComponent<TradeResupplyComponent>())
-            e.add(20,state->mHasResupplied?"已补货":"暂无补货记录");
-    }
 }
 // Use exactly the owner selected by rankedRow. A village centre alone
 // does not establish that a block belongs to the leader.
@@ -144,9 +153,10 @@ inline std::optional<BlockPos> chiefPillow(BlockSource& r,VillageManager const& 
     auto const& index=manager.mClusteredPOIs.get()[k];
     auto it=index.find(pos);
     if(it==index.end() || it->second.get()!=poi.get())return {};
-    return village::bedHead(r,pos);
+    return village::claimedPillow(r,pos,index);
 }
-inline void townInfo(Actor& a,BlockSource& r,ExtraData& e,uint64_t f,bool showChief){
+inline void townInfo(Actor& a,BlockSource& r,ExtraData& e,uint64_t f,bool showChief,VillagerSites const* verified){
+    if(!(f & (bit(20)|bit(22)|bit(23)|bit(24)|bit(25))))return;
     bool baby=a.isBaby(),nitwit=village::jobOf(a)==14;
     if(enabled(f,24)){
         if(baby)e.add(24,"幼年 · 暂不工作");
@@ -204,12 +214,14 @@ inline void townInfo(Actor& a,BlockSource& r,ExtraData& e,uint64_t f,bool showCh
                 e.add(23,cached.text);
             }else{
                 int used=0,free=0,visited=0;
+                auto const& index=manager->mClusteredPOIs.get()[k];
                 for(auto const& pair:claimed){
                     if(++visited>512)break;
                     auto poi=pair.second[k].lock();
-                    if(poi && poi->mType==kind && poi->mOwnerCount)++used;
+                    if(!poi || poi->mType!=kind || !poi->mOwnerCount)continue;
+                    auto it=index.find(poi->mPosition.get());
+                    if(it!=index.end() && it->second.get()==poi.get())++used;
                 }
-                auto const& index=manager->mClusteredPOIs.get()[k];
                 // The stack may still hold stale weak references after a POI is reclaimed.
                 std::unordered_set<POIInstance const*> counted;
                 for(size_t i=0;i<std::min(available.size(),size_t(512));++i){
@@ -223,27 +235,37 @@ inline void townInfo(Actor& a,BlockSource& r,ExtraData& e,uint64_t f,bool showCh
                 e.add(23,cached.text);
             }
         }
-        if(!enabled(f,24) && !enabled(f,25) && !enabled(f,20))continue;
-        bool has=false;
-        if(row!=claimed.end()){
+        if(!enabled(f,24) && !enabled(f,25) && (bed || !enabled(f,20)))continue;
+        // Forward reads already resolved these two claims in membership()
+        // on this same owner-thread call. Reuse those coordinates only here.
+        // Reverse reads and unresolved claims must still check the live index.
+        auto site=verified?(bed?verified->bed:verified->job):std::optional<Target>{};
+        bool unloaded=false;
+        if(!site && row!=claimed.end()){
             auto poi=row->second[k].lock();
             if(poi && poi->mType==kind && poi->mOwnerCount){
-                has=true;
                 auto pos=poi->mPosition.get();
-                bool loaded=bool(r.getChunkAt(pos));
-                if(loaded && bed)if(auto head=village::bedHead(r,pos))pos=*head;
-                if(!loaded && enabled(f,24))e.add(24,label+"区块未加载");
-                if(enabled(f,25)){
-                    auto origin=a.getFeetBlockPos();
-                    auto x=pos.x-origin.x,y=pos.y-origin.y,z=pos.z-origin.z;
-                    e.add(25,label+where(x,y,z));
+                auto const& index=manager->mClusteredPOIs.get()[k];
+                auto it=index.find(pos);
+                if(!r.getChunkAt(pos))unloaded=true;
+                else if(!verified && it!=index.end() && it->second.get()==poi.get()){
+                    if(bed){
+                        if(auto head=village::claimedPillow(r,pos,index))
+                            site=Target{int(r.getDimensionId()),head->x,head->y,head->z};
+                    }else if(village::work(types::base(r.getBlock(pos).getTypeName())))
+                        site=Target{int(r.getDimensionId()),pos.x,pos.y,pos.z};
                 }
             }
         }
-        if(!has && !jobless && enabled(f,24))e.add(24,label+"未认领");
+        if(site && enabled(f,25)){
+            auto origin=a.getFeetBlockPos();
+            e.add(25,label+where(site->x-origin.x,site->y-origin.y,site->z-origin.z));
+        }
+        if(!site && !jobless && enabled(f,24))e.add(24,label+(unloaded?"区块未加载":"未认领"));
         if(!bed && enabled(f,20)){
             if(a.getStatusFlag(ActorFlags::Sleeping))e.add(20,"睡眠中");
-            else if(jobless || !has)e.add(20,"未工作");
+            else if(jobless || unloaded)continue;
+            else if(!site){if(!enabled(f,24))e.add(20,"工作站 未认领");}
             else{
                 auto now=r.getLevel().getCurrentTick().tickID;
                 uint64_t recent=0;
@@ -253,7 +275,7 @@ inline void townInfo(Actor& a,BlockSource& r,ExtraData& e,uint64_t f,bool showCh
                     if(id==who && stamp.tickID<=now && stamp.tickID>recent)recent=stamp.tickID;
                 }
                 if(recent)e.add(20,"上次工作 "+to_string((now-recent)/20)+" s");
-                else e.add(20,"已绑定工作站 · 工作时间未知");
+                else if(!enabled(f,25))e.add(20,"已绑定工作站");
             }
         }
     }
@@ -430,7 +452,7 @@ inline std::string garden(BlockSource& r,BlockPos pos,ExtraData& e,uint64_t f,bo
     }
     return field?"耕地":std::string(types::all[i].label);
 }
-inline void collect(Player& player,Target t,std::optional<Preview>& p,uint64_t f,bool owning,bool showChief=false){
+inline void collect(Player& player,Target t,std::optional<Preview>& p,uint64_t f,bool owning,bool showChief=false,bool wide=false){
     if(!(f & ((bit(36)-bit(20))&~bit(30))) || int(player.getDimensionId())!=t.dim || (p && p->pendingLoot))return;
     auto& region=player.getDimensionBlockSource();
     bool entity=entityTarget(t);
@@ -440,6 +462,8 @@ inline void collect(Player& player,Target t,std::optional<Preview>& p,uint64_t f
 #ifdef LL_PLAT_C
     // A local entity sample goes straight to the HUD, never through ExtraWire.
     if(entity)e.localDetails=true;
+#else
+    if(wide && runtime)e.wideDetails=true;
 #endif
     std::string title;
     if(!entity && !p && enabled(f,26)){
@@ -459,8 +483,12 @@ inline void collect(Player& player,Target t,std::optional<Preview>& p,uint64_t f
             auto id=types::base(a->getTypeName());
             if(entity && owning && id!="armor_stand")livestock::ownerFacts(*a,id,e);
             if(owning && village::villager(id) && (f & (bit(26)-bit(20)))){
-                townInfo(*a,region,e,f,entity && showChief);
-                if(entity && !a->isBaby() && (enabled(f,20) || enabled(f,21)))trades(*a,e,f);
+                auto resident=entity && p && p->resident && p->resident->state==village::State::Resident;
+                townInfo(*a,region,e,f,entity && showChief,resident?&p->sites:nullptr);
+                if(entity && !a->isBaby() && (enabled(f,20) || enabled(f,21))){
+                    auto job=resident?p->resident->job:village::jobOf(*a);
+                    if(job!=0 && job!=14)trades(*a,e,f);
+                }
             }
             if(entity && id!="armor_stand" && (f & (bit(30)-bit(26))))living(*a,e,f);
             if(!p && entity && !e.empty()){
@@ -473,7 +501,7 @@ inline void collect(Player& player,Target t,std::optional<Preview>& p,uint64_t f
 }
 }
 namespace peek::extra {
-inline void nature(Player& p,Target t,std::optional<Preview>& data,uint64_t f,bool showChief){natural::collect(p,t,data,f,true,showChief);}
+inline void nature(Player& p,Target t,std::optional<Preview>& data,uint64_t f,bool showChief,bool wide=false){natural::collect(p,t,data,f,true,showChief,wide);}
 inline void localNature(Player& p,Target t,std::optional<Preview>& data,uint64_t f){natural::collect(p,t,data,f,false);}
 }
 #endif

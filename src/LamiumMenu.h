@@ -1,5 +1,6 @@
 #pragma once
 #include "Settings.h"
+#include "PerfSections.h"
 #include "StatueIcons.h"
 #include "HudLayout.h"
 #include "SettingHelp.h"
@@ -7,7 +8,9 @@
 #include "ToggleKey.h"
 #include "PresetFiles.h"
 #include "Vanilla.h"
+#include "MenuBatch.h"
 #include <Windows.h>
+#include "LamiumCancel.h"
 #include <ll/api/event/input/KeyInputEvent.h>
 #include <ll/api/event/input/MouseInputEvent.h>
 #include <ll/api/memory/Hook.h>
@@ -83,44 +86,75 @@ class Integration {
     }
     std::atomic_bool drawingDialog=false;
     struct PaintScope{
-        std::atomic_bool& flag;
-        PaintScope(std::atomic_bool& f,bool owned):flag(f){if(owned)flag.store(true,std::memory_order_release);}
-        ~PaintScope(){flag.store(false,std::memory_order_release);}
+        std::atomic_bool* flag;
+        PaintScope(std::atomic_bool& f,bool owned):flag(owned?&f:nullptr){if(flag)flag->store(true,std::memory_order_release);}
+        ~PaintScope(){if(flag)flag->store(false,std::memory_order_release);}
     };
     // The native window can stop rendering altogether while minimized.
     // Quarantine unfinished gestures, but retain the user's unsaved draft.
     void releaseGestures(){
+        cancelPress.stop();
         advanced.pendingSlot=-1;
         still.invalidate();
         pendingClick=false;
         if(number.down)number.finish(draft);
         editor.grab=HudLayout::None;
         dialogCursor.reset();help={};consumedButtons=flightHeld=sideReleases=0;
-        polledPress=false;leftWasDown=true;
+        closingPress=polledPress=false;leftWasDown=true;
     }
     Geometry geo;
     // One dialog's immutable draw list. Keep no pointers to a UI, font,
     // texture, screen or player. Even on a cache hit the current pass draws
     // every layer and polls input; only layout and text preparation are reused.
     struct DialogPaint {
-        struct Fill { Rect box; unsigned color; float alpha; };
+        struct Fill { Rect box; unsigned color; float alpha; mce::Color ink{color}; };
         struct Text { Rect box; unsigned ink; float size; bool center; std::string value; };
-        struct Switch { Rect box; std::string_view path; bool checked; };
+        struct SwitchGroup {
+            std::string_view path;
+            std::array<Rect,4> boxes{};
+            int count=0;
+            bool checked=false;
+        };
         struct Layer { size_t fills,lines; bool controls; };
         std::vector<Fill> fills;
         std::vector<Text> lines;
         std::vector<Layer> layers;
-        std::array<Switch,4> toggles{};
+        std::array<SwitchGroup,4> toggles{};
         size_t count=0;
+        void addSwitch(Rect box,std::string_view path,bool checked){
+            size_t i=0;
+            while(i<count && toggles[i].path!=path)++i;
+            if(i==count){
+                if(count==toggles.size())return;
+                toggles[count++]={path,{},0,checked};
+            }
+            auto& group=toggles[i];
+            if(group.count<int(group.boxes.size()))group.boxes[group.count++]=box;
+        }
         Rect gear{};
         bool controls=false,tipVisible=false;
-        std::array<float,11> geometry{};
+        std::array<float,9> geometry{};
+        // During a rebuild intersect the half-planes that determined each
+        // hover result. Motion inside the resulting cell preserves all hits,
+        // including child controls, without another pass over the widgets.
+        float minX=-1.e8f,minY=-1.e8f,maxX=1.e8f,maxY=1.e8f;
+        bool retains(Pointer p)const{return p.x>=minX && p.y>=minY && p.x<maxX && p.y<maxY;}
+        bool hot(Rect r,Pointer p){
+            if(p.y<r.y){maxY=std::min(maxY,r.y);return false;}
+            if(p.y>=r.y+r.h){minY=std::max(minY,r.y+r.h);return false;}
+            if(p.x<r.x){maxX=std::min(maxX,r.x);return false;}
+            if(p.x>=r.x+r.w){minX=std::max(minX,r.x+r.w);return false;}
+            minX=std::max(minX,r.x);minY=std::max(minY,r.y);
+            maxX=std::min(maxX,r.x+r.w);maxY=std::min(maxY,r.y+r.h);
+            return true;
+        }
         std::array<int,7> keys{};
         Clock::time_point expires{};
         void invalidate(){expires={};}
         void clear(){
             invalidate();
             fills.clear();lines.clear();layers.clear();count=0;controls=false;
+            minX=minY=-1.e8f;maxX=maxY=1.e8f;
         }
     } still;
     // Most menu labels keep their place. Reuse their translations and widths,
@@ -146,6 +180,20 @@ class Integration {
     float viewportW=0,viewportH=0;
     bool leftWasDown=true;
     bool polledPress=false;
+    // A polled press can close Lamium's dialog before the game dispatches
+    // that very same down. Keep capture across the change of input layer.
+    bool closingPress=false;
+    LamiumCancel cancelPress;
+    bool cancelVisible()const{
+        return !standalone && opened && !outOfFocus && !closeOnRelease && !inEditor &&
+               !overlayOpen() && !advanced.active && !advanced.dialogPending && !objects.active &&
+               !listening && !number.down && pending.empty();
+    }
+    Rect cancelButton()const{
+        Rect r{};
+        buttons([&](Button b){if(b.action==Cancel)r=geo.map(b.box);});
+        return r;
+    }
     Clock::time_point layoutSavedUntil{};
     bool inEditor=false;
     HudLayout editor;
@@ -170,7 +218,10 @@ class Integration {
         if(!confirmingExit || closeOnRelease)return;
         if(choice==1){
             if(standalone)closeOnRelease=true;
-            else opened=confirmingExit=false;
+            else {
+                opened=confirmingExit=false;
+                note(139,"Lamium settings discarded draft");
+            }
             return;
         }
         confirmingExit=false;
@@ -190,6 +241,8 @@ class Integration {
     ll::event::ListenerPtr view,click,key;
     bool hooked=false;
     void dismiss() {
+        cancelPress.stop();
+        closingPress=false;
         if(advanced.dialogPending)files.cancel();
         still.invalidate();
         pendingClick=false;
@@ -201,6 +254,11 @@ class Integration {
         layoutSavedUntil={}; closeOnRelease=false; help={};picker={};choosingLanguage=confirmingExit=false;
     }
     bool overlayOpen() const {return picker.active || confirmingExit || choosingLanguage;}
+    bool watchesHostKeys() const {
+        if(!opened || outOfFocus || inEditor || overlayOpen() || objects.active || advanced.dialogPending)return false;
+        return !advanced.active || advanced.tab==0 || advanced.tab==AdvancedPage::flightTab ||
+               advanced.tab==AdvancedPage::effectsTab;
+    }
     bool modal() const {return opened || (!pending.empty() && pending.front().action==Open);}
     void selectHost(std::filesystem::path const& bindings) {
         dismiss();
@@ -370,7 +428,7 @@ class Integration {
         auto ink=standalone?0xf1f3f5u:0xe1edf3u;
         auto soft=standalone?0xc4c9cfu:0xa8bbc9u;
         auto card=[&](Rect r){
-            rect(map(r),map(r).hit(pointer)?0x4d5c66u:standalone?0x393c41u:0x212c35u);
+            rect(map(r),still.hot(map(r),pointer)?0x4d5c66u:standalone?0x393c41u:0x212c35u);
         };
         auto toggle=[&](Rect r,std::string name,bool on,glyph::Icon symbol){
             card(r);
@@ -393,7 +451,7 @@ class Integration {
             button(map({r.x-19,r.y,18,r.h}),"-");
             button(map({r.x+r.w+1,r.y,18,r.h}),"+");
             bool focus=number.field==field;
-            rect(map(r),focus?0x215443:map(r).hit(pointer)?0x39474f:0x1b2229);
+            rect(map(r),focus?0x215443:still.hot(map(r),pointer)?0x39474f:0x1b2229);
             float span=(draft.value(field)-Draft::lower(field))/float(Draft::upper(field)-Draft::lower(field));
             if(span>0)rect(map({r.x,r.y+r.h-2,span*r.w,2}),focus?0xa2e175:0x659882);
             auto value=focus && !number.dragging?number.text+(Draft::percentValue(field) && !number.text.empty()?"%":""):draft.label(field);
@@ -403,16 +461,89 @@ class Integration {
         for(int i:Page::mainTabs)button(map(Page::section(i)),sections[i],i==a.tab ||
             (i==Page::flightTab && a.tab==Page::hudTab) || (i==Page::effectsTab && a.tab==Page::colorTab),.94f);
         std::string hint;
-        if(a.tab==Page::toolsTab){
-            static constexpr char const* pages[]={"储物","运输与信号","工作装置","村庄与生物","种植与采收","布局与特效","运行与联机","布局与动画微调"};
+        auto adjustment=[&](int i){
+            auto r=Page::tweak(i);
+            constexpr char const* keys[]={"血条距离","血条上限","血条大小","提醒阈值"};
+            constexpr glyph::Icon icons[]={glyph::Ruler,glyph::People,glyph::OverheadBar,glyph::Warn};
+            card(r);
+            optionGlyph(icons[i],map({r.x+5,r.y,8,r.h}),0xb2e6c6,rect);
+            label(map({r.x+18,r.y,78,r.h}),keys[i],ink,false,.92f);
+            button(map({r.x+99,r.y,20,r.h}),"-");
+            button(map({r.x+167,r.y,20,r.h}),"+");
+            int value=Page::parameter(draft.display.tools,i);
+            label(map({r.x+119,r.y,48,r.h}),std::to_string(value)+(i>1?"%":""),0xc3f4b5);
+        };
+        if(a.tab==Page::barsTab){
+            auto const& t=l.tools;
+            toggle(Page::barsSwitch,"生物头顶血条",t.on(55),glyph::OverheadBar);
+            toggle(Page::avoidSwitch,"血条防重叠",t.barAvoid,glyph::Boxes);
+            constexpr char const* modes[]={"头顶优先","仅头顶","两处显示"};
+            for(int i=0;i<3;++i)button(map(Page::displayMode(i)),modes[i],t.barMode==i,.93f);
+            for(int i=0;i<3;++i)adjustment(i);
+            // Show the draft, never query entities while the player is in settings.
+            rect(map({205,114,187,83}),standalone?0x353b41:0x202c35);
+            label(map({211,117,175,14}),"预览示例",soft,true,.85f);
+            bool overhead=t.on(55);
+            auto sample=[&](float x,float y,float scale){
+                rect(map({x-16*scale,y,32*scale,5*scale}),0x241b20);
+                rect(map({x-15*scale,y+scale,30*scale,3*scale}),0x583940);
+                rect(map({x-15*scale,y+scale,24*scale,3*scale}),0xbe2835);
+                rect(map({x-15*scale,y+scale,24*scale,scale}),0xff7161);
+            };
+            if(overhead)sample(298,135,t.barScale/100.f*1.35f);
+            optionGlyph(glyph::People,map({288,151,20,20}),0xffcf86,rect);
+            if((!overhead || t.barMode==2) && l.filters.allows("mob_health")){
+                rect(map({242,174,112,18}),0x121a20);
+                optionGlyph(glyph::Heart,map({246,174,8,18}),0xff7161,rect);
+                sample(279,180,1.2f);
+                label(map({302,174,49,18}),"16 / 20",ink,true,.83f);
+            }
+            hint=!overhead?"开启头顶血条后应用以上设置":t.barMode==0?"头顶不可见时按原设置显示框内血量":
+                 t.barMode==1?"开启时仅在头顶显示血条":"框内血量还需开启生物血条";
+        }else if(a.tab==Page::toolsTab){
             auto const& t=l.tools;
             button(map(Page::prev),"<");button(map(Page::next),">");
-            label(map({45,59,314,19}),std::to_string(a.page+1)+" / 8   "+pages[a.page],0xb8f3cf);
-            if(a.page<7){
-                for(int i=Page::start[a.page];i<Page::start[a.page+1];++i){
-                    toggle(Page::option(i-Page::start[a.page],a.page),Page::functions[i],t.on(Page::toolIds[i]),glyph::tools[i]);
+            auto title=a.query.empty()?std::to_string(a.page+1)+"/8  "+Page::groups[a.page]:
+                       std::to_string(a.resultPage+1)+"/"+std::to_string(a.pages())+"  "+std::to_string(a.matches)+"  匹配结果";
+            button(map(Page::groupButton),a.choosingGroup?"选择分类":title+"  v",a.choosingGroup,.89f);
+            auto field=Page::searchBox;
+            rect(map(field),a.typing?0x265747:0x161e26);
+            rect(map({field.x,field.y+17,field.w,2}),a.typing?0x98e6b2:0x65747c);
+            optionGlyph(glyph::Sight,map({field.x+4,field.y,8,field.h}),0xb2e6c6,rect);
+            Rect queryBox=map({field.x+15,field.y,field.w-18,field.h});
+            if(a.query.empty())label(queryBox,a.typing?"拼音 / Ctrl+V":"搜索扩展  Ctrl+F",soft,false,.88f);
+            else{
+                auto text=a.query;
+                while(loc::width(text)>110 && text.size()>1){
+                    size_t n=1;
+                    while(n<text.size() && (uint8_t(text[n])&0xc0)==0x80)++n;
+                    text.erase(0,n);
                 }
-                hint=a.page==2?"按住详情键再按 R 追踪路线":"布局与动画微调在第 8 页";
+                raw(queryBox,text,ink,false,.91f);
+            }
+            button(map(Page::searchClear),"x");
+            if(a.choosingGroup){
+                for(int i=0;i<8;++i)button(map(Page::groupItem(i)),Page::groups[i],i==a.page,.95f);
+                hint="点击分类直接前往";
+            }else if(!a.onGroup(7)){
+                a.visible([&](int i,Rect r){toggle(r,Page::functions[i],t.on(Page::toolIds[i]),glyph::tools[i]);});
+                if(a.onGroup(0)){
+                    adjustment(3);
+                    rect(map({12,163,380,41}),standalone?0x353b41:0x202c35);
+                    label(map({19,164,189,17}),"预览示例",soft,false,.9f);
+                    bool show=l.capacity;
+                    bool active=show && t.on(7);
+                    label(map({156,164,226,17}),!show?"请开启容量与信号条":!active?"快满提醒未开启":
+                          "提醒阈值  "+std::to_string(t.fullPercent)+"%",active?0xffda85:soft,true,.89f);
+                    rect(map({20,185,304,11}),0x131c24);
+                    rect(map({21,186,302*.85f,9}),!show?0x50606a:active && t.fullPercent<=85?0xffa435:0x67b879);
+                    if(active)rect(map({20+302*t.fullPercent/100.f,183,2,15}),0xffdf86);
+                    label(map({328,181,54,18}),"85%",ink,true,.9f);
+                }
+                if(a.onGroup(3))button(map(Page::barsShortcut),"血条详细设置",false,.92f);
+                if(!a.query.empty() && !a.matches)label(map({14,122,374,24}),"未找到匹配的扩展",soft);
+                hint=(a.typing || !a.query.empty())?"可输入拼音或英文，Ctrl+V 粘贴中文，Esc 清空":
+                     a.page==2?"按住详情键再按 R 追踪路线":"点击页名切换分类，滚轮翻页";
             }else{
                 static constexpr char const* groups[]={"容器位置","装置位置","植物位置","生物位置"};
                 for(int i=0;i<4;++i)button(map(Page::toolCategory(i)),groups[i],a.category==i,.9f);
@@ -434,12 +565,12 @@ class Integration {
             toggle(Page::toggle(0),"容量与信号条",l.capacity,glyph::Chart);
             toggle(Page::toggle(1),"装置详情",l.machineDetails,glyph::Wrench);
             toggle(Page::toggle(2),"性能监视",l.diagnostics,glyph::Pulse);
+            button(map(Page::barsEntry),"血条详细设置",false,.95f);
             optionGlyph(glyph::Pin,map({15,145,7,20}),0xb1cedd,rect);
             label(map({26,145,73,20}),"固定预览",ink,false,.95f,12);
             button(map(Page::pin),a.listenPin?"请按单键":Shortcut{l.pinKey,0}.name(),a.listenPin,.93f);
             button(map(Page::unbind),"x");
             label(map({212,145,178,20}),"再按一次取消固定",soft,false,.91f);
-            conflicts.refresh();
             auto check=pinStatus(l.pinKey);
             std::string info=a.listenPin?"退格清除 · Esc 取消录入":check.message.empty()?"点击键名改绑，点击 x 清除":check.message;
             if(!a.message.empty())info=a.message;
@@ -457,7 +588,7 @@ class Integration {
             for(int j=0;j<int(std::size(Page::paints));++j){
                 auto r=Page::paint(j);
                 bool chosen=l.outlineColor==Page::paints[j];
-                rect(map(r),chosen?0xb6ff8du:map(r).hit(pointer)?0xffffffu:0x16191fu);
+                rect(map(r),chosen?0xb6ff8du:still.hot(map(r),pointer)?0xffffffu:0x16191fu);
                 rect(map({r.x+2,r.y+2,r.w-4,r.h-4}),Page::paints[j]);
                 if(chosen)rect(map({r.x,r.y+r.h+1,r.w,2}),0xa2e175);
             }
@@ -476,7 +607,7 @@ class Integration {
                 for(int j=0;j<int(std::size(Page::links));++j){
                     auto r=Page::swatch(row,j);
                     bool selected=l.linkColor(row)==Page::links[j];
-                    rect(map(r),selected?0xf7fff7u:map(r).hit(pointer)?0xbad0e4u:0x15191fu);
+                    rect(map(r),selected?0xf7fff7u:still.hot(map(r),pointer)?0xbad0e4u:0x15191fu);
                     rect(map({r.x+2,r.y+2,r.w-4,r.h-4}),Page::links[j]);
                     if(selected)rect(map({r.x+4,r.y+r.h,r.w-8,2}),0xa2e175);
                 }
@@ -491,11 +622,17 @@ class Integration {
             for(int j=0;j<Preferences::linkCount;++j)rect(map({210.f+j*27,90,24,18}),l.linkColor(j));
             toggle(Page::heartLink,"嘎枝与嘎枝之心连线",l.creakingLine,glyph::Link);
             rect(map({210,117,187,20}),0x1a2028);
+            // Keep the sample visible even when the whole dialog is downscaled.
             auto stroke=linkWeight(l.villageWidth).line;
+            auto sampleLine=[&](float x,float length,unsigned tint){
+                auto line=map({x,127.f-stroke*.5f,length,stroke});
+                if(line.h<1.f){line.y=std::floor(line.y+line.h*.5f);line.h=1.f;}
+                rect(line,tint);
+            };
             if(l.villageLine)
-                for(int j=0;j<5;++j)rect(map({210.f+j*27,127.f-stroke*.5f,24,stroke}),l.linkColor(j));
+                for(int j=0;j<5;++j)sampleLine(210.f+j*27,24,l.linkColor(j));
             if(l.creakingLine){
-                rect(map({351,127.f-stroke*.5f,35,stroke}),l.heartColor);
+                sampleLine(351,35,l.heartColor);
                 rect(map({347,122,10,10}),l.creakingColor);
                 rect(map({380,122,10,10}),l.heartColor);
             }
@@ -512,7 +649,6 @@ class Integration {
                 check.blocked?check.message:"只开关连线，不影响固定和坐标";
         }else if(a.tab==Page::flightTab){
             constexpr char const* names[]={"自动（优先 Lamium）","内置摄像机","仅 Lamium"};
-            conflicts.refresh();
             bool builtIn=usesFlight();
             bool linked=conflicts.connected();
             auto state=builtIn?"将使用内置摄像机":linked?"将使用 Lamium 的自由摄像机":"未启用 Lamium，摄像机暂不可用";
@@ -554,14 +690,14 @@ class Integration {
                 rect(map({83,74,236,123}),standalone?0x93979a:0x526775);
                 rect(map({84,75,234,121}),standalone?0x2b2c30:0x17212b);
                 rect(map({84,75,234,27}),standalone?0x3a3d42:0x25333f);
-                label(map({91,78,220,21}),"是否覆盖这张设置卡？",0xffdb92,true,1.04f);
+                label(map({91,78,220,21}),a.deleting?"是否删除这张设置卡？":"是否覆盖这张设置卡？",0xffdb92,true,1.04f);
                 auto nameBox=map({102,106,200,20});
                 auto name=files.name(index);
                 if(name.empty())label(nameBox,Page::slotNames[index],ink,true,1.f);
                 else raw(nameBox,std::to_string(index+1)+"  "+name,ink,true,1.f);
-                label(map({93,129,216,17}),"将用当前设置替换原有内容",soft,true,.92f);
+                label(map({93,129,216,17}),a.deleting?"仅删除这张卡，当前设置保持不变":"将用当前设置替换原有内容",soft,true,.92f);
                 button(map(Page::cancelReplace),"取消",false);
-                button(map(Page::confirmReplace),"确认覆盖",true);
+                button(map(Page::confirmReplace),a.deleting?"确认删除":"确认覆盖",!a.deleting);
                 return;
             }
             label(map({14,58,375,21}),busy?"请在系统窗口中完成操作":
@@ -571,19 +707,19 @@ class Integration {
                 bool filled=a.slotsReady && files.filled(i);
                 bool selected=(a.pendingSlot>=0?a.pendingSlot:a.selectedSlot)==i;
                 bool editable=filled && !busy;
-                bool hot=editable && map(edit).hit(pointer);
+                bool hot=editable && still.hot(map(edit),pointer);
                 if(busy)rect(map(r),standalone?0x383b40:0x212c35);
                 else card(r);
                 if(selected)rect(map({r.x,r.y,2,r.h}),0xa2e175);
                 optionGlyph(filled?glyph::Disk:glyph::Plus,map({r.x+7,r.y,9,r.h}),filled?0xc0f5ab:0xa0adb8,rect);
-                auto text=map({r.x+22,r.y+3,129,16});
+                auto text=map({r.x+22,r.y+3,101,16});
                 auto name=filled?files.name(i):std::string{};
                 if(name.empty())label(text,Page::slotNames[i],ink,false,.99f);
                 else{
                     // Custom names are user text. Never translate or interpret
                     // them as hover-help keys. Truncate at a UTF-8 boundary.
-                    if(loc::width(name)>126){
-                        while(!name.empty() && loc::width(name)>108){
+                    if(loc::width(name)>99){
+                        while(!name.empty() && loc::width(name)>79){
                             size_t n=name.size()-1;
                             while(n && (uint8_t(name[n])&0xc0)==0x80)--n;
                             name.resize(n);
@@ -592,9 +728,13 @@ class Integration {
                     }
                     raw(text,name,ink,false,.99f);
                 }
-                auto state=!a.slotsReady?"无法读取设置卡":!filled?"未保存":"已保存";
-                label(map({r.x+22,r.y+21,129,15}),state,filled?0xbde6ac:soft,false,.9f);
+                std::string state=!a.slotsReady?"无法读取设置卡":!filled?"未保存":"已保存";
+                if(filled)state+=" · "+std::to_string(files.enabledCount(i))+"/53";
+                label(map({r.x+22,r.y+21,101,15}),state,filled?0xbde6ac:soft,false,.89f);
                 if(filled){
+                    auto trash=Page::trash(i);
+                    rect(map(trash),editable && still.hot(map(trash),pointer)?0x784241:standalone?0x2a2d31:0x15212d);
+                    optionGlyph(glyph::Trash,map({trash.x+8,trash.y,9,trash.h}),editable?0xffafa6:0x72818e,rect);
                     rect(map(edit),hot?0x446e62:standalone?0x2a2d31:0x15212d);
                     optionGlyph(glyph::Pencil,map({edit.x+8,edit.y,10,edit.h}),editable?0xe1f3fb:0x72818e,rect);
                 }
@@ -609,7 +749,7 @@ class Integration {
             label(map({110,217,191,20}),hint,soft,false,.86f);
         }else if(a.tab==Page::colorTab)label(map({109,217,191,20}),hint,soft,true,.86f);
         else label(map({14,217,285,20}),hint,soft,false,.9f);
-        button(map(Page::back),(a.tab==Page::hudTab || a.tab==Page::colorTab)?"返回上一级":"返回设置",true);
+        button(map(Page::back),(a.tab==Page::hudTab || a.tab==Page::colorTab || a.tab==Page::barsTab)?"返回上一级":"返回设置",true);
     }
     void advancedClick(Pointer p){
         using Page=AdvancedPage;
@@ -622,13 +762,23 @@ class Integration {
         auto& l=draft.display;
         if(a.dialogPending)return;
         if(a.tab==Page::filesTab && a.overwrite>=0){
-            if(press(Page::confirmReplace))useSlot(a.overwrite,true);
+            if(press(Page::confirmReplace)){
+                if(!a.deleting)useSlot(a.overwrite,true);
+                else{
+                    int i=a.overwrite;
+                    a.resetSlots();
+                    if(files.eraseSlot(i)){
+                        if(a.selectedSlot==i)a.selectedSlot=-1;
+                        a.message="设置卡已删除";
+                    }else a.message="删除失败，请重新打开设置卡";
+                }
+            }
             else if(press(Page::cancelReplace))a.resetSlots();
             return;
         }
         if(a.tab==Page::filesTab && a.pendingSlot>=0){
             int first=a.pendingSlot;
-            if(Page::slot(first).hit(p) && !Page::pencil(first).hit(p) && Clock::now()<a.slotDue){
+            if(Page::slot(first).hit(p) && !Page::pencil(first).hit(p) && !Page::trash(first).hit(p) && Clock::now()<a.slotDue){
                 requestClick();a.resetSlots();a.overwrite=first;
                 return;
             }
@@ -642,9 +792,20 @@ class Integration {
         a.listenLink=a.listenPin=a.listenFlight=false;a.message.clear();
         if(press(Page::back)){a.backOne();return;}
         if(a.tab==Page::flightTab && press(Page::cameraHUD)){a.tab=Page::hudTab;return;}
-        if(press(Page::toolsButton)){a.resetSlots();a.tab=Page::toolsTab;return;}
+        if(press(Page::toolsButton)){a.resetSlots();a.endSearch();a.tab=Page::toolsTab;return;}
+        if((a.tab==0 && press(Page::barsEntry)) || (a.onGroup(3) && press(Page::barsShortcut))){
+            a.barsParent=a.tab;a.typing=false;a.tab=Page::barsTab;return;
+        }
+        if(int i=a.tweakAt(p);i>=0){
+            auto r=Page::tweak(i);
+            if(p.x>=r.x+167 || (p.x>=r.x+99 && p.x<r.x+119)){
+                requestClick(true);
+                a.nudge(l.tools,i,(p.x>=r.x+167?1:-1)*((heldModifiers()&2)?5:1));
+            }
+            return;
+        }
         for(int i:Page::mainTabs)if(press(Page::section(i))){
-            a.resetSlots();a.tab=i;
+            a.resetSlots();a.endSearch();a.tab=i;
             if(i==Page::filesTab){
                 a.selectedSlot=-1;
                 a.slotsReady=files.open(reader.file);
@@ -653,12 +814,22 @@ class Integration {
             return;
         }
         switch(a.tab){
+        case Page::barsTab:
+            if(press(Page::barsSwitch))l.tools.flip(55);
+            if(press(Page::avoidSwitch))l.tools.barAvoid=!l.tools.barAvoid;
+            for(int i=0;i<3;++i)if(press(Page::displayMode(i)))l.tools.barMode=i;
+            break;
         case Page::toolsTab:{
-            if(press(Page::prev)){a.turn(-1);return;}
-            if(press(Page::next)){a.turn(1);return;}
-            if(a.page<7){
-                for(int i=Page::start[a.page];i<Page::start[a.page+1];++i)
-                    if(press(Page::option(i-Page::start[a.page],a.page)))l.tools.flip(Page::toolIds[i]);
+            a.typing=false;
+            if(press(Page::groupButton)){a.choosingGroup=!a.choosingGroup;return;}
+            if(press(Page::searchBox)){a.typing=true;a.choosingGroup=false;return;}
+            if(press(Page::searchClear)){a.endSearch();return;}
+            if(press(Page::prev)){a.choosingGroup=false;a.turn(-1);return;}
+            if(press(Page::next)){a.choosingGroup=false;a.turn(1);return;}
+            if(a.choosingGroup){
+                for(int i=0;i<8;++i)if(press(Page::groupItem(i))){a.endSearch();a.page=i;return;}
+            }else if(!a.onGroup(7)){
+                a.visible([&](int i,Rect r){if(press(r))l.tools.flip(Page::toolIds[i]);});
             }else{
                 for(int i=0;i<4;++i)if(press(Page::toolCategory(i)))a.category=i;
                 for(int i=0;i<6;++i){
@@ -723,6 +894,9 @@ class Integration {
                 requestClick();
                 if(!a.slotsReady){a.message="无法读取设置卡";return;}
                 bool filled=files.filled(i);
+                if(filled && Page::trash(i).hit(p)){
+                    a.resetSlots();a.overwrite=i;a.deleting=true;return;
+                }
                 if(filled && Page::pencil(i).hit(p)){
                     startFileDialog(files.beginRename(i,l.language));
                     return;
@@ -879,6 +1053,13 @@ class Integration {
     }
     void trackDialogPointer(WindowPointer os) {
         dialogCursor=pointer=os.pos;
+        if(cancelVisible() && !leftWasDown && cancelPress.take(cancelButton(),viewportW,viewportH)){
+            auto r=cancelButton();
+            leftWasDown=polledPress=os.left;
+            if(os.left)consumedButtons|=2u;
+            dialogLeft({r.x+r.w*.5f,r.y+r.h*.5f},true);
+            return;
+        }
         if(os.left!=leftWasDown || (!os.left && ((inEditor && editor.moving()) || number.down))) {
             leftWasDown=os.left;
             polledPress=os.left;
@@ -920,7 +1101,10 @@ class Integration {
                 listening=b.action==Bind;
                 if (b.action==Unbind) binding={0,0};
                 else if (b.action==Cancel){
-                    if(!unsaved())opened=false;
+                    if(!unsaved()){
+                        opened=false;
+                        if(!standalone)note(136,"Lamium settings closed by Cancel");
+                    }
                     else {confirmingExit=true;exitIndex=0;help={};}
                     break;
                 }
@@ -976,7 +1160,7 @@ class Integration {
         if(!standalone || !opened || inEditor || outOfFocus || closeOnRelease ||
            pauseOwner.load()!=this || !pending.empty() || overlayOpen() ||
            leftWasDown || polledPress || consumedButtons || flightHeld || sideReleases ||
-           number.active() || number.down || editor.moving() || objects.searching ||
+           number.active() || number.down || editor.moving() || objects.searching || advanced.typing ||
            listening || advanced.capturing() || heldModifiers())return false;
         return !((GetAsyncKeyState(VK_LBUTTON)|GetAsyncKeyState(VK_RBUTTON)|
                   GetAsyncKeyState(VK_MBUTTON))&0x8000) && !sideState() && foregroundGame();
@@ -988,6 +1172,9 @@ class Integration {
         if((id==MouseAction::ActionMove || id==MouseAction::ActionMoveRelative) &&
            drawingDialog.load(std::memory_order_acquire)){e.cancel();return;}
         std::lock_guard hold(mutex);
+        if(!standalone && opened && id==MouseAction::ActionLeft && !foregroundGame()){
+            releaseGestures();pending.clear();outOfFocus=true;e.cancel();return;
+        }
         if(outOfFocus && modal()){e.cancel();return;}
         if(advanced.dialogPending){e.cancel();return;}
         if(id!=MouseAction::ActionMove && id!=MouseAction::ActionMoveRelative)still.invalidate();
@@ -1011,7 +1198,12 @@ class Integration {
             }
             return;
         }
-        if (Clock::now()>=until || invScale<=0) return;
+        auto now=Clock::now();
+        bool lateCancel=now>=until && cancelVisible() && now<until+std::chrono::milliseconds(500) &&
+                        id==MouseAction::ActionLeft && e.buttonData()==MouseAction::DataDown;
+        bool lateRelease=now>=until && !standalone && (opened || closingPress) && (consumedButtons&2u) &&
+                         id==MouseAction::ActionLeft && e.buttonData()==MouseAction::DataUp;
+        if ((now>=until && !lateCancel && !lateRelease) || invScale<=0) return;
         Pointer p{e.x()*invScale,e.y()*invScale};
         bool move=id==MouseAction::ActionMove || id==MouseAction::ActionMoveRelative;
         bool wheel=id==MouseAction::ActionWheel;
@@ -1019,6 +1211,17 @@ class Integration {
         bool release=bit && e.buttonData()==MouseAction::DataUp;
         bool consumedUp=release && (consumedButtons&bit);
         if(release) consumedButtons&=~bit;
+        if(!standalone && !opened && !inEditor && id==MouseAction::ActionLeft){
+            if(release){
+                closingPress=leftWasDown=polledPress=false;
+            }else if(closingPress){
+                // Do not let a second delivery of the dismissing press land
+                // on the newly exposed host, even if the cursor moved back.
+                consumedButtons|=bit;e.cancel();
+                note(137,"Lamium settings ignored trailing down after close");
+                return;
+            }
+        }
         if(closeOnRelease) {
             if(id==MouseAction::ActionLeft && release) leftWasDown=polledPress=false;
             e.cancel();
@@ -1038,6 +1241,13 @@ class Integration {
                 }
                 if(id==MouseAction::ActionLeft) {
                     if(!release && polledPress) return;
+                    if(!release){
+                        if(cancelVisible() && cancelPress.take(cancelButton(),viewportW,viewportH)){
+                            auto r=cancelButton();p={r.x+r.w*.5f,r.y+r.h*.5f};
+                        }
+                        cancelPress.clear();
+                        if(lateCancel && !cancelButton().hit(p))return;
+                    }
                     leftWasDown=!release;
                     polledPress=false;
                 }
@@ -1087,7 +1297,19 @@ class Integration {
         }
         if (!e.buttonData()) return;
         if (!opened) {
-            if (id!=MouseAction::ActionLeft || !geo.entry.hit(p)) return;
+            if(id!=MouseAction::ActionLeft)return;
+            if(!standalone){
+                if(!foregroundGame())return;
+                // The game cursor can still point at the launch button from
+                // before we opened the dialog. Resolve both directions using
+                // the same window coordinates as the visible menu controls.
+                if(auto os=windowPointer(viewportW,viewportH)){
+                    if(geo.entry.hit(p) && !geo.entry.hit(os->pos))
+                        note(138,"Lamium settings rejected stale entry coordinates");
+                    p=os->pos;
+                }
+            }
+            if(!geo.entry.hit(p))return;
             consumedButtons|=bit;dialogCursor=p;
             pending.push_back({{},Open,1});
         } else if (id==MouseAction::ActionWheel && pending.size()<64 && !number.down) {
@@ -1096,10 +1318,19 @@ class Integration {
                     requestClick(true);
                     int delta=e.buttonData()>0?1:-1;
                     auto at=geo.local(pointer);
-                    if(advanced.page==7)for(int i=0;i<6;i++)if(AdvancedPage::adjust(i).hit(at)){
+                    if(int i=advanced.tweakAt(at);i>=0){
+                        advanced.nudge(draft.display.tools,i,delta*((heldModifiers()&2)?5:1));e.cancel();return;
+                    }
+                    if(advanced.choosingGroup){e.cancel();return;}
+                    if(advanced.onGroup(7))for(int i=0;i<6;i++)if(AdvancedPage::adjust(i).hit(at)){
                         advanced.tune(draft.display.tools,i,delta*((heldModifiers()&2)?5:1));e.cancel();return;
                     }
                     advanced.turn(-delta);
+                }else if(advanced.tab==AdvancedPage::barsTab){
+                    if(int i=advanced.tweakAt(geo.local(pointer));i>=0){
+                        requestClick(true);
+                        advanced.nudge(draft.display.tools,i,(e.buttonData()>0?1:-1)*((heldModifiers()&2)?5:1));
+                    }
                 }else if(advanced.tab==1 || advanced.tab==AdvancedPage::flightTab){
                     auto field=AdvancedPage::numericAt(geo.local(pointer),advanced.tab,conflicts.connected());
                     if(field!=Nothing){
@@ -1214,8 +1445,13 @@ class Integration {
                     return;
                 }
             }
-            if(advanced.tab==AdvancedPage::toolsTab && (vk==33 || vk==34)){
-                requestClick(true);advanced.turn(vk==33?-1:1);return;
+            if(advanced.tab==AdvancedPage::toolsTab){
+                if(vk=='F' && (heldModifiers()&1)){advanced.typing=true;advanced.choosingGroup=false;return;}
+                if(advanced.typing && vk=='V' && (heldModifiers()&1)){advanced.search(pasteSearch(),draft.display.language);return;}
+                if(vk==33 || vk==34){
+                    requestClick(true);advanced.choosingGroup=false;advanced.turn(vk==33?-1:1);return;
+                }
+                if(advanced.editSearch(vk,draft.display.language))return;
             }
             if(!advanced.capturing()){
                 if(vk==27 || vk==13)advanced.backOne();
@@ -1406,10 +1642,11 @@ public:
                bool dialogOnly=false) {
         std::lock_guard hold(mutex);
         if(standalone!=(font==nullptr)) return;
+        perf209::Timer menuTimer{perf209::Menu,opened && draft.display.tools.on(51)};
         auto now=Clock::now();
         bool interactive=foregroundGame();
         if(!interactive){
-            if(!outOfFocus)releaseGestures();
+            if(!outOfFocus){releaseGestures();pending.clear();}
             outOfFocus=true;
             // Windows may keep presenting frames under Start/Alt+Tab.
             // Leave the existing dialog visible but never poll background input.
@@ -1425,7 +1662,7 @@ public:
         if (idle && interactive) enterEditor(*idle,scene.w,scene.h);
         // A slow settings write must not expire a still foreground pause dialog.
         // Leaving the pause view is handled by leavePause(), independently.
-        else if (interactive && ((!standalone && inEditor) || (now>=until && !(standalone && modal())))) dismiss();
+        else if (interactive && ((!standalone && inEditor) || (now>=until && !opened && !(standalone && modal())))) dismiss();
         geo=geometry;
         viewportW=scene.w; viewportH=scene.h;
         invScale=ui.mClient.getGuiData()->mInvGuiScale;
@@ -1436,9 +1673,14 @@ public:
             if(advanced.dialogPending)interactive=false;
         }
         if(interactive && advanced.pendingSlot>=0)settleSlot(now);
-        if(interactive && !idle) process();
+        if(interactive && !idle && !pending.empty()){cancelPress.clear();process();}
         if(!opened) dialogCursor.reset();
         pointer=interactive?dialogCursor.value_or(scene.cursor):Pointer{-100000.f,-100000.f};
+        if(closingPress){
+            auto os=windowPointer(scene.w,scene.h);
+            if(!interactive || !(os?os->left:bool(GetAsyncKeyState(VK_LBUTTON)&0x8000)))
+                closingPress=leftWasDown=polledPress=false;
+        }
         if(interactive && closeOnRelease) {
             if(auto os=windowPointer(scene.w,scene.h)) leftWasDown=os->left;
             else if(!(GetAsyncKeyState(VK_LBUTTON)&0x8000)) leftWasDown=false;
@@ -1457,11 +1699,16 @@ public:
                 trackDialogPointer(*os);
                 // Apply a recovered click this frame, including Save/Cancel.
                 if(!pending.empty()) process();
+                if(!standalone && !opened && os->left && polledPress)closingPress=true;
                 if(!opened) dialogCursor.reset();
             } else {
                 if(flightCapture())flightHeld=sideState();
                 leftWasDown=true;polledPress=false;
             }
+        }
+        if(!standalone){
+            if(interactive && cancelVisible() && !leftWasDown)cancelPress.arm(cancelButton(),scene.w,scene.h);
+            else cancelPress.stop();
         }
         flushClick(ui,interactive);
         // Save and Finish, Back or Escape. Let vanilla draw its pause
@@ -1500,13 +1747,18 @@ public:
             ui.fillRectangle({r.x,r.x+r.w,r.y,r.y+r.h},mce::Color(color),alpha);
             solid=true;
         };
-        auto drawLine=[&](Rect r,unsigned ink,float size,bool center,std::string value){
+        auto drawLine=[&](Rect r,unsigned ink,float size,bool center,auto value){
             auto align=center?ui::TextAlignment::Center:ui::TextAlignment::Left;
             TextMeasureData style{size,0.f,false,false,true,align};
             CaretMeasureData caret{-1,false};
             RectangleArea area{r.x,r.x+r.w,r.y,r.y+r.h};
-            if(font)ui.drawText(*font,area,std::move(value),mce::Color(ink),size,align,style,caret);
-            else ui.drawDebugText(area,std::move(value),mce::Color(ink),1.f,align,style,caret);
+            // A submitted layer keeps all its labels alive through flushText.
+            // Temporary entry/editor labels and debug-font text stay owned.
+            if(font){
+                if constexpr(requires{ui.drawText(*font,area,std::move(value),mce::Color(ink),size,align,style,caret);})
+                    ui.drawText(*font,area,std::move(value),mce::Color(ink),size,align,style,caret);
+                else ui.drawText(*font,area,std::string(std::move(value)),mce::Color(ink),size,align,style,caret);
+            }else ui.drawDebugText(area,std::string(std::move(value)),mce::Color(ink),1.f,align,style,caret);
         };
         // Texture resources are borrowed anew for this pass. Only identical
         // switch textures share one batch; glyphs never overlap each other.
@@ -1516,16 +1768,8 @@ public:
                 optionGlyph(glyph::Wrench,g,0x373b40,fill);
                 flushRects();
             }
-            unsigned done=0;
             for(size_t i=0;i<still.count;++i){
-                if(done&(1u<<i))continue;
-                auto path=still.toggles[i].path;
-                std::array<Rect,4> boxes{};
-                int n=0;
-                for(size_t j=i;j<still.count;++j)if(still.toggles[j].path==path){
-                    done|=1u<<j;
-                    boxes[n++]=still.toggles[j].box;
-                }
+                auto const& [path,boxes,n,checked]=still.toggles[i];
 #ifdef LL_PLAT_C
                 if(skin.glyphs(path,boxes,n))continue;
 #else
@@ -1533,7 +1777,6 @@ public:
                 for(int j=0;j<n;++j){auto r=boxes[j];loaded&=skin.glyph(path,r.x,r.y,r.w,r.h);}
                 if(loaded)continue;
 #endif
-                bool checked=still.toggles[i].checked;
                 for(int j=0;j<n;++j){
                     auto t=boxes[j];
                     fill(t,checked?0x3c8527:0x191a1d);
@@ -1544,18 +1787,31 @@ public:
         };
         size_t f=0,t=0;
         auto submit=[&](DialogPaint::Layer layer){
-            for(;f<layer.fills;++f){auto& r=still.fills[f];fill(r.box,r.color,r.alpha);}
-            flushRects();
+            auto count=layer.fills-f;
+            bool batched=count>=MenuBatch::minimum && MenuBatch::draw(ui,still.fills.data()+f,count);
+            if(batched)f=layer.fills;
+            else{
+                for(;f<layer.fills;++f){auto& r=still.fills[f];fill(r.box,r.color,r.alpha);}
+                flushRects();
+            }
+            if(count>=MenuBatch::minimum && note){
+                if(batched)note(134,"settings: UI mesh submitted");
+                else note(135,"settings: rectangle fallback");
+            }
             if(layer.controls)controls();
-            for(;t<layer.lines;++t){auto& l=still.lines[t];drawLine(l.box,l.ink,l.size,l.center,l.value);}
+            if(t==layer.lines)return;
+            for(;t<layer.lines;++t){auto& l=still.lines[t];drawLine(l.box,l.ink,l.size,l.center,std::string_view(l.value));}
             ui.flushText(0,std::nullopt);
         };
         bool dialog=opened && !inEditor;
         auto e=geo.entry;
-        std::array<float,11> key{scene.w,scene.h,geo.left,geo.top,k,e.x,e.y,e.w,e.h,pointer.x,pointer.y};
+        std::array<float,9> key{scene.w,scene.h,geo.left,geo.top,k,e.x,e.y,e.w,e.h};
         std::array<int,7> keys{draft.key,binding.key,binding.mods,draft.display.pinKey,draft.display.villageKey,draft.display.flightKey,int(lang)};
         bool stable=dialog && !number.down && !closeOnRelease && !advanced.capturing() && !listening;
-        if(stable && now<still.expires && still.geometry==key && still.keys==keys &&
+        // No host file polling on unrelated pages, under modal overlays or
+        // while unfocused. Capture and save still force their own fresh check.
+        if(stable && watchesHostKeys() && conflicts.connected() && conflicts.refresh())still.invalidate();
+        if(stable && now<still.expires && still.geometry==key && still.keys==keys && still.retains(pointer) &&
            (!help.tip || now-help.since<std::chrono::milliseconds(260) || still.tipVisible)){
             for(auto layer:still.layers)submit(layer);
             return;
@@ -1574,8 +1830,7 @@ public:
         };
         auto complete=[&]{
             if(!stable)return;
-            // Periodically refresh external key bindings and transient notices.
-            still.expires=now+std::chrono::milliseconds(250);
+            still.expires=Clock::time_point::max();
             if(layoutSavedUntil>now)still.expires=std::min(still.expires,layoutSavedUntil);
             still.tipVisible=help.tip && now-help.since>=std::chrono::milliseconds(260);
         };
@@ -1583,12 +1838,13 @@ public:
         // keep their real coordinates, even for the OS polling fallback.
         const Pointer outside{-100000.f,-100000.f};
         Pointer hoverAt=overlayOpen()?outside:pointer;
+        auto hotAt=[&](Rect r){return hoverAt.x!=outside.x && still.hot(r,hoverAt);};
         loc::Phrase const* hoveredHelp=nullptr;
         Rect helpArea{};
         bool showHelp=interactive && opened && !inEditor && !objects.active && !picker.active && !choosingLanguage && !confirmingExit && !listening && !advanced.capturing() &&
                       !number.active() && !closeOnRelease && !(consumedButtons&2u);
         auto offer=[&](Rect area,loc::Phrase const* tip){
-            if(showHelp && tip && area.hit(hoverAt)){hoveredHelp=tip;helpArea=area;}
+            if(showHelp && tip && hotAt(area)){hoveredHelp=tip;helpArea=area;}
         };
         size_t labelIndex=0;
         auto paintLine=[&](Rect r,std::string s,unsigned ink,bool center,float size,float measured=-1.f) {
@@ -1602,7 +1858,7 @@ public:
         };
         auto label=[&](Rect r,std::string_view s,unsigned ink=0xf0f3f6u,bool center=true,float size=1.f,float leading=0.f) {
             Rect hit{r.x-leading*k,r.y,r.w+leading*k,r.h};
-            if(showHelp && !hoveredHelp && hit.hit(hoverAt)){
+            if(showHelp && !hoveredHelp && hotAt(hit)){
                 auto t=tipFor(s,advanced.active && advanced.tab==1);
                 offer(hit,t);
                 if(t && !center && !standalone)ink=0xb4f6d3;
@@ -1634,7 +1890,7 @@ public:
             flushLayer();
         };
         auto button=[&](Rect r,std::string_view name,bool accent=false,float size=1.f) {
-            bool hover=r.hit(hoverAt);
+            bool hover=hotAt(r);
             if(standalone) {
                 // Thin focus outline and a deeper bottom edge like the newer Bedrock controls.
                 float u=opened?k:r.h/23.f;
@@ -1677,7 +1933,7 @@ public:
             }
         } else {
             rect(r,0xb1efd5);
-            rect({r.x+k,r.y+k,r.w-2*k,r.h-2*k},!opened && r.hit(hoverAt)?0x197c51:0x0e553a);
+            rect({r.x+k,r.y+k,r.w-2*k,r.h-2*k},!opened && hotAt(r)?0x197c51:0x0e553a);
             label(r,"容器预览");
             flushLayer();
             note(22,"Lamium container settings button drawn");
@@ -1700,7 +1956,7 @@ public:
             for(int i=0;i<int(std::size(ColorPicker::palette));++i){
                 auto a=map(ColorPicker::chip(i));
                 bool selected=!picker.automatic && picker.valid() && picker.color()==ColorPicker::palette[i];
-                rect(a,a.hit(hoverAt)?0xffffff:selected?0x91f9bc:0x0d1216);
+                rect(a,hotAt(a)?0xffffff:selected?0x91f9bc:0x0d1216);
                 rect({a.x+2*k,a.y+2*k,a.w-4*k,a.h-4*k},ColorPicker::palette[i]);
                 if(selected)rect({a.x+6*k,a.y+a.h,a.w-12*k,1.5f*k},0x91f9bc);
             }
@@ -1717,7 +1973,7 @@ public:
             flushLayer();
         };
         if(advanced.active){
-            if(showHelp)toolHelp(advanced,hoverAt,map,offer);
+            if(showHelp)toolHelp(advanced,hotAt,map,offer);
             drawAdvanced(rect,label,button,paintLine);
             finishHelp();complete();
             return;
@@ -1741,12 +1997,12 @@ public:
             for(int i=0;i<types::Count;++i){
                 auto t=objects.tab(i);
                 bool selected=!objects.filtered() && i==objects.group;
-                rect(map(t),map(t).hit(hoverAt)?0x50606a:selected?(standalone?0x386b2b:0x1e5346):standalone?0x383b40:0x212c35);
+                rect(map(t),hotAt(map(t))?0x50606a:selected?(standalone?0x386b2b:0x1e5346):standalone?0x383b40:0x212c35);
                 static_assert(std::size(glyph::category)==types::Count);
                 optionGlyph(glyph::category[i],map({t.x+4,t.y,7,t.h}),selected?0xc7f8d4:0xb0c2d3,rect);
                 label(map({t.x+15,t.y,51,t.h}),std::string(types::groups[i]),selected?0xffffff:0xcdd4dc,false,.91f);
                 auto f=map(objects.fold(i));
-                if(f.hit(hoverAt))rect(f,0x647987);
+                if(hotAt(f))rect(f,0x647987);
                 label(f,l.collapsed[i]?"+":"-",l.collapsed[i]?0xffda8a:0xcdd4dc);
             }
             if(objects.nested()){
@@ -1759,7 +2015,7 @@ public:
                     auto const& part=controls::variants[v];
                     bool on=l.filters.materialEnabled(v);
                     ++total;enabled+=on;
-                    rect(map(b),map(b).hit(hoverAt)?0x52616b:standalone?0x383b40:0x212c35);
+                    rect(map(b),hotAt(map(b))?0x52616b:standalone?0x383b40:0x212c35);
                     optionGlyph(plate?glyph::Plate:glyph::Button,map({b.x+2,b.y,7,b.h}),objects.materialInks[v],rect);
                     paintLine(map({b.x+11,b.y,81,b.h}),std::string(part.name.get(lang)),on?0xffffff:0xb5bbc4,false,.91f);
                     label(map({b.x+92,b.y,16,b.h}),std::to_string(part.ticks),0xa3ddff,true,.87f);
@@ -1796,10 +2052,10 @@ public:
             }
             objects.each([&](size_t i,Rect b){
                 bool enabled=!l.filters.disabled[i];
-                bool hover=map(b).hit(hoverAt);
+                bool hover=hotAt(map(b));
                 rect(map(b),hover?0x52616b:standalone?0x383b40:0x212c35);
                 auto star=map(objects.star(b));
-                bool onStar=star.hit(hoverAt),saved=l.favorites[i];
+                bool onStar=hotAt(star),saved=l.favorites[i];
                 if(onStar)rect(star,saved?0x70501d:0x344959);
                 auto starInk=saved?0xffcf56u:onStar?0xffecadu:0xa8b6c0u;
                 objects.drawStar(star,saved,[&](Rect r){
@@ -1810,7 +2066,7 @@ public:
                 auto chip=map(objects.swatch(b));
                 auto const& entry=types::all[i];
                 auto hue=l.previewColor(i,autoTint(entry.id,entry.group>=types::Cargo));
-                rect(chip,hot.hit(hoverAt)?0xffffff:l.backgrounds[i]?0x9cf8c7:0x14171a);
+                rect(chip,hotAt(hot)?0xffffff:l.backgrounds[i]?0x9cf8c7:0x14171a);
                 rect({chip.x+k,chip.y+k,chip.w-2*k,chip.h-2*k},hue);
                 // The colour chip doubles as a key, without reducing name width.
                 auto light=3*((hue>>16)&255)+6*((hue>>8)&255)+(hue&255);
@@ -1857,12 +2113,12 @@ public:
             for(int i=0;i<12;++i) {
                 auto rr=i==11?Rect{12,142,185,17}:row(i);
                 auto strip=map({rr.x-4,rr.y-1,193,19});
-                rect(strip,strip.hit(hoverAt)?0x494c51:0x36383d);
+                rect(strip,hotAt(strip)?0x494c51:0x36383d);
                 if(i>=3 && i<11) rect(map({rr.x+104,rr.y,63,17}),0x242529);
             }
             for(float x:{8.f,203.f}) {
                 auto strip=map({x,162,193,19});
-                rect(strip,strip.hit(hoverAt)?0x494c51:0x36383d);
+                rect(strip,hotAt(strip)?0x494c51:0x36383d);
             }
             rect(map({1,209,402,37}),0x383a3f);
             rect(map({1,209,402,1}),0x505359);
@@ -1892,7 +2148,7 @@ public:
                 auto value=map(numberBox(action));
                 bool numeric=Draft::numeric(action);
                 bool focus=numeric && number.field==action;
-                bool hover=numeric && value.hit(hoverAt);
+                bool hover=numeric && hotAt(value);
                 if(numeric) {
                     if(focus || hover || !standalone)
                         rect(value,standalone?(focus?0x203b21u:0x35373bu):(focus?0x184436u:0x1c2a34u));
@@ -1905,7 +2161,6 @@ public:
                 label(value,std::move(caption),focus?0xc4f598u:standalone?ink:0xe4f6f0u);
             }
         }
-        conflicts.refresh();
         auto status=conflicts.check(binding,draft.key);
         optionGlyph(glyph::Key,map({13,142,8,17}),0xb8cddb,rect);
         optionGlyph(glyph::Chart,map({13,163,8,17}),0xb8cddb,rect);
@@ -1918,11 +2173,11 @@ public:
                 auto box=map(b.box);
                 bool checked=b.action==Enabled?draft.display.enabled:b.action==Progress?draft.display.showProgress:
                     b.action==Colors?draft.display.adaptiveColors:draft.display.showHeader;
-                bool hover=box.hit(hoverAt);
+                bool hover=hotAt(box);
                 auto state=checked?(hover?"textures/ui/toggle_on_hover":"textures/ui/toggle_on"):
                                    (hover?"textures/ui/toggle_off_hover":"textures/ui/toggle_off");
                 auto t=map({b.box.x+65,b.box.y+1,31,15});
-                if(still.count<still.toggles.size())still.toggles[still.count++]={t,state,checked};
+                still.addSwitch(t,state,checked);
                 label(map({b.box.x+19,b.box.y,41,17}),draft.label(b.action),checked?0xa2e175u:0xd0d1d4u);
                 return;
             }
@@ -1932,7 +2187,7 @@ public:
                 float factor=std::min(1.f,80.f/(6.5f*text.size()));
                 if(standalone) { button(r,std::move(text),false,factor);return; }
                 bool bad=status.blocked || !rejected.empty();
-                rect(r,bad?0xd37060:r.hit(hoverAt)?0xa6f6cb:0x58997e);
+                rect(r,bad?0xd37060:hotAt(r)?0xa6f6cb:0x58997e);
                 rect({r.x+k,r.y+k,r.w-2*k,r.h-2*k},bad?0x50282c:0x163d34);
                 label(r,text,0xfffffeu,true,factor);
                 return;
@@ -2007,23 +2262,27 @@ inline std::atomic<Integration*> active=nullptr;
 LL_TYPE_INSTANCE_HOOK(MenuText,ll::memory::HookPriority::Normal,MinecraftUIRenderContext,
     &MinecraftUIRenderContext::$flushText,void,float delta,std::optional<float> obfuscate) {
     statues::beforeCounts(*this);
+    if(frame.context!=this || frame.drawn || frame.h<=0) {
+        origin(delta,obfuscate);
+        return;
+    }
     auto self=active.load();
     std::optional<Geometry> result;
     std::optional<Rect> idle;
     Font* titleFont=nullptr;
-    if (self && frame.context==this && !frame.drawn && frame.h>0) {
+    if (self) {
         auto const& batch=mTextToDraw.get();
         size_t cap=std::min<size_t>(batch.size(),32);
         for(size_t j=0;j<cap;++j) {
             auto const& item=batch[j];
             RectangleArea const& a=item.mArea;
-            auto height=a._y1-a._y0;
-            if (a._x1-a._x0<15.f || a._x0>frame.w*.5f || a._y0>frame.h*.5f) continue;
+            Rect area{a._x0,a._y0,a._x1-a._x0,a._y1-a._y0};
+            if(!lamiumLabelArea(area,frame.w,frame.h))continue;
             std::variant<std::string,std::string_view> const& text=item.mText;
             if (text.valueless_by_exception()) continue;
             auto line=std::visit([](auto const& str)->std::string_view{return str;},text);
-            if (line=="Lamium") result=place(frame.w,frame.h,a._x0,a._y0,height);
-            else idle=editorPanel(line,{a._x0,a._y0,a._x1-a._x0,height},frame.w,frame.h);
+            if (line=="Lamium") result=place(frame.w,frame.h,area.x,area.y,area.h);
+            else idle=editorPanel(line,area,frame.w,frame.h);
             if (result || idle) { titleFont=&item.mFont; frame.drawn=true; break; }
         }
     }
@@ -2042,8 +2301,11 @@ inline void Integration::start(std::filesystem::path const& path,Notice log) {
             beforePause(ev,ev.screenView().getScreenName());
             return;
         }
-        if(!active.load()) return;
         auto& screen=ev.screenView();
+        if(!active.load() || screen.mIsExiting || screen.mIsTerminating || !scanLamiumTitle(screen.getScreenName())) {
+            frame={};
+            return;
+        }
         auto& ctx=ev.uiRenderContext();
         glm::vec2 size=screen.mSize, pointer=screen.mPointerLocationPrevious;
         frame={&ctx,size.x,size.y,{pointer.x,pointer.y},false};
@@ -2074,11 +2336,14 @@ inline void Integration::pause(ll::event::AfterUIRenderEvent& ev,std::string_vie
 }
 inline bool Integration::drawPause(ll::event::UIRenderEvent& ev,std::string_view name,bool dialogOnly) {
     auto& screen=ev.screenView();
+    if(!standalone || !pauseScreen(name) || screen.mIsExiting || screen.mIsTerminating){
+        leavePause();
+        return false;
+    }
     auto& ui=ev.uiRenderContext();
     glm::vec2 size=screen.mSize, cursor=screen.mPointerLocationPrevious;
     auto geometry=placePause(size.x,size.y);
-    if(!geometry || !showPauseEntry(!standalone,name,ui.mClient.getScreenName(),
-            screen.mIsExiting || screen.mIsTerminating)) {
+    if(!geometry || !showPauseEntry(false,name,ui.mClient.getScreenName(),false)) {
         leavePause();
         return false;
     }

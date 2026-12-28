@@ -98,18 +98,13 @@ def build(side, base):
     (BUILD / out / "ll.def").write_bytes(b"LIBRARY LeviLamina.dll\nEXPORTS\n  " + b"\n  ".join(symbols) + b"\n")
     lib = out / "LeviLamina.lib"
     run("lib.exe", "/nologo", "/machine:x64", f"/def:{out}/ll.def", f"/out:{lib}")
-    source = ROOT / "src"
-    if side == "server":
-        source = BUILD / out / "source"
-        shutil.copytree(ROOT / "src", source, dirs_exist_ok=True)
-        shutil.copytree(ROOT / "server-src", source, dirs_exist_ok=True)
     flags = ["/nologo", "/c", "/std:c++20", "/MD", "/O2", "/EHsc", "/utf-8"]
     run("clang-cl.exe", *flags, f"/Fo{out}/sp.obj", provider / "SymbolProvider.cpp")
     defines = ["LL_PLAT_C" if side == "client" else "LL_PLAT_S", "NDEBUG", "_HAS_CXX23=1",
         "_AMD64_", "UNICODE", "NOMINMAX", "WIN32_LEAN_AND_MEAN", "FMT_HEADER_ONLY",
         "FMT_USE_FULL_CACHE_DRAGONBOX=1", "ENTT_PACKED_PAGE=128", "ENTT_SPARSE_PAGE=4096", "ENTT_NO_MIXIN"]
     run("clang-cl.exe", *flags, "/permissive-", "/bigobj", "-Wno-everything", "-Wdeprecated-declarations",
-        *["/D"+d for d in defines], *["/I"+str(p) for p in inc], f"/Fo{out}/peek.obj", source / "Main.cpp")
+        *["/D"+d for d in defines], *["/I"+str(p) for p in inc], f"/Fo{out}/peek.obj", ROOT / "src/Main.cpp")
     shutil.copyfile(base / "bedrock_runtime_data", BUILD / out / "bedrock_runtime_data")
     run(prelink, side + "-windows-x64", out / "pre", out / "bedrock_runtime_data", out / "peek.obj", lib)
     run("link.exe", "/nologo", "/DLL", "/INCREMENTAL:NO", "/OPT:REF", "/OPT:ICF", "/MACHINE:X64",

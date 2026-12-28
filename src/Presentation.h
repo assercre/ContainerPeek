@@ -548,6 +548,7 @@ inline Card cardFor(Preview const& p,float w,float h,Layout const& l,Plan const&
     if(card.villageRows){
         fw=std::max(fw,p.resident->patient()?172.f:card.villageRows>1?156.f:114.f);
         extra+=22.f+device::stride*(card.villageRows-1);
+        if(p.resident->transforming() || p.resident->state==village::State::Curing)extra+=7.f;
     }
     if(card.health)fw=std::max(fw,118.f);
     float footer=extraRows?std::clamp(extraRows,0,48)*12.f+8.f:0.f;

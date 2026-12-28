@@ -17,10 +17,12 @@ struct ExtraData {
     std::vector<ExtraLine> lines;
     std::vector<ExtraMark> marks;
     int signal=-1;
-    // Only the client builds local entity detail pages. Server and decoded
-    // snapshots keep the V1 wire bounds, including the UTF-8 byte limit.
+    // Only the client builds local entity detail pages. Both wire profiles retain
+    // the original UTF-8 byte limit.
     bool localDetails=false;
-    size_t maxLines()const{return localDetails?512:24;}
+    static constexpr size_t legacyRows=24,expandedRows=96;
+    bool wideDetails=false;
+    size_t maxLines()const{return localDetails?512:wideDetails?expandedRows:legacyRows;}
     size_t maxBytes()const{return localDetails?512:140;}
     void partial(){
         // Keep the last offer intact. Prefer a heading over an item ID

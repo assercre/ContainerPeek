@@ -49,6 +49,8 @@ inline constexpr loc::Phrase naturePhrases[]={
     {"","试炼之兆","Trial omen","試練の予感","시련의 징조","Điềm thử thách"},
     {"","袭击之兆","Raid omen","襲撃の予感","습격의 징조","Điềm đột kích"},
     {"","暂无补货记录","No restock recorded","補充記録なし","보충 기록 없음","Chưa ghi nhận bổ sung"},
+    {"","补货状态未同步","Restock status not synced","補充状況は未同期","보충 상태 미동기화","Chưa đồng bộ trạng thái bổ sung"},
+    {"","补货记录不可用","Restock data unavailable","補充記録を取得できません","보충 기록 확인 불가","Không có dữ liệu bổ sung"},
     {"","已补货","Restocked","補充済み","보충 완료","Đã bổ sung"},
     {"","不工作","Cannot work","働きません","일하지 않음","Không làm việc"},
     {"","未认领","Unclaimed","未取得","미등록","Chưa nhận"},
@@ -108,6 +110,18 @@ inline constexpr loc::Phrase naturePhrases[]={
     {"","水","Water","水","물","Nước"},
 };
 inline std::string translateNature(std::string_view raw,loc::Lang lang){
+    // Decode the legacy wire label without changing the 2.0 protocol.
+    if(raw=="已绑定工作站 · 工作时间未知")raw="已绑定工作站";
+    constexpr std::string_view worked="上次工作 ";
+    if(raw.starts_with(worked) && raw.ends_with(" s") && raw.size()>worked.size()+2){
+        auto count=raw.substr(worked.size(),raw.size()-worked.size()-2);
+        if(count.find_first_not_of("0123456789")==count.npos){
+            constexpr loc::Phrase before{"","上次工作 ","Last worked ","前回の仕事 ","마지막 작업 ","Làm việc "};
+            constexpr loc::Phrase after{""," 秒前"," s ago"," 秒前","초 전"," giây trước"};
+            std::string row(before.get(lang));
+            row+=count;row+=after.get(lang);return row;
+        }
+    }
     if(lang==loc::Lang::Chinese)return std::string(raw);
     std::string out;out.reserve(raw.size());
     while(!raw.empty()){

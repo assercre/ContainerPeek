@@ -153,6 +153,11 @@ int main(){
     pace.sample(start);for(int i=1;i<=9;++i)pace.sample(start+50ms*i);
     assert(pace.reduced);for(int i=1;i<=25;++i)pace.sample(start+450ms+i*16ms);
     assert(!pace.reduced);
+    perf209::buckets[perf209::Menu].record(1000000);
+    perf209::buckets[perf209::Bars].record(2400000);
+    auto fields=perf209::drain();
+    assert(fields.find("UI 1.00/1.00")!=std::string::npos && fields.find("HP 2.40/2.40")!=std::string::npos);
+    assert(perf209::drain().empty());
     Performance perf;perf.setWatch(true);
     for(int i=0;i<=3000;++i)perf.watchSample(start+10ms*i,i%100==0?5.:.25);
     assert(perf.summary.find("31/3001")!=std::string::npos && !perf.totalFrames);

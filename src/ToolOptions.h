@@ -19,10 +19,18 @@ struct Tools {
     bool showChiefBed=false;
     bool preferPreviewHealth=false;
     bool overheadHealth=false;
+    int barRange=32,barLimit=32,barScale=100,barMode=0,fullPercent=90;
+    bool barAvoid=true;
     // A separate target HUD should only suppress the preview's own health row
     // when both are showing the same mob and the user has left priority off.
     bool previewHealth(bool allowHealth,bool lamiumOnTarget,bool barDrawn=false)const{
-        return allowHealth && !(overheadHealth && barDrawn) && (preferPreviewHealth || !lamiumOnTarget);
+        if(!allowHealth)return false;
+        if(overheadHealth){
+            if(barMode==1)return false;
+            if(barMode==2)return true;
+            if(barDrawn)return false;
+        }
+        return preferPreviewHealth || !lamiumOnTarget;
     }
     bool on(int id)const{
         if(id==53)return showChiefBed;

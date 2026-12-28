@@ -2,9 +2,9 @@
 
 <img align="right" src="assets/containerpeek-icon.png" width="96" height="96" alt="准星对准箱子，下方预览钻石、金锭和苹果">
 
-# ContainerPeek 2.0.8 · 容器预览
+# ContainerPeek 2.1 · 容器预览
 
-**简体中文** · [English](README.en.md) · [2.0 更新说明](CHANGELOG.md) · [完整功能表](ContainerPeek-功能总表.md) · [构建说明](BUILD.md)
+**简体中文** · [English](README.en.md) · [2.1 更新说明](CHANGELOG-2.1.0.md) · [历史记录](CHANGELOG.md) · [完整功能表](ContainerPeek-功能总表.md) · [构建说明](BUILD.md)
 
 **Windows x64 · 当前源码适配 1.26.60** · [选择其他游戏版本](#选择安装包)
 
@@ -23,11 +23,11 @@
 
 **单人只装个人端。** 联机时，玩家装个人端，服主装同一行的服务端。LL 是 LeviLamina 加载器。表中第一列是个人端的完整游戏版本，服务端请选同一行匹配的 BDS 和加载器。
 
-**按游戏版本选包。** 每个游戏版本有独立发布页，2.0.1 至 2.0.8 提供同一批新功能，尾号用于区分适配版本。旧游戏请直接选择对应行，无需依次升级。
+**2.1 仅更新 1.26.60**。其他游戏版本继续使用下表中对应的 2.0 系列适配包。
 
 | 基岩版 | 独立发布页 | 个人端 · LL | 服务端 · LL | 服务端目录 | 校验 |
 |---|---|---|---|---|---|
-| **1.26.60.05** | [2.0.8](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.8) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.8/ContainerPeek-Survival-Client-v2.0.8-MC26.60-Windows-x64.mcmod) · 26.60.14 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.8/ContainerPeek-Server-v2.0.8-MC26.60-Windows-x64.zip) · 26.60.7 | mods | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.8/SHA256SUMS.txt) |
+| **1.26.60.05** | [2.1](https://github.com/assercre/ContainerPeek/releases/tag/v2.1.0) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.1.0/ContainerPeek-Survival-Client-v2.1.0-MC26.60-Windows-x64.mcmod) · 26.60.14 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.1.0/ContainerPeek-Server-v2.1.0-MC26.60-Windows-x64.zip) · 26.60.7 | mods | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.1.0/SHA256SUMS.txt) |
 | **1.26.51.01** | [2.0.7](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.7) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.7/ContainerPeek-Survival-Client-v2.0.7-MC26.51-Windows-x64.mcmod) · 26.51.9 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.7/ContainerPeek-Server-v2.0.7-MC26.51-Windows-x64.zip) · 26.51.9 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.7/SHA256SUMS.txt) |
 | **1.26.40.05** | [2.0.6](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.6) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.6/ContainerPeek-Survival-Client-v2.0.6-MC26.40-Windows-x64.mcmod) · 26.40.6 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.6/ContainerPeek-Server-v2.0.6-MC26.40-Windows-x64.zip) · 26.40.6 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.6/SHA256SUMS.txt) |
 | **1.26.32.02** | [2.0.5](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.5) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.5/ContainerPeek-Survival-Client-v2.0.5-MC26.32-Windows-x64.mcmod) · 26.32.4 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.5/ContainerPeek-Server-v2.0.5-MC26.32-Windows-x64.zip) · 26.32.4 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.5/SHA256SUMS.txt) |
@@ -42,6 +42,10 @@
 
 > [!IMPORTANT]
 > **新装服务端默认只允许管理员预览。** 人物距离为 6 格，镜头预览上限为 15 格，每 2 个游戏刻采样。镜头位置由客户端提供，玩家身体与镜头之间没有距离限制。此模组不会校验领地或锁箱权限。将 operatorsOnly 设为 false 会让装有配套个人端的普通玩家查看其他玩家放置的箱子，开放前请确认服务器规则。
+
+## 2.1 更新
+
+[查看完整更新说明](CHANGELOG-2.1.0.md) · 恢复四档连线，加入扩展搜索、快捷设置卡摘要和血条详细设置。优化大箱切换、拆箱、村民绘制和设置页取消操作。
 
 ## 生物头顶血条
 
@@ -172,7 +176,7 @@
 
 ## 版本差异与测试范围
 
-本次新增的头顶血条已通过离线绘制检查，尚未完成详细实机验证。16 个安装包都通过了编译和文件校验。1.26.60 做过大范围实机测试，发布的服务端包也在独立的基岩版专用服务器（BDS）上完成了启动、运行和退出检查。其余 7 个版本做过个人端回放和服务端协议模拟，**还没有做详细的实机和联机测试**。
+2.1 已通过 36 项自动化测试。独立测试服验证了村民连线、连续切换和拆除大箱、设置页停留和取消。最后一处血条遮挡修复已通过模拟测试，未完整重跑实机场景。原版键鼠页首次打开仍可能短暂停顿。
 
 | 游戏版本 | 已知差异 | 建议优先检查 |
 | --- | --- | --- |

@@ -9,12 +9,12 @@ struct Mob{Pos eyes; Pos getEyePos()const{return eyes;} Pos getHeadPos()const{re
 struct Old{Pos getHeadPos()const{return {-.1f,64.8f,-.5f};}};
 struct Block{
     std::string_view name="minecraft:air",half="";
-    int top=-1;
+    int top=-1,depth=-1;
     auto getTypeName()const{return name;}
 };
 auto blockStates(Block const& b){return &b;}
 auto tagText(Block const& b,std::string_view key,int){return key=="minecraft:vertical_half"?b.half:std::string_view{};}
-int tagNumber(Block const& b,std::string_view,int){return b.top;}
+int tagNumber(Block const& b,std::string_view key,int){return key=="liquid_depth"?b.depth:b.top;}
 struct World{
     Block at{},liquid{},above{"minecraft:water"};
     bool loaded=true;
@@ -42,6 +42,24 @@ int main(){
     assert(!wetHead(adult,w) && wetHead(small,w));
     w.at={"stone_block_slab2","",0};
     assert(wetHead(adult,w) && !wetHead(small,w));
+    for(auto id:{"double_stone_block_slab2","oak_double_slab","minecraft:double_wooden_slab","oak_slab"}){
+        w.at={id};
+        assert(!wetHead(adult,w) && !wetHead(small,w));
+    }
+    Mob boundary{{-.1f,64.5f,-.5f}};
+    w.at={"stone_block_slab4","",1};
+    assert(wetHead(small,w) && !wetHead(boundary,w));
+    w.at={"minecraft:oak_slab","bottom"};
+    assert(!wetHead(small,w) && wetHead(boundary,w));
+    w.liquid={"flowing_water","",-1,6};
+    assert(!wetHead(adult,w));
+    w.at={"minecraft:kelp"};
+    assert(!wetHead(adult,w) && wetHead(small,w));
+    w.at={"minecraft:flowing_water","",-1,7};
+    assert(!wetHead(small,w) && wetHead(Mob{{-.1f,64.1f,-.5f}},w));
+    w.at={"minecraft:flowing_water","",-1,8};
+    assert(wetHead(adult,w) && wetHead(small,w));
+    w.liquid={"minecraft:water"};
     w.at={"minecraft:kelp"};
     assert(wetHead(adult,w));
     w.liquid={};

@@ -7,14 +7,13 @@
 namespace peek {
 // Physical screen pixels for HUD annotations. Camera selection uses its own control.
 struct LinkWeight {float line,frame,person;};
-// Keep the persisted IDs of the three working widths for older profiles.
-// The menu numbers them 1..3. The retired ID 1 falls back to the old ID 2.
-inline constexpr int firstLinkWidth=2,linkWidthCount=3;
+// Stored IDs 2..4 keep their physical widths. ID 1 is the restored fine stroke.
+inline constexpr int firstLinkWidth=1,linkWidthCount=4;
 inline constexpr int storedLinkWidth(int id){
     return std::clamp(id,firstLinkWidth,firstLinkWidth+linkWidthCount-1);
 }
 inline constexpr LinkWeight linkWeight(int level){
-    constexpr LinkWeight steps[]={{1.55f,2.5f,2.8f},{2.75f,4.f,4.5f},{3.75f,5.f,5.5f}};
+    constexpr LinkWeight steps[]={{1.f,1.25f,1.5f},{1.55f,2.5f,2.8f},{2.75f,4.f,4.5f},{3.75f,5.f,5.5f}};
     static_assert(std::size(steps)==linkWidthCount);
     return steps[storedLinkWidth(level)-firstLinkWidth];
 }
@@ -46,7 +45,7 @@ struct Preferences {
     static constexpr int linkCount=int(std::size(linkFields));
     unsigned& linkColor(int row){return this->*linkFields[row];}
     unsigned linkColor(int row)const{return this->*linkFields[row];}
-    int villageWidth=firstLinkWidth,transition=1,lastTransition=1;
+    int villageWidth=2,transition=1,lastTransition=1;
     void toggleAnimation(){
         if(transition){lastTransition=transition;transition=0;}
         else transition=lastTransition==2?2:1;

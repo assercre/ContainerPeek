@@ -176,7 +176,40 @@ void sharing(){
     assert(back.skip(t,start+749ms) && !back.skip(t,start+750ms));
     assert(!back.skip({1,t.x,t.y,t.z},start+20ms));
 }
+void extendedLines(){
+    PreviewStream client,server;
+    client.extras=true;client.features=extra::bit(21)|extra::bit(48);
+    assert(server.apply(client.advance(true)) && !server.wide);
+    client.wide=true;
+    auto command=client.advance(true);
+    assert(command.front()=='w' && server.apply(command) && server.wide);
+    assert(!server.apply(command));
+    Preview p=large();
+    p.extra.wideDetails=true;
+    for(int i=0;i<120;++i)p.extra.add(21,"Offer "+std::to_string(i));
+    assert(p.extra.lines.size()==96);
+    w::Sender sender;
+    w::Receiver receiver,legacy;
+    auto a=sender.write(p,nullptr,start,server.features,server.wide);
+    assert(!a.empty() && receiver.read(a,false,client.revision,true)==p);
+    assert(!legacy.read(a,false,client.revision) && legacy.resync);
+    auto q=p;q.extra.lines[84].text="replenished";
+    q.slots[33].count=12;
+    auto b=sender.write(q,&p,start+70ms,server.features,true);
+    assert(uint8_t(b.front())==w::patch && receiver.read(toText(b),true,client.revision,true)==q);
+    assert(!receiver.read(a,false,client.revision,true));
+    auto over=q.extra;over.lines.push_back({21,"overflow"});
+    std::string scratch;
+    assert(!w::writeExtra(scratch,over,true));
+    assert(!w::writeExtra(scratch,p.extra));
+    assert(server.apply(client.advance(false)) && server.paused && !server.wide);
+    assert(server.apply(client.advance(true)) && server.wide);
+    client.wide=false;
+    assert(server.apply(client.advance(true)) && !server.wide);
+    std::cout<<"PASS: 24/96 negotiated bounds, extended binary + text deltas, pause and fallback\n";
+}
 int main(){
+    extendedLines();
     negotiate();frames();deepStorage();randomSlots();sharing();
     std::cout<<"transport52 passed: 2000 mixed frames, nonce revisions, resync, layering, sharing and cadence\n";
 }

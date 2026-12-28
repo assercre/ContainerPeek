@@ -9,18 +9,22 @@ struct CureMotion {
     Target key{};
     Clock::time_point seen{},started{};
     bool present=false,began=false;
-    int duration=0;
-    float sample(Target target,village::State state,Clock::time_point now,int mode,bool frozen){
+    int duration=0,initialSeconds=0;
+    float sample(Target target,village::State state,Clock::time_point now,int mode,bool frozen,int seconds=0){
         using S=village::State;
         bool curing=state==S::Curing;
         if(!present || target!=key || now<seen || now-seen>std::chrono::milliseconds(850)){
-            key=target;present=true;began=curing;duration=0;
+            key=target;present=true;began=curing;duration=0;initialSeconds=0;
         }
         seen=now;
         if(!mode || frozen || !curing)duration=0;
+        if(!curing || seconds>initialSeconds)initialSeconds=0;
         if(!curing)return 1.f;
         if(!began){
             began=true;started=now;
+            // Bedrock chooses a variable curing time. A late first sight
+            // provides only a countdown; never pretend it is the full span.
+            if(!frozen)initialSeconds=seconds;
             if(mode && !frozen)duration=mode==2?680:440;
         }
         if(!duration)return 1.f;
@@ -29,6 +33,21 @@ struct CureMotion {
         return std::max(0.f,t);
     }
 };
+inline std::optional<float> changeProgress(village::Info const& v,int cureSeconds){
+    int total=v.transforming()?village::duration(v.state):
+              v.state==village::State::Curing?cureSeconds:0;
+    if(!v.seconds || total<v.seconds)return {};
+    return 1.f-float(v.seconds)/total;
+}
+template<class Fill>
+inline void changeTrack(village::State state,float x,float y,float w,float k,float ratio,Fill&& fill){
+    using S=village::State;
+    unsigned accent=state==S::Curing?0x4ba960u:village::waterPhase(state)?0x319cdbu:
+                    state==S::Freezing?0x8ddef8u:0xe59430u;
+    fill(x,y,w,5*k,0x343e49);
+    fill(x+k,y+k,w-2*k,3*k,0x58616a);
+    if(ratio>0)fill(x+k,y+k,(w-2*k)*ratio,3*k,accent);
+}
 template<class Fill>
 inline void tickBox(float x,float y,float k,bool checked,Fill const& fill){
     fill(x,y,10*k,10*k,checked?0x134e31:0x52565d);

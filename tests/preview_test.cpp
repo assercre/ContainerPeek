@@ -207,6 +207,13 @@ void testMotion(){
         assert(cure.sample(forEntity(0,52),S::Curing,start+780ms,speed,false)==1);
         assert(sample(S::NeedsApple,790)==1 && sample(S::Curing,800,true)==1 && sample(S::Curing,810)==1);
         cure={};assert(sample(S::NeedsApple,0)==1 && sample(S::Curing,900)==1);
+        cure={};
+        cure.sample(patient,S::Curing,start,speed,false,170);
+        assert(!device::changeProgress(village::Info{S::Curing,1,170},cure.initialSeconds));
+        cure={};sample(S::NeedsApple,0);
+        cure.sample(patient,S::Curing,start+20ms,speed,false,240);
+        cure.sample(patient,S::Curing,start+120ms,speed,false,180);
+        assert(device::changeProgress(village::Info{S::Curing,1,180},cure.initialSeconds)==.25f);
 
         PanelMotion motion;
         auto chest=Target{0,10,64,30},other=Target{0,12,64,30},left=Target{0,14,64,30},right=Target{0,15,64,30};

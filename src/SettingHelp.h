@@ -30,12 +30,12 @@ inline loc::Phrase const* tipFor(std::string_view key,bool camera=false){
 }
 // Use the same rectangles as input. A move from a glyph to the switch
 // within one row must not restart the hover delay.
-template<class Map,class Offer>
-inline void toolHelp(AdvancedPage const& a,Pointer mouse,Map const& map,Offer const& offer){
+template<class Hit,class Map,class Offer>
+inline void toolHelp(AdvancedPage const& a,Hit const& hit,Map const& map,Offer const& offer){
     using P=AdvancedPage;
     auto check=[&](Rect area,std::string_view key){
         auto screen=map(area);
-        if(!screen.hit(mouse))return false;
+        if(!hit(screen))return false;
         offer(screen,tipFor(key));
         return true;
     };
@@ -53,9 +53,8 @@ inline void toolHelp(AdvancedPage const& a,Pointer mouse,Map const& map,Offer co
     }
     if(a.tab!=P::toolsTab)return;
     if(check(P::prev,"@toolPrev") || check(P::next,"@toolNext"))return;
-    if(a.page<7){
-        for(int i=P::start[a.page];i<P::start[a.page+1];++i)
-            if(check(P::option(i-P::start[a.page],a.page),P::functions[i]))return;
+    if(!a.onGroup(7)){
+        a.visible([&](int i,Rect r){check(r,P::functions[i]);});
         return;
     }
     for(int i=0;i<4;++i)if(check(P::toolCategory(i),"@toolGroup"))return;

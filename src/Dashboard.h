@@ -163,10 +163,12 @@ struct Dashboard {
     std::optional<Target> target,mate;
     Trace trace;
     HopperLedger ledger;
-    Ease fill,power,plant,deviceSignal,life;
+    Ease fill,power,plant,deviceSignal,life,conversion;
+    village::State conversionState{};
     uint64_t changes=0;
     std::vector<std::string> lines;
-    std::vector<uint8_t> icons;
+    std::vector<uint8_t> icons,sections;
+    bool villageCard=false,needsRestock=false;
     float columnWidth=152.f,footerWidth=0.f;
     int columns=1,wantedPage=0;
     bool fullFood=false;
@@ -184,7 +186,8 @@ struct Dashboard {
     }
     void clear(){if(target)*this={};}
     void update(Preview const& p,Layout const& l,Clock::time_point t,bool expanded,int& requested,
-                bool frozen=false,bool isCompact=false,std::optional<gear::State> actor={}){
+                bool frozen=false,bool isCompact=false,std::optional<gear::State> actor={},
+                bool clientOnly=false){
         bool isNew=!same(p);
         if(isNew){clear();target=p.target;mate=p.mate;requested=0;}
         auto const& tools=l.tools;
@@ -193,7 +196,11 @@ struct Dashboard {
         mature=tools.on(30) && p.info && harvest(*p.info);
         compact=isCompact;
         bool listAll=expanded && actor && actor->diet;
-        if(isNew || flags!=tools.flags || lang!=l.language || prev!=p.extra || actor!=actorState || fullFood!=listAll){
+        bool resident=p.resident && p.resident->state==village::State::Resident;
+        bool checkRestock=resident && clientOnly && p.resident->job>=1 && p.resident->job<=13 && tools.on(20);
+        if(isNew || flags!=tools.flags || lang!=l.language || prev!=p.extra || actor!=actorState ||
+           fullFood!=listAll || villageCard!=resident || needsRestock!=checkRestock){
+            villageCard=resident;needsRestock=checkRestock;sections.clear();
             actorState=actor;fullFood=listAll;
             lang=l.language;flags=tools.flags;prev=p.extra;lines.clear();marks.fill(Mark::Plain);
             if(actor){
@@ -232,16 +239,38 @@ struct Dashboard {
                 gear::foodRows(lines,p.extra,lang,actor,listAll);
                 icons.resize(lines.size(),26);
             }
-            for(auto const& line:p.extra.lines){
-                if(line.id==26 || !tools.on(line.id))continue;
+            auto append=[&](ExtraLine const& line,uint8_t section){
+                if(line.id==26 || !tools.on(line.id))return;
                 // Older hosts can still send rail spans and directions on #18.
                 // Keep only detector rail strength. Never reserve space for a span.
                 if(line.id==18 && (p.machine.readout.kind==Meter::Rail || p.machine.icon=="minecraft:detector_rail" ||
-                   (!line.text.starts_with("信号 ") && line.text!="未同步")))continue;
+                   (!line.text.starts_with("信号 ") && line.text!="未同步")))return;
                 if(line.id<=19)lines.push_back(translateSignals(line.text,lang));
                 else gear::append(lines,line,lang,actor);
                 icons.resize(lines.size(),uint8_t(detailIcon(line.id,line.text)));
-            }
+                if(villageCard)sections.resize(lines.size(),section);
+            };
+            if(villageCard){
+                // Keep the short location, claim and work summaries above
+                // potentially long offer lists. Preserve order within groups.
+                sections.resize(lines.size(),0);
+                auto group=[](ExtraLine const& line){
+                    if(line.id==22 || line.id==23)return 1;
+                    if(line.id==24 || line.id==25)return 2;
+                    if(line.id==20){
+                        auto mark=detailIcon(line.id,line.text);
+                        return mark==36 || mark==37?2:3;
+                    }
+                    return line.id==21?4:5;
+                };
+                bool hasWork=false;
+                for(int section=1;section<=5;++section){
+                    for(auto const& line:p.extra.lines)if(group(line)==section){
+                        hasWork|=line.id==20;append(line,uint8_t(section));
+                    }
+                    if(section==3 && needsRestock && !hasWork)append({20,"补货状态未同步"},3);
+                }
+            }else for(auto const& line:p.extra.lines)append(line,0);
             // Measure on content changes only. A long translated trade can widen
             // the panel without making every short list a double-width panel.
             columnWidth=152.f;
@@ -350,7 +379,9 @@ struct Dashboard {
         // Batch the coloured marks before the text, sharing a single flush.
         for(int i=0;i<shown();++i){
             size_t idx=size_t(page*pageSize+i);
-            if(idx>=icons.size() || !icons[idx] || (i%depth && icons[idx]==icons[idx-1]))continue;
+            bool split=idx<sections.size() && i%depth && sections[idx]!=sections[idx-1];
+            if(split)c.box(left+(i/depth)*(cell+gutter),top+(i%depth*12-1.5f)*k,cell,k,0x888f90);
+            if(idx>=icons.size() || !icons[idx] || (!split && i%depth && icons[idx]==icons[idx-1]))continue;
             paintDetail(icons[idx],left+(i/depth)*(cell+gutter),top+(i%depth)*12*k,k,
                         [&](auto... args){c.box(args...);});
         }
@@ -361,7 +392,13 @@ struct Dashboard {
             auto mark=idx<marks.size()?marks[idx]:Mark::Plain;
             if(mark==Mark::Plain){
                 if(idx<icons.size() && icons[idx]){auto pad=std::min(12.f*k,w*.25f);x+=pad;w-=pad;}
-                add(lines[idx]);continue;
+                unsigned ink=0x24343d;
+                if(idx<sections.size()){
+                    if(sections[idx]==1)ink=0x254563;
+                    else if(sections[idx]==3)ink=0x613617;
+                    else if(sections[idx]==4)ink=0x155437;
+                }
+                add(lines[idx],ink);continue;
             }
             auto col=mark==Mark::Spawn?0x155d33u:mark==Mark::Despawn?0x843922u:
                      mark==Mark::Link?0x70501eu:0x263943u;

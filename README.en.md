@@ -1,6 +1,6 @@
 <img align="right" src="assets/containerpeek-icon.png" width="96" height="96" alt="A crosshair on a chest with a diamond, a gold ingot and an apple in the preview below">
 
-# ContainerPeek 2.0.8 · Bedrock 1.26.60
+# ContainerPeek 2.1 · Bedrock 1.26.60
 
 [简体中文](README.md) · **English** · [Build instructions](BUILD.md)
 
@@ -19,11 +19,11 @@ Aim at a chest to see its slots, item counts and remaining space without opening
 
 Install one client package for single player. In multiplayer, the host needs the server package in the same row for live inventory and villager data. LL means LeviLamina.
 
-Select the row that matches your game. Versions 2.0.1 through 2.0.8 have the same feature set, each compiled for one game version. Every release has separate client and server packages.
+**2.1 is for Bedrock 1.26.60 only.** Choose the matching 2.0 build below for older game versions.
 
 | Bedrock | Release | Client · LL | Server · LL | Server folder | SHA-256 |
 |---|---|---|---|---|---|
-| **1.26.60.05** | [2.0.8](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.8) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.8/ContainerPeek-Survival-Client-v2.0.8-MC26.60-Windows-x64.mcmod) · 26.60.14 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.8/ContainerPeek-Server-v2.0.8-MC26.60-Windows-x64.zip) · 26.60.7 | mods | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.8/SHA256SUMS.txt) |
+| **1.26.60.05** | [2.1](https://github.com/assercre/ContainerPeek/releases/tag/v2.1.0) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.1.0/ContainerPeek-Survival-Client-v2.1.0-MC26.60-Windows-x64.mcmod) · 26.60.14 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.1.0/ContainerPeek-Server-v2.1.0-MC26.60-Windows-x64.zip) · 26.60.7 | mods | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.1.0/SHA256SUMS.txt) |
 | **1.26.51.01** | [2.0.7](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.7) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.7/ContainerPeek-Survival-Client-v2.0.7-MC26.51-Windows-x64.mcmod) · 26.51.9 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.7/ContainerPeek-Server-v2.0.7-MC26.51-Windows-x64.zip) · 26.51.9 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.7/SHA256SUMS.txt) |
 | **1.26.40.05** | [2.0.6](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.6) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.6/ContainerPeek-Survival-Client-v2.0.6-MC26.40-Windows-x64.mcmod) · 26.40.6 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.6/ContainerPeek-Server-v2.0.6-MC26.40-Windows-x64.zip) · 26.40.6 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.6/SHA256SUMS.txt) |
 | **1.26.32.02** | [2.0.5](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.5) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.5/ContainerPeek-Survival-Client-v2.0.5-MC26.32-Windows-x64.mcmod) · 26.32.4 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.5/ContainerPeek-Server-v2.0.5-MC26.32-Windows-x64.zip) · 26.32.4 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.5/SHA256SUMS.txt) |
@@ -37,11 +37,15 @@ Choose your game instance in LeviLauncher and search for ContainerPeek. While th
 > [!IMPORTANT]
 > Fresh server installs restrict previews to operators. Setting operatorsOnly to false allows ordinary players with the client mod to inspect other players’ chests. The plugin does not check claims or chest locks. Camera positions are reported by the client. Default reach is 6 blocks for the player and 15 from the camera, with no limit on the distance between the player and the camera.
 
+## New in 2.1
+
+[Release notes](CHANGELOG-2.1.0.md) · Four line widths, extension search, profile summaries and adjustable health bars. This update also improves chest switching, chest removal, villager rendering and the Cancel button.
+
 ## Overhead health bars
 
 Go to **Advanced settings → Tools → page 4 → Villages and mobs**, enable **Overhead health bars**, then save. The default is off. With it on, loaded, visible mobs show a health bar without targeting. The same bar is omitted from the preview while visible above the mob. This excludes players, armor stands, hidden mobs and dead mobs. Multiplayer health depends on what the client receives. Crowded scenes can show a brief delay as visibility checks are spread across frames.
 
-The new feature has been checked in offline simulations. Detailed in-game testing is still pending. On 1.21.124 the overlay assumes the default field of view.
+In 2.1, go to **Advanced → Display & keys** to adjust the range, size, count, overlap and placement of health bars.
 
 ## Lamium
 
@@ -53,7 +57,7 @@ With overhead bars off, enable **Keep health in preview** on page 4 of the advan
 
 ## Compatibility and test coverage
 
-All 16 packages passed build and file checks. Only 1.26.60 received extensive in-game testing. Its release server package also started, ran and shut down in an isolated Bedrock Dedicated Server. The other seven versions had client replay and server protocol simulations, with detailed in-game and multiplayer testing still pending.
+The 2.1 release passed 36 automated tests. In-game checks on 1.26.60 covered villager links, double chests and settings. The final client-side health-bar fix has automated coverage only. Opening the native keyboard settings page can still cause a brief pause.
 
 | Bedrock version | Known differences | What to check first |
 | --- | --- | --- |

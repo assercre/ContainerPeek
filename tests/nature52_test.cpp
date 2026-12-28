@@ -127,6 +127,21 @@ int main(){
     clearNatureCaches();
     assert(natureGeneration.load()==generation+1);
     using peek::loc::Lang;
+    peek::ExtraData restock;
+    restockRow(restock,std::nullopt,false);
+    assert(restock.lines.empty());
+    restockRow(restock,std::nullopt,true);
+    restockRow(restock,false,true);
+    restockRow(restock,true,false);
+    assert(restock.lines[0].text=="补货记录不可用" && restock.lines[1].text=="暂无补货记录" &&
+           restock.lines[2].text=="已补货");
+    std::vector<Offer> capped(50);
+    capped.back().mUses=12;
+    tradeRows(restock,1,bit(20)|bit(21),capped,[](auto const& s){return s;});
+    assert(restock.lines.size()==24 && restock.lines.back().text=="售罄 1/50");
+    assert(translateNature("上次工作 3 s",Lang::Chinese)=="上次工作 3 秒前");
+    assert(translateNature("上次工作 3 s",Lang::English)=="Last worked 3 s ago");
+    assert(translateNature("已绑定工作站 · 工作时间未知",Lang::English)=="Workstation linked");
     for(auto const& phrase:naturePhrases)for(int i=0;i<5;++i){
         auto lang=Lang(i);
         assert(!phrase.get(lang).empty() && translateNature(phrase.zh,lang)==phrase.get(lang));

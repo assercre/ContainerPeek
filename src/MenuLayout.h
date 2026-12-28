@@ -23,6 +23,21 @@ struct Geometry {
 inline bool pauseScreen(std::string_view name) {
     return name=="pause_screen" || name=="pause.pause_screen" || name=="pause";
 }
+// Native settings and closing views cannot host our Lamium entry. Keep
+// unknown/custom screen names eligible, including Lamium's HUD editor.
+inline bool scanLamiumTitle(std::string_view name) {
+    auto base=name.substr(0,name.find(" - "));
+    if(auto dot=base.rfind('.');dot!=std::string_view::npos)base.remove_prefix(dot+1);
+    return base!="settings_screen" && base!="options_screen" &&
+           !base.ends_with("_settings_screen") && !base.ends_with("_options_screen");
+}
+// Cheap bounds shared by the title and HUD-editor matchers. Only inspect a
+// text variant if one of these labels could actually be drawn there.
+inline bool lamiumLabelArea(Rect r,float w,float h) {
+    if(r.w<15 || r.x>w*.5f || r.y>h*.5f || r.h<2 || r.h>17)return false;
+    if(r.h<=15 && r.x<=w*.5f-180.f*(r.h/14.f))return true;
+    return r.w>=65 && r.h>=10 && std::abs(r.x+r.w*.5f-w*.5f)<=3;
+}
 // The view can stay in the render stack under a child menu. Only its
 // foreground instance may take mouse input.
 inline bool showPauseEntry(bool linked,std::string_view view,std::string_view top,bool closing) {
@@ -409,7 +424,108 @@ struct AdvancedPage {
     }
     static constexpr Rect toolsButton{294,4,98,19},prev{12,59,26,19},next{366,59,26,19};
     int page=0,category=0;
-    void turn(int d){page=(page+d+8)%8;}
+    // The category selector and search are transient. Never serialize search
+    // terms into the preferences or pass them to the gameplay inventory.
+    static constexpr char const* groups[]={"储物","运输与信号","工作装置","村庄与生物","种植与采收","布局与特效","运行与联机","布局与动画微调"};
+    static constexpr Rect groupButton{42,59,158,19},searchBox{205,59,137,19},searchClear{344,59,18,19};
+    static constexpr Rect groupItem(int i){return {12.f+i%2*193,84.f+i/2*31,187,26};}
+    bool choosingGroup=false,typing=false;
+    std::string query;
+    static constexpr int perPage=10;
+    std::array<int,std::size(functions)> results{};
+    int matches=0,resultPage=0;
+    int pages()const{return query.empty()?8:std::max(1,(matches+perPage-1)/perPage);}
+    void turn(int d){
+        int& current=query.empty()?page:resultPage;
+        current=(current+d+pages())%pages();
+    }
+    void endSearch(){query.clear();typing=choosingGroup=false;matches=resultPage=0;}
+    void search(std::string_view add,loc::Lang lang){
+        // Physical key input covers roman letters. Paste also accepts CJK,
+        // treating an entire UTF-8 code point as a single edit.
+        for(size_t k=0;k<add.size();){
+            auto c=uint8_t(add[k]);
+            size_t n=c<128?1:c>=240?4:c>=224?3:2;
+            if(k+n>add.size() || query.size()+n>96)break;
+            if(add.substr(k,n)=="§"){k+=n;continue;}
+            if(c>=128)query.append(add.substr(k,n));
+            else if(c>='A' && c<='Z')query+=char(c-'A'+'a');
+            else if(c>32 && c<127)query+=char(c);
+            else if(c==' ' && !query.empty())query+=' ';
+            k+=n;
+        }
+        matches=resultPage=0;
+        if(query.empty())return;
+        // Romanized names provide a keyboard-only path even without an IME.
+        static constexpr std::string_view roman[]={
+            "shuliangbianhua","hainengfangduoshao rongliang","duocengshouna","shouqikongxiang","kuaimantixing rongliang 阈值",
+            "loudoufangxiang","duseyuanyin loudou","loudoushouzhiyusulv","xinhaoquxian","maichongzhouqi","bijiaoqishurushuchu",
+            "huosaituisong","zhenceqifangxiang","hechengcailiao","ranliaoyushaozhi","tancetieguixinhao","zhuizongloudouluxian",
+            "cunminbuhuo","jiaoyiliebiao cunmin","cunzhuangzhongxin","cunzhuangtongji","renlingyichang cunmin",
+            "chuangyugongzuofangxiang cunmin 连线 lianxian","pangkancunzhangchuang cunmin","fanzhitiaojian","shengwuxiaoguo","shengwuzhuangbei",
+            "diaoluowucankao","youxianxianshixueliang lamium","shengwutoudingxuetiao xueliang 血量 hp",
+            "chengshugaoliang","shengzhangtiaojian","gengdishuifen","gufentishi","fengchaocaishou","fujinzuowutongji",
+            "bikaichangyongjiemian","shuzihuandong","jindutiaohuandong","bianhuageshanguang","zidongtiaotoumingdu","anzhucaikanxiangqing",
+            "fenleibuju","zidingyidonghuashijian","zidingyishezhikuaijiehuifu","zhinengshuaxin","fuyongtubiao","dizhenlvjiandongxiao",
+            "lianjizengliangtongbu","gongxianggonggongrongqiduqu","qiehuanshijieqinghuancun","changshixingnengjiance","yichanglengque"
+        };
+        static_assert(std::size(roman)==std::size(functions));
+        auto has=[&](std::string_view s){
+            return loc::contains(s,query) || loc::contains(loc::word(s,lang),query) ||
+                   loc::contains(loc::word(s,loc::Lang::English),query);
+        };
+        for(int g=0;g<7;++g){
+            bool all=has(groups[g]);
+            for(int i=start[g];i<start[g+1];++i)
+                if(all || has(functions[i]) || loc::contains(roman[i],query) || (i>=17 && i<=23 && query=="村民"))results[matches++]=i;
+        }
+    }
+    template<class F> void visible(F emit)const{
+        if(choosingGroup)return;
+        if(query.empty()){
+            if(page<7)for(int i=start[page];i<start[page+1];++i)emit(i,option(i-start[page],page));
+        }else{
+            int first=resultPage*perPage;
+            for(int i=0;i<perPage && first+i<matches;++i)emit(results[first+i],option(i,0));
+        }
+    }
+    bool editSearch(int key,loc::Lang lang){
+        if(key==27 && (typing || choosingGroup || !query.empty())){endSearch();return true;}
+        if(!typing)return false;
+        if(key==13){typing=false;return true;}
+        if(key==8 && !query.empty()){
+            size_t cut=query.size()-1;
+            while(cut && (uint8_t(query[cut])&0xc0)==0x80)--cut;
+            query.resize(cut);
+        }else if(key==46)query.clear();
+        else if((key>='A' && key<='Z') || (key>='0' && key<='9') || key==32 || key==189){
+            char c=key==189?'-':char(key);search({&c,1},lang);return true;
+        }else return true;
+        search({},lang);return true;
+    }
+    // A child page reachable from both Display and the Villages & mobs group.
+    static constexpr int barsTab=7;
+    int barsParent=0;
+    static constexpr Rect barsEntry{205,122,187,20},barsShortcut{205,196,187,17};
+    static constexpr Rect barsSwitch{12,60,187,21},avoidSwitch{205,60,187,21};
+    static constexpr Rect displayMode(int i){return {12.f+i*128,87,124,20};}
+    static constexpr Rect tweak(int i){
+        return i==3?Rect{205,134,187,21}:Rect{12,114.f+i*31,187,21};
+    }
+    static constexpr int low[]={8,4,50,50},high[]={64,128,200,100},step[]={1,4,5,1};
+    static int& parameter(extra::Tools& t,int i){
+        return i==0?t.barRange:i==1?t.barLimit:i==2?t.barScale:t.fullPercent;
+    }
+    static void nudge(extra::Tools& t,int i,int d){
+        auto& v=parameter(t,i);
+        v=std::clamp(v+d*step[i],low[i],high[i]);
+    }
+    bool onGroup(int id)const{return tab==toolsTab && !choosingGroup && query.empty() && page==id;}
+    int tweakAt(Pointer p)const{
+        if(onGroup(0) && tweak(3).hit(p))return 3;
+        if(tab==barsTab)for(int i=0;i<3;++i)if(tweak(i).hit(p))return i;
+        return -1;
+    }
     static Rect option(int i,int page){
         // Seven village settings on the left, six mob settings on the right.
         if(page==3)return {i<7?12.f:205.f,82.f+(i<7?i:i-7)*19,187,17};
@@ -427,7 +543,9 @@ struct AdvancedPage {
     Clock::time_point slotDue{};
     static constexpr Rect slot(int i){return {12.f+193*(i%2),85.f+45*(i/2),187,40};}
     static constexpr Rect pencil(int i){auto b=slot(i);return {b.x+155,b.y+6,26,28};}
-    void resetSlots(){pendingSlot=overwrite=-1;slotDue={};message.clear();}
+    static constexpr Rect trash(int i){auto b=slot(i);return {b.x+126,b.y+6,25,28};}
+    bool deleting=false;
+    void resetSlots(){deleting=false;pendingSlot=overwrite=-1;slotDue={};message.clear();}
     static constexpr unsigned paints[]={0xffffff,0x1e2025,0x8cf069,0x43e7ff,0x58aaff,0xffc94d,0xff6d5a,0xea93ff};
     // The camera HUD is a child, never an independent top-level tab.
     static constexpr int hudTab=1,flightTab=3,effectsTab=4,colorTab=6;
@@ -436,10 +554,10 @@ struct AdvancedPage {
     static constexpr Rect resetColors{12,217,91,20};
     static constexpr int mainTabs[]={0,flightTab,effectsTab,2};
     static constexpr Rect cameraHUD{12,217,92,20};
-    void backOne(){resetSlots();if(tab==hudTab)tab=flightTab;else if(tab==colorTab)tab=effectsTab;else active=false;}
+    void backOne(){resetSlots();if(tab==barsTab)tab=barsParent;else if(tab==hudTab)tab=flightTab;else if(tab==colorTab)tab=effectsTab;else{endSearch();active=false;}}
     static constexpr unsigned links[]={0x3897ff,0x43d6ff,0x3dff70,0xffdf15,0xffab12,0xff4f4f,0xee85ff,0x9f89ff,0xffffff,0x292933,0xffcb70,0xffad45};
     static constexpr Rect tracking{12,61,187,20},linkKey{135,185,118,20},linkClear{257,185,44,20};
-    static Rect stroke(int i){return {291.f+i*36,61,33,20};}
+    static Rect stroke(int i){return {291.f+i*27,61,24,20};}
     static Rect colorRow(int row){return {12,58.f+row*22,129,19};}
     static Rect swatch(int row,int i){return {145.f+i*20.75f,colorRow(row).y,18.75f,19};}
     static Rect transition(int i){return {208.f+94*(i-1),148,90,22};}

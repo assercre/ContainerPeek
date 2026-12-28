@@ -28,11 +28,15 @@ def source():
     bridge += segment("if(held.sample &&", "std::optional<Preview> noCargo;")
     support = segment("Block const* below=nullptr;", "bool measureAlt=cursor")
     draw = segment("auto features=hud.draw(", "if(measureAlt){")
-    return code + HARNESS.replace("// BRIDGE", bridge).replace("// SUPPORT", support).replace("// DRAW", draw)
+    reject = segment("auto rejectInventory=", "auto view=display.view(received);")
+    retired = segment("auto retired=[&]", "if(!actor && !region.getChunkAt")
+    return (code + HARNESS.replace("// BRIDGE", bridge).replace("// SUPPORT", support)
+            .replace("// DRAW", draw).replace("// REJECT", reject).replace("// RETIRED", retired))
 
 
 HARNESS = r"""
 #include "LastSeen.h"
+#include <mutex>
 using namespace peek;
 using namespace std::chrono_literals;
 struct BlockPos { int x,y,z; };
@@ -63,11 +67,48 @@ bool liveSlots(World const& r,Preview const& v,Block const& b){
 }
 
 int main(){
+    {
+        // Exercise the actual render-side discard path, including a packet
+        // arriving between taking a shared snapshot and validating the block.
+        World region;region.box.id="minecraft:chest";
+        Hud hud;PanelMotion motion;ContainerBinding binding;ChestLatency chestLatency;
+        struct {bool view=false;} pin;
+        struct {bool active()const{return true;}} stream;
+        std::mutex mutex;
+        bool renewStream=false,historical=false,displayed=false;
+        std::optional<int> merged,display,synced,pointer;
+        Target t{0,3,64,0},mate{0,4,64,0};
+        Preview pair{t,false,std::vector<Slot>(54)};pair.mate=mate;
+        auto source=std::make_shared<Preview const>(pair);
+        auto replacement=std::make_shared<Preview const>(t,false,std::vector<Slot>(27));
+        for(int trial=0;trial!=5;++trial){
+            auto now=Clock::time_point{}+1s+trial*100ms;
+            region.attached=trial==3;
+            auto received=source,latest=trial==2?replacement:source;
+            renewStream=false;merged=display=synced=pointer=1;
+            motion.shown.w=150;hud.hold.sample=source;
+            // REJECT
+            if(trial==3){
+                assert(received && latest && binding.source.lock()==source);
+                auto view=received.get();
+                // RETIRED
+                region.attached=false;
+                retired();
+            }else assert(!received);
+            assert(!hud.hold.sample && !motion.shown.w && !pointer && !merged && !display && !synced);
+            assert(binding.source.expired());
+            assert(trial==2?latest==replacement:!latest);
+            assert(renewStream==(trial==0 || trial==3 || trial==4));
+        }
+        std::cout<<"PASS: first-packet reject, retry limit, racing replacement and late detach\n";
+    }
     int frames=0,chestCycles=0,transfers=0;
     for(int speed:{1,2,0})for(bool header:{true,false})for(bool disc:{false,true})
     for(bool local:{true,false})for(bool air:{false,true}){
         Hud hud;
         PanelMotion motion;
+        ChestLatency chestLatency;
+        bool fromServer=false;
         PlanCache plans;
         Layout layout;
         layout.transition=speed;layout.showHeader=header;
@@ -82,12 +123,13 @@ int main(){
         if(disc)box.slots[0]={"minecraft:music_disc_cat",1};
         MinecraftUIRenderContext ui;
         auto origin=Clock::time_point{}+1s;
-        auto paint=[&](int ms,Target t,Preview const* view,bool seam=false){
+        auto paint=[&](int ms,Target t,Preview const* view,bool seam=false,bool miss=false){
             ++frames;
             ui={};stamps.clear();
             auto now=origin+std::chrono::milliseconds(ms);
             Sight sight{0,t};
             if(seam)sight=sightLine(0,{},Point{4.,64.5,-2.},Point{0,0,1},5.);
+            if(miss)sight=sightLine(0,{},Point{5.,64.5,-2.},Point{0,0,1},5.);
             auto direct=sight.direct;
             float w=440,h=300;
             auto& held=hud.hold;
@@ -170,8 +212,8 @@ int main(){
                 before=ui.panelBounds;
                 motion.customized=air;
                 motion.durations[2]=0;
-                for(int dt:{5,25,60,100,158,199}){
-                    paint(ms+225+dt,dt==25?far:other,dt==60?&partial:nullptr,dt==100);
+                for(int dt:{5,25,60,100,115,158,175,199}){
+                    paint(ms+225+dt,dt==25?far:other,dt==60?&partial:nullptr,dt==100,dt==115 || dt==175);
                     assert(!hud.hold.sample && hud.hold.transfer.first);
                     assert(stamps.empty() && ui.lines.empty() && samePanel());
                     assert(motion.seen==origin+std::chrono::milliseconds(ms+225));
@@ -218,7 +260,8 @@ int main(){
     }
     assert(chestCycles==1152);
     assert(transfers==864);
-    std::cout<<"PASS: "<<transfers<<" double-chest transfers, 5184 skeletons, no outgoing items, half/seam, timeout and removal\n";
+    std::cout<<"PASS: "<<transfers<<" double-chest transfers, "<<transfers*8
+             <<" skeletons, no outgoing items, half/seam, ray misses, timeout and removal\n";
     std::cout<<"PASS: "<<chestCycles<<" empty double chest re-aim, detach and single chest HUD cycles\n";
     std::cout<<"PASS: "<<frames<<" total HUD frames including note and jukebox, delayed empty/filled slot, "
              <<"local/owner note, support icon, transitions and expiry\n";

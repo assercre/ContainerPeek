@@ -25,6 +25,28 @@ int main(){
         if(!i)assert(text[0]=="已补货" && text[2]=="暂无补货记录");
     }
     std::cout<<"PASS: five-language resupply states, legacy unknown quota removed\n";
+    for(int language=0;language<5;++language){
+        Layout l;l.language=loc::Lang(language);l.tools.flags|=extra::bit(21);
+        Preview p{forEntity(0,12)};
+        p.resident.emplace().job=5;
+        p.extra.add(21,"基础报价 · 剩余次数");
+        p.extra.add(25,"床 ΔX+1 Y0 Z0 · 1m");
+        p.extra.add(22,"村庄中心 2 63 3");
+        extra::Dashboard d;int requested=0;
+        auto sample=[&](bool remoteOnly){
+            d.update(p,l,Clock::now(),false,requested,false,false,{},remoteOnly);
+        };
+        sample(true);
+        assert((d.sections==std::vector<uint8_t>{1,2,3,4}) && d.icons[2]==38);
+        auto missing=d.lines[2];
+        assert((missing=="补货状态未同步")==!language);
+        sample(false);assert((d.sections==std::vector<uint8_t>{1,2,4}));
+        p.resident->job=0;sample(true);assert(d.lines.size()==3);
+        p.resident->job=5;p.extra.add(20,"已补货");sample(true);
+        assert(d.lines.size()==4 && d.lines[2]!=missing);
+        l.tools.flip(20);sample(true);assert(d.lines.size()==3);
+    }
+    std::cout<<"PASS: village summary and work grouped before trades, unsynced status only for eligible local-only views\n";
     int samples=0,allAtOnce=0;
     for(float w:{165.f,320.f,480.f,638.f,920.f})
     for(float h:{100.f,200.f,333.f,540.f})

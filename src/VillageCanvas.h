@@ -1,5 +1,6 @@
 #pragma once
 #include "VillageStroke.h"
+#include "VillageBatch.h"
 
 namespace peek::camera {
 // Filled HUD geometry is drawn after the depth pass. No world shader, depth
@@ -11,6 +12,11 @@ struct VillageCanvas {
     float w,h,focal,pixel,alpha;
     unsigned marks=0;
     bool lightFrames=false;
+    bool batched=false;
+    static constexpr unsigned residentMark=1u,siteMark=2u;
+#if defined(LL_PLAT_C) || defined(PEEK_VILLAGE_BATCH_TEST)
+    VillageBatch* batch=nullptr;
+#endif
 
     static VillageCanvas create(MinecraftUIRenderContext& ui,Sight const& sight,
                                 float w,float h,float pixel,Rendered const& shot){
@@ -38,7 +44,7 @@ struct VillageCanvas {
     // A horizontal or vertical edge takes one fill. For sloped edges, clip
     // to the viewport first, then rasterise across the shorter dimension.
     // The budget is independent of world distance and near-plane crossings.
-    void quad(Vec3 const* v,unsigned tint,bool smooth=true){
+    void quad(Vec3 const* v,unsigned tint,bool smooth,unsigned role){
         float x[4],y[4];
         for(int i=0;i<4;++i){
             float z=mesh.dot(v[i],mesh.forward);
@@ -59,16 +65,31 @@ struct VillageCanvas {
             return begin<end;
         };
         if(!clip(x0,dx,w) || !clip(y0,dy,h))return;
+        auto outside=[](float const* a,float limit){
+            auto limits=std::minmax_element(a,a+4);
+            return *limits.second<=0 || *limits.first>=limit;
+        };
+        if(outside(x,w) || outside(y,h))return;
+#if defined(LL_PLAT_C) || defined(PEEK_VILLAGE_BATCH_TEST)
+        if(batch){
+            batch->ribbon(x,y,begin,end,tint,pixel,smooth);
+            marks|=role;
+            return;
+        }
+#endif
         float span=std::min(std::abs(dx),std::abs(dy))*(end-begin);
-        // A thick stroke covers adjacent scan lines. Batch those lines into
-        // runs, keeping thin tips at pixel resolution. Trim the minor axis
-        // so grouping doesn't inflate the user's chosen line width.
+        // A rotated ribbon projects to less than its nominal width. Group
+        // by the actual stroke width instead so a 45° line doesn't cost
+        // 40% more calls than a shallow one. Keep tapering tips precise.
         bool flat=std::abs(dx)>=std::abs(dy);
-        float const* minor=flat?y:x;
-        float thickness=std::min(std::abs(minor[1]-minor[0]),std::abs(minor[2]-minor[3]));
-        float stride=std::clamp(thickness*.70f,pixel,2.5f*pixel);
+        float ex=std::min(std::abs(x[1]-x[0]),std::abs(x[2]-x[3]));
+        float ey=std::min(std::abs(y[1]-y[0]),std::abs(y[2]-y[3]));
+        float thickness=std::sqrt(ex*ex+ey*ey);
+        float stride=std::clamp(thickness*.94f,pixel,3.f*pixel);
         int steps=int(std::clamp(std::ceil(span/stride-.01f),1.f,128.f));
-        float trim=.5f*std::max(0.f,std::min(span/steps,stride)-pixel);
+        // Avoid inflating a batched strip while retaining a continuous
+        // opaque core. Apply the trim along the minor axis only.
+        float trim=.5f*std::min(.65f*(flat?ey:ex),std::max(0.f,std::min(span/steps,stride)-pixel));
         float tx=flat?0.f:trim,ty=flat?trim:0.f;
         auto edge=[](float const* v,float t){
             auto a=v[0]+(v[3]-v[0])*t,b=v[1]+(v[2]-v[1])*t;
@@ -79,18 +100,19 @@ struct VillageCanvas {
         // Split a diagonal into a solid centre and a partial-coverage edge.
         // Inset along the normal, never past the centreline. Exact horizontal
         // and vertical edges retain their single crisp fill and pixel width.
-        float length=std::hypot(dx,dy);
-        float nx=length>0.f?std::abs(dy)/length:0.f;
-        float ny=length>0.f?std::abs(dx)/length:0.f;
-        float feather=smooth && span>.05f*pixel?.5f*pixel:0.f;
-        float fx=std::min(feather*nx,.49f*std::min(std::abs(x[0]-x[1]),std::abs(x[2]-x[3])));
-        float fy=std::min(feather*ny,.49f*std::min(std::abs(y[0]-y[1]),std::abs(y[2]-y[3])));
+        float fx=0,fy=0;
+        if(smooth && span>.5f*pixel){
+            float feather=.5f*pixel/std::sqrt(dx*dx+dy*dy);
+            float inset=thickness<1.54f*pixel?.25f:.49f;
+            fx=std::min(feather*std::abs(dy),inset*(ex-2.f*tx));
+            fy=std::min(feather*std::abs(dx),inset*(ey-2.f*ty));
+        }
         auto fill=[&](float left,float right,float top,float bottom,float opacity){
             left=std::max(0.f,left);right=std::min(w,right);
             top=std::max(0.f,top);bottom=std::min(h,bottom);
             if(right<=left || bottom<=top)return;
             ui.fillRectangle(RectangleArea{left,right,top,bottom},color,opacity);
-            marks|=tint==0x3897ff?1u:2u;
+            marks|=role;
         };
         for(int j=1;j<=steps;++j){
             float t=begin+(end-begin)*j/steps;
@@ -104,8 +126,8 @@ struct VillageCanvas {
     }
     // Use the actual number of visible box vertices after near-plane clipping.
     // A link and its arrow always retain antialiasing, including on slow frames.
-    void submit(unsigned tint,unsigned boxVertices=0){
-        for(unsigned i=0;i+3<mesh.count;i+=4)quad(mesh.vertices.data()+i,tint,!lightFrames || i>=boxVertices);
+    void submit(unsigned tint,unsigned boxVertices=0,unsigned role=siteMark){
+        for(unsigned i=0;i+3<mesh.count;i+=4)quad(mesh.vertices.data()+i,tint,!lightFrames || i>=boxVertices,role);
         mesh.count=0;
     }
     // A screen-facing crown sits above the resolved pillow, independent of its
@@ -130,6 +152,12 @@ struct VillageCanvas {
         float y=pixel*std::floor((top-11.f*unit-2.f*pixel)/pixel);
         if(!(top<h && left>=0 && left+13*unit<=w && y>=0 && y+9*unit<=h))return;
         auto patch=[&](int a,int b,int width,int height,unsigned tint){
+#if defined(LL_PLAT_C) || defined(PEEK_VILLAGE_BATCH_TEST)
+            if(batch){
+                batch->rectangle(left+a*unit,left+(a+width)*unit,y+b*unit,y+(b+height)*unit,tint);
+                return;
+            }
+#endif
             ui.fillRectangle(RectangleArea{left+a*unit,left+(a+width)*unit,y+b*unit,y+(b+height)*unit},
                              mce::Color(tint),1.f);
         };
@@ -141,9 +169,18 @@ struct VillageCanvas {
         patch(6,1,1,2,crownLight);patch(5,3,3,2,crownGold);
         patch(2,4,2,1,crownGold);patch(9,4,2,1,crownGold);
         patch(2,5,9,1,crownGold);patch(2,7,9,1,crownLight);
-        marks|=2u;
+        marks|=siteMark;
     }
     void flush(){
+#if defined(LL_PLAT_C) || defined(PEEK_VILLAGE_BATCH_TEST)
+        if(batch){
+            auto* draw=batch;
+            batch=nullptr;
+            draw->flush();
+            batched=draw->count>0;
+            return;
+        }
+#endif
         if(marks)ui.flushImages(mce::Color{1,1,1,1},1.f,HashedString{"ui_fillColor"});
     }
 };

@@ -66,10 +66,59 @@ struct RectangleArea {float x0,x1,y0,y1;bool operator==(RectangleArea const&)con
 struct HashedString{std::string text;};
 namespace mce {
 struct Color{
-    unsigned tint=0;
-    Color(unsigned c):tint(c){}
+    unsigned tint=0;float r=0,g=0,b=0;
+    Color(unsigned c):tint(c),r(((c>>16)&255)/255.f),g(((c>>8)&255)/255.f),b((c&255)/255.f){}
     Color(float,float,float,float){}
 };
+enum class PrimitiveMode {QuadList};
+struct RenderMaterialGroup {static int common(){return 0;}};
+struct MaterialPtr {
+    static inline bool available=false;
+    bool mRenderMaterialInfoPtr=available;
+    MaterialPtr(int,HashedString s){assert(s.text=="ui_fill_gradient");}
+};
+}
+#define PEEK_VILLAGE_BATCH_TEST
+struct Tessellator {
+    struct Vertex{float x,y,opacity;unsigned color;};
+    std::vector<Vertex> data;
+    unsigned tint{},capacity{};float alpha{};
+    int mBufferResourceService{};
+    Tessellator(int=0){}
+    void begin(int,mce::PrimitiveMode,int n,bool){capacity=n;}
+    void color(float r,float g,float b,float a){
+        tint=(unsigned(std::round(r*255))<<16)|(unsigned(std::round(g*255))<<8)|unsigned(std::round(b*255));
+        alpha=a;
+    }
+    void vertex(float x,float y,float z){
+        assert(data.size()<capacity && z==0 && std::isfinite(x+y) && alpha>=0 && alpha<=1);
+        data.push_back({x,y,alpha,tint});
+    }
+};
+struct Projection {
+    struct Matrix{float values[4][4]{};float (*_m)[4][4]=&values;};
+    Matrix matrix;Projection* stack=this;
+    bool enabled=true;
+    Projection(){matrix.values[3][3]=1;}
+    bool empty(){return !enabled;}
+    Matrix& top(){return matrix;}
+};
+struct ScreenContext{
+    Tessellator tessellator;
+    Projection projection;
+    struct {Projection* projectionMatrixStack;} camera{&projection};
+    int currentShaderColor=0;
+    unsigned batches=0;
+    std::vector<Tessellator::Vertex> data;
+};
+struct WhiteInk {int& state;explicit WhiteInk(int& i):state(i){assert(!i);i=1;}~WhiteInk(){state=0;}};
+struct OffscreenCaptureDescription{};
+namespace MeshHelpers {
+    void renderMeshImmediately(ScreenContext& s,Tessellator& t,mce::MaterialPtr&,OffscreenCaptureDescription){
+        assert(!t.data.empty() && t.data.size()%4==0 && s.currentShaderColor==1);
+        ++s.batches;
+        s.data=std::move(t.data);
+    }
 }
 std::map<unsigned,std::vector<RectangleArea>> draws;
 std::vector<RectangleArea> fringe;
@@ -77,6 +126,7 @@ struct MinecraftUIRenderContext {
     IClientInstance& mClient;
     float w=960,h=540;
     unsigned flushes=0;
+    ScreenContext mScreenContext;
     void fillRectangle(RectangleArea b,mce::Color c,float a){
         assert(a>0.f && a<=1.f && b.x0>=0 && b.x0<b.x1 && b.x1<=w && b.y0>=0 && b.y0<b.y1 && b.y1<=h);
         if(a<1.f){fringe.push_back(b);return;}
@@ -231,7 +281,7 @@ int main(){
                 f.show(client,actor,109,style1,{station,rank==1?pillow:ordinary},false,rank);
                 auto canvas=VillageCanvas::create(ui,ray,ui.w,ui.h,pixel,shot);
                 canvas.lightFrames=reduced;
-                assert(f.current.width==std::max(2,width));
+                assert(f.current.width==width);
                 draws.clear();fringe.clear();ui.flushes=0;
                 std::optional<Target> painted;
                 villageLine(canvas,f.current,region,&client.p.a,nullptr,&painted);
@@ -247,13 +297,15 @@ int main(){
                 assert(crown==(rank==1) && chief==(rank==1 || allow) && other==(rank!=1));
             }
         }
-        std::cout<<"PASS: 192 draws across 3 widths + legacy ID, adjacent orange centre hidden, V1 crown preserved, V2/V3 separate opt-in chief bed, own links unaffected\n";
+        std::cout<<"PASS: 192 draws across 4 widths, adjacent orange centre hidden, V1 crown preserved, V2/V3 separate opt-in chief bed, own links unaffected\n";
     }
     std::cout<<"HUD frames "<<frames<<" solid fills "<<rectangles<<" peak solids "<<worst
              <<" edge fills "<<edges<<" peak combined "<<peakTotal<<"\n";
     // Separate the opaque geometry budget from the optional extra edge pass.
-    assert(rectangles<34000 && worst<760);
-    assert(edges>0 && edges<34000 && peakTotal<1400);
+    // Previous default-width run had 62,424 total fills, peak 1,160.
+    // Budget the same 96 camera/target samples, including the AA pass.
+    assert(rectangles<28000 && worst<540);
+    assert(edges>0 && edges<26000 && peakTotal<1000 && rectangles+edges<53000);
     {
         SiteFrame f;
         f.show(client,actor,109,style,{station,pillow},false,1);
@@ -376,12 +428,12 @@ int main(){
         }
     }
     // Exact horizontal/vertical strokes are already crisp. Check the actual
-    // three settings at fractional scales and verify that they stay distinct.
+    // four settings at fractional scales and verify that they stay distinct.
     for(float scale:{1.f,.5f,.333333f,.25f}){
         LinkWeight prev{};
-        assert(linkWeight(1).line==linkWeight(2).line && linkWeight(1).frame==linkWeight(2).frame);
+        assert(linkWeight(1).line==1.f && linkWeight(1).frame==1.25f && linkWeight(1).person==1.5f);
         assert(linkWeight(2).line==1.55f && linkWeight(3).line==2.75f && linkWeight(4).line==3.75f);
-        for(int level=2;level<=4;++level){
+        for(int level=1;level<=4;++level){
             auto weight=linkWeight(level);
             assert(weight.person>prev.person && weight.frame>prev.frame && weight.line>prev.line);
             prev=weight;
@@ -398,7 +450,7 @@ int main(){
             }
         }
     }
-    std::cout<<"PASS: 72 axis-aligned width and single-fill checks at four scales\n";
+    std::cout<<"PASS: 96 axis-aligned width and single-fill checks at four scales\n";
     // Thick-stroke batching must not punch gaps along any slope. Sample
     // sub-pixel centre points on each projected segment at every UI scale.
     for(float scale:{1.f,.5f,.333333f,.25f})for(int px=1;px<=4;px++)for(int i=0;i<48;++i){
@@ -426,6 +478,83 @@ int main(){
         }
     }
     std::cout<<"PASS: continuous opaque core and bounded antialiasing on 768 combinations of thickness, slope and scale\n";
+    {
+        auto& screen=ui.mScreenContext;
+        auto check=[&](Layout const& l,bool useMesh,unsigned roles,float pixel,bool slow=false){
+            draws.clear();fringe.clear();ui.flushes=screen.batches=0;screen.data.clear();
+            auto canvas=VillageCanvas::create(ui,ray,ui.w,ui.h,pixel,{});
+            canvas.lightFrames=slow;
+            SiteFrame f;
+            if(roles==1)f.show(client,actor,109,l);
+            if(roles==2)f.show(client,pillow,0,l,{},true,0);
+            if(roles==3)f.show(client,actor,109,l,{station,pillow},false,1);
+            region.chunks=region.reads=0;
+            villageLine(canvas,f.current,region,roles==2?nullptr:&client.p.a);
+            assert(canvas.marks==roles && canvas.batched==useMesh && !canvas.batch);
+            assert(region.reads==roles-1 && region.chunks==roles-1);
+            assert(!screen.currentShaderColor && screen.batches==unsigned(useMesh));
+            if(!useMesh){
+                assert(ui.flushes==1 && !draws.empty() && screen.data.empty());
+                return size()+fringe.size();
+            }
+            assert(draws.empty() && fringe.empty() && ui.flushes==0);
+            assert(!screen.data.empty() && screen.data.size()<=VillageBatch::capacity);
+            std::map<unsigned,int> colors;
+            for(auto const& v:screen.data)++colors[v.color];
+            if(roles==3){
+                assert(colors.contains(l.chiefColor) && colors.contains(l.chiefBedColor) && colors.contains(l.jobColor));
+                assert(colors.contains(VillageCanvas::crownGold) && colors.contains(VillageCanvas::crownLight));
+            }
+            return screen.data.size()/4;
+        };
+        Layout custom;
+        custom.chiefColor=0x43d6ff;custom.residentColor=0x3dff70;custom.chiefBedColor=0xff4f4f;
+        custom.jobColor=0xee85ff;custom.villageColor=0x3897ff; // Default blue now belongs to a site.
+        for(int level:{1,2,3,4}){
+            custom.villageWidth=level;
+            size_t fills=0,native=0,maximum=0;
+            for(float scale:{1.f,.5f,1.f/3,.25f})for(bool slow:{false,true}){
+                for(unsigned roles:{1,2,3}){
+                    mce::MaterialPtr::available=false;
+                    auto fallback=check(custom,false,roles,scale,slow);
+                    mce::MaterialPtr::available=true;
+                    auto quads=check(custom,true,roles,scale,slow);
+                    if(roles==3){fills+=fallback;native+=quads;maximum=std::max(maximum,quads);}
+                }
+            }
+            assert(native<fills && maximum<=139);
+            std::cout<<"HUD tier "<<level<<", 8 full selections: "<<fills<<" rectangle calls -> 8 mesh submissions, "
+                     <<native<<" total quads, peak "<<maximum<<"\n";
+        }
+        screen.projection.enabled=false;check(custom,false,3,.5f);screen.projection.enabled=true;
+        screen.projection.matrix.values[2][3]=1;check(custom,false,3,.5f);screen.projection.matrix.values[2][3]=0;
+        // Test the true mesh path independently of the rectangle fallback.
+        for(float scale:{1.f,.5f,1.f/3,.25f})for(int level:{1,2,3,4})for(int i=0;i<48;++i){
+            auto canvas=VillageCanvas::create(ui,ray,ui.w,ui.h,scale,{});
+            VillageBatch batch(ui);canvas.batch=&batch;
+            float angle=i*.130899694f;
+            float x=std::cos(angle)*220/canvas.focal,y=std::sin(angle)*220/canvas.focal;
+            float width=linkWeight(level).line;
+            canvas.mesh.segment({-x,-y,-1},{x*5,y*5,-5},width);
+            canvas.submit(0x8080aa);canvas.flush();
+            assert(canvas.batched && screen.data.size()==12 && batch.count==12);
+            auto const& verts=screen.data;
+            auto length=[&](int i,int j){
+                return std::hypot(verts[i].x-verts[j].x,verts[i].y-verts[j].y)/scale;
+            };
+            // Solid core plus half of each linear fringe is the requested width.
+            float core=length(0,1),fringeA=length(4,5),fringeB=length(8,9);
+            assert(core>.497f && std::abs(core+(fringeA+fringeB)*.5f-width)<.003f);
+            for(int n=0;n<12;n+=4){
+                auto a=verts[n],b=verts[n+1],c=verts[n+2],d=verts[n+3];
+                assert(a.opacity==d.opacity && b.opacity==c.opacity);
+                assert(a.opacity+b.opacity==(n==0?2.f:1.f));
+                assert((b.x-a.x)*(d.y-a.y)-(b.y-a.y)*(d.x-a.x)<0);
+            }
+        }
+        mce::MaterialPtr::available=false;
+        std::cout<<"PASS: 768 mesh widths and winding checks, 96 live selections, custom RGB classification and fallback\n";
+    }
     std::cout<<"PASS: continuous pillow hit, 540 steady frames, motion off/fast/soft, V1 transfer, POI loss, projected growth and block lookup budget\n";
     for(int entry=0;entry<3;++entry){
         clearSite();render();assert(draws.empty());

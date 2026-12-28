@@ -105,6 +105,10 @@ inline void villageLine(VillageCanvas& canvas,SiteSelection const& sample,
        int(a->getDimensionId())!=t.dim || !village::villager(types::base(a->getTypeName()))))a=nullptr;
     if(!a && entityTarget(t)){if(motion)*motion={};return;}
     if(motion && !a)motion->resident.active=false;
+#if defined(LL_PLAT_C) || defined(PEEK_VILLAGE_BATCH_TEST)
+    VillageBatch batch(canvas.ui);
+    if(batch.vertices)canvas.batch=&batch;
+#endif
     auto& mesh=canvas.mesh;
     auto const& eye=canvas.eye;
     auto relative=[&](Vec3 const& p,float gap){
@@ -163,7 +167,7 @@ inline void villageLine(VillageCanvas& canvas,SiteSelection const& sample,
     if(a){
         float progress=motion?motion->resident.reveal(sample,forEntity(t.dim,sample.runtime)):1.f;
         mesh.box(lo,hi,weight.person*(1.f+.18f*(1.f-progress)));
-        canvas.submit(sample.person,mesh.count);
+        canvas.submit(sample.person,mesh.count,VillageCanvas::residentMark);
     }
     if(drawCrown)canvas.crown(crownLo,crownHi);
     canvas.flush();

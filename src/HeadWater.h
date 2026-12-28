@@ -16,12 +16,24 @@ inline bool wetHead(auto const& mob,auto& region){
        eye.y<region.getMinHeight() || eye.y>=region.getMaxHeight())return false;
     BlockPos pos{int(std::floor(eye.x)),int(std::floor(eye.y)),int(std::floor(eye.z))};
     if(!region.getChunkAt(pos))return false;
-    auto isWater=[](std::string_view id){return id=="water" || id=="flowing_water" || id=="bubble_column";};
+    auto waterAtEye=[&](auto const& fluid){
+        auto id=types::base(fluid.getTypeName());
+        if(id=="bubble_column")return true;
+        if(id!="water" && id!="flowing_water")return false;
+        // Only rule out eyes clearly above a shallow flow. Source and
+        // falling water, as well as packs without depth data, still rely
+        // on the game's immersion/timer state. Never read the tile above.
+        auto states=blockStates(fluid);
+        int depth=states?tagNumber(*states,"liquid_depth",-1):-1;
+        return depth<1 || depth>7 || (eye.y-pos.y)*8.f<8-depth;
+    };
     auto const& block=region.getBlock(pos);
     auto id=types::base(block.getTypeName());
-    if(isWater(id))return true;
+    if(id=="water" || id=="flowing_water" || id=="bubble_column")return waterAtEye(block);
     // Bedrock stores a waterlogged block's actual fluid in a separate layer.
-    if(!isWater(types::base(region.getLiquidBlock(pos).getTypeName())))return false;
+    if(!waterAtEye(region.getLiquidBlock(pos)))return false;
+    if(id.starts_with("double_stone_block_slab") || id.ends_with("_double_slab") ||
+       id=="double_wooden_slab" || id=="double_slab" || id.ends_with("_slab_double"))return false;
     if(id.ends_with("_slab") || id=="stone_block_slab" || id.starts_with("stone_block_slab")){
         if(auto states=blockStates(block)){
             auto half=tagText(*states,"minecraft:vertical_half",12);
@@ -29,6 +41,7 @@ inline bool wetHead(auto const& mob,auto& region){
             int top=half=="top"?1:half=="bottom"?0:tagNumber(*states,"top_slot_bit",-1);
             if(top==0 || top==1)return (eye.y-pos.y<.5f)==(top==1);
         }
+        return false; // With no half-state the eye may be inside the slab.
     }
     return true;
 }

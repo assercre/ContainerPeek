@@ -50,7 +50,24 @@ inline auto siteRow(Village const& town,Info& r,uint64_t key,Match match){
     return it;
 }
 inline std::optional<BlockPos> bedHead(BlockSource& region,BlockPos const& pos);
+// Beds placed in quick succession can leave two registered POIs, one
+// on each half. A live claim on the physical pillow wins. Use a foot's
+// owner only when the pillow has no owner, in both lookup directions.
+inline bool occupiedPillow(auto const& index,BlockPos const& pos){
+    auto it=index.find(pos);
+    return it!=index.end() && it->second && it->second->mType==POIType::Bed && it->second->mOwnerCount;
+}
+inline std::optional<BlockPos> claimedPillow(BlockSource& region,BlockPos const& pos,auto const& index){
+    auto head=bedHead(region,pos);
+    if(!head)return {};
+    if((head->x!=pos.x || head->y!=pos.y || head->z!=pos.z) && occupiedPillow(index,*head))return {};
+    return head;
+}
 inline void membership(Actor& a,BlockSource& region,Info& r,VillagerSites* sites){
+    // Resolve each sample from scratch even if the caller reuses its
+    // output buffers after a removal, transfer or world reload.
+    r.population=r.rank=r.claimed=0;
+    if(sites)*sites={};
     auto dweller=a.getEntityContext().tryGetComponent<DwellerComponent>();
     auto* manager=region.getDimension().mVillageManager.get();
     if(!manager || !dweller || !a.hasUniqueID())return;
@@ -73,12 +90,12 @@ inline void membership(Actor& a,BlockSource& region,Info& r,VillagerSites* sites
         auto pos=claim->mPosition.get();
         auto const& index=manager->mClusteredPOIs.get()[size_t(kind)];
         auto it=index.find(pos);
-        if(it==index.end() || it->second.get()!=claim.get() || !region.getChunkAt(pos))return {};
+        if(it==index.end() || it->second.get()!=claim.get())return {};
         if(kind==POIType::Bed){
-            auto head=bedHead(region,pos);
+            auto head=claimedPillow(region,pos,index);
             if(!head)return {};
             pos=*head;
-        }else if(!work(types::base(region.getBlock(pos).getTypeName())))return {};
+        }else if(!region.getChunkAt(pos) || !work(types::base(region.getBlock(pos).getTypeName())))return {};
         return Target{int(region.getDimensionId()),pos.x,pos.y,pos.z};
     };
     sites->job=resolve(POIType::Jobsite);
@@ -156,8 +173,9 @@ inline std::optional<Info> lookupSite(Level& level,BlockSource& region,BlockPos 
     auto anchor=isBed?bedHead(region,pos):std::optional<BlockPos>{pos};
     if(!anchor)return Info{State::Unavailable};
     auto it=sites.find(*anchor);
-    if(it==sites.end() && isBed){
-        if(auto other=otherHalf(region,*anchor,region.getBlock(*anchor)))it=sites.find(*other);
+    if(isBed && (it==sites.end() || !it->second || !it->second->mOwnerCount)){
+        if(auto other=otherHalf(region,*anchor,region.getBlock(*anchor));other && occupiedPillow(sites,*other))
+            it=sites.find(*other);
     }
     if(it==sites.end() || !it->second)return Info{State::Vacant};
     auto const& site=*it->second;

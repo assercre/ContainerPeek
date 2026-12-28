@@ -5,12 +5,40 @@
 namespace peek {
 // A confirmed second double chest may be visible before its inventory arrives.
 // Carry only the destination coordinates. Neither items nor world pointers live here.
+struct ChestLatency {
+    std::optional<Target> pending;
+    Clock::time_point since{};
+    Clock::time_point retryAt{};
+    int estimate=175;
+    // A first packet can already be obsolete. Ask for a fresh revision even
+    // without a bound snapshot, but never once per frame on an unloaded chunk.
+    bool retry(Clock::time_point now){
+        if(now<retryAt)return false;
+        retryAt=now+std::chrono::milliseconds(350);
+        return true;
+    }
+    // Only a different acquisition teaches the budget. Repeated renders and
+    // old responses cannot extend a live handoff or bring its slots back.
+    void observe(std::optional<Target> t,Preview const* ready,Clock::time_point now){
+        if(!t){pending.reset();return;}
+        if(ready && (ready->target==*t || ready->mate==t)){
+            if(ready->mate && ready->slots.size()==54 && pending && (ready->target==*pending || ready->mate==pending) &&
+               now>since && now-since<std::chrono::seconds(2)){
+                int ms=int(std::chrono::duration_cast<std::chrono::milliseconds>(now-since).count());
+                estimate=std::clamp((3*estimate+ms)/4,50,325);
+            }
+            pending.reset();
+        }else if(t!=pending){pending=t;since=now;}
+    }
+    int budget(bool server)const{return server?std::clamp(estimate*2,200,650):200;}
+};
 struct ChestHandoff {
     enum class Step { Normal, Waiting, Retire };
     std::optional<Target> first,second;
+    Clock::time_point lastHit{};
     template<class Lookup>
     Step update(Preview const* previous,PanelMotion const& motion,Clock::time_point now,
-                float w,float h,Sight const& sight,std::optional<Target> direct,Lookup&& lookup){
+                float w,float h,Sight const& sight,std::optional<Target> direct,Lookup&& lookup,int budgetMs=200){
         if(!first){
             if(!previous || previous->slots.size()!=54 || !previous->mate || !direct ||
                direct==previous->target || direct==previous->mate)return Step::Normal;
@@ -18,16 +46,21 @@ struct ChestHandoff {
         auto stop=[&]{*this={};return Step::Retire;};
         if(!motion.shown.w || motion.width!=w || motion.height!=h || !motion.lastBlock ||
            motion.lastBlock->dim!=sight.dim || now<motion.seen)return stop();
-        // A gap over the destination seam must not bring back the previous icons.
+        // A late, single-frame miss while crossing the new seam should not
+        // close and re-open the panel. The outer deadline still starts at
+        // the last actual inventory, never at the last ray hit.
+        if(now-motion.seen>=std::chrono::milliseconds(std::clamp(budgetMs,200,650)))return stop();
         if(!direct && (sight.direct || !first || !second ||
-           (!seamHit(sight,*first,*second) && now-motion.seen>=std::chrono::milliseconds(75))))return stop();
+           (!seamHit(sight,*first,*second) && now-lastHit>=std::chrono::milliseconds(75))))return stop();
         auto hit=direct?*direct:*first;
+        if(hit.dim!=sight.dim || entityTarget(hit))return stop();
         auto [chest,mate]=lookup(hit);
         if(!chest)return first?stop():Step::Normal;
-        // Use an acquisition deadline independent of the cosmetic close animation.
-        // Never renew it for another render, another half or a rapid sweep.
-        if(!mate || !pairDirection(hit,*mate) || now-motion.seen>=std::chrono::milliseconds(200))return stop();
-        if(first && (first==hit || second==hit) && first!=mate && second!=mate)return stop();
+        if(!mate || !pairDirection(hit,*mate))return stop();
+        // Either half may come first. One common half alone means the pair
+        // was rebuilt while waiting, not a seamless switch between boxes.
+        if(first && ((first==hit || second==hit)!=(first==mate || second==mate)))return stop();
+        if(direct || seamHit(sight,hit,*mate))lastHit=now;
         first=hit;second=mate;
         return Step::Waiting;
     }

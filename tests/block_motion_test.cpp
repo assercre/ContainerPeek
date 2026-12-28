@@ -2,6 +2,7 @@
 // ray misses and repeated transfers under the actual HUD layout and clock.
 #include "../src/Presentation.h"
 #include "../src/LastSeen.h"
+#include "../src/ChestHandoff.h"
 #include <cassert>
 #include <iostream>
 using namespace peek;
@@ -173,6 +174,53 @@ struct Rig {
 }
 
 int main(){
+    {
+        using Step=ChestHandoff::Step;
+        Target a{0,10,64,0},b{0,11,64,0},c{0,10,64,1},d{0,11,64,1};
+        Preview prev{a};prev.mate=b;prev.slots.resize(54);
+        Preview next{c};next.mate=d;next.slots.resize(54);
+        ChestLatency response;response.observe(c,nullptr,start);
+        assert(response.retry(start) && !response.retry(start+1ms) && !response.retry(start+349ms));
+        assert(response.retry(start+350ms));
+        response.observe(c,&next,start+460ms);
+        int window=response.budget(true);
+        assert(window>460 && response.budget(false)==200);
+        PanelMotion motion;motion.width=800;motion.height=500;motion.seen=start;
+        motion.shown.w=124;motion.lastBlock=a;
+        ChestHandoff transfer;Sight sight{};sight.dim=0;sight.direct=c;
+        auto sample=[&](int delay,bool valid){
+            return transfer.update(&prev,motion,start+1ms*delay,800,500,sight,c,
+              [&](Target){return std::pair{true,valid?std::optional<Target>{d}:std::nullopt};},window);
+        };
+        for(int n=0;n<1000;++n){
+            assert(sample(15,true)==Step::Waiting);
+            assert(sample(350,true)==Step::Waiting);
+            assert(sample(355,false)==Step::Retire);
+            assert(!transfer.first && !transfer.second);
+            assert(sample(10,true)==Step::Waiting);
+            assert(sample(window,true)==Step::Retire);
+        }
+        auto update=[&](int ms,std::optional<Target> hit,Target mate){
+            Sight ray{};ray.dim=0;ray.direct=hit;
+            return transfer.update(nullptr,motion,start+1ms*ms,800,500,ray,hit,
+                [&](Target){return std::pair{true,std::optional<Target>{mate}};},window);
+        };
+        assert(sample(220,true)==Step::Waiting);
+        assert(update(233,{},d)==Step::Waiting);
+        assert(update(239,d,c)==Step::Waiting);
+        assert(update(313,{},c)==Step::Waiting);
+        assert(update(314,{},c)==Step::Retire); // An empty ray must not renew itself.
+        assert(sample(5,true)==Step::Waiting);
+        assert(update(20,b,d)==Step::Retire); // New hit, old mate, pair was rebuilt.
+        assert(sample(5,true)==Step::Waiting);
+        assert(update(20,c,a)==Step::Retire); // Old hit, new mate.
+        assert(sample(5,true)==Step::Waiting);
+        assert(update(20,Target{1,10,64,1},Target{1,11,64,1})==Step::Retire);
+        assert(sample(5,true)==Step::Waiting);
+        assert(update(window-1,d,c)==Step::Waiting);
+        assert(update(window,{},c)==Step::Retire);
+        std::cout<<"PASS: adaptive remote handoff and 1000 detach/timeout cycles\n";
+    }
     std::vector<std::string_view> blocks;
     for(auto const& spec:types::all){
         if(spec.group>=types::Cargo || (spec.id.starts_with("mob_") && spec.group==types::Status) ||

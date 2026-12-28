@@ -49,8 +49,8 @@ inline bool pointOK(ExtraMark const& m){
     return m.id>=1 && m.id<=52 && m.x>=-31000000 && m.x<=31000000 &&
            m.z>=-31000000 && m.z<=31000000 && m.y>=-4096 && m.y<=4096 && m.rgb<=0xffffffu;
 }
-inline bool writeExtra(std::string& out,ExtraData const& x){
-    if(x.lines.size()>24 || x.marks.size()>32 || x.signal< -1 || x.signal>15)return false;
+inline bool writeExtra(std::string& out,ExtraData const& x,bool wide=false){
+    if(x.lines.size()>(wide?ExtraData::expandedRows:ExtraData::legacyRows) || x.marks.size()>32 || x.signal< -1 || x.signal>15)return false;
     put(out,x.signal+1);put(out,x.lines.size());put(out,x.marks.size());
     for(auto const& s:x.lines){
         if(s.id<1 || s.id>52 || !textOK(s.text))return false;
@@ -62,10 +62,11 @@ inline bool writeExtra(std::string& out,ExtraData const& x){
     }
     return true;
 }
-inline bool readExtra(Reader& r,ExtraData& x){
+inline bool readExtra(Reader& r,ExtraData& x,bool wide=false){
     x.signal=int(r.get())-1;
     unsigned n=unsigned(r.get()),m=unsigned(r.get());
-    if(!r.ok || x.signal>15 || n>24 || m>32)return false;
+    if(!r.ok || x.signal>15 || n>(wide?ExtraData::expandedRows:ExtraData::legacyRows) || m>32)return false;
+    x.wideDetails=wide && n>ExtraData::legacyRows;
     for(unsigned i=0;i<n;++i){
         int id=int(r.get());
         auto s=r.take(r.get());
@@ -120,7 +121,7 @@ inline std::string core(Preview const& p){return encode(p,true,true,true,true,tr
 inline void field(std::string& out,std::string_view data){put(out,data.size(),4);out+=data;}
 // For sparse updates send the new non-slot metadata followed by only the
 // changed indices (including clears). The existing codec validates both.
-inline std::string pack(Preview const& p,Preview const* baseline,uint32_t sequence,bool deep){
+inline std::string pack(Preview const& p,Preview const* baseline,uint32_t sequence,bool deep,bool wide=false){
     if(!sequence || p.slots.size()>maxSlots)return {};
     // New electrical blocks need no new meter or framing flag. Their
     // synchronized block state is read by the viewer, strength comes here.
@@ -163,7 +164,7 @@ inline std::string pack(Preview const& p,Preview const* baseline,uint32_t sequen
         field(out,encoded);
     }
     auto beforeExtra=out.size();
-    if(!writeExtra(out,p.extra)){
+    if(!writeExtra(out,p.extra,wide)){
         if(blank)return {};
         out.resize(beforeExtra);writeExtra(out,{});
     }
@@ -209,7 +210,7 @@ inline std::string pack(Preview const& p,Preview const* baseline,uint32_t sequen
 }
 inline uint32_t successor(uint32_t n){return ++n?n:1;}
 inline bool newer(uint32_t n,uint32_t old){return n && (!old || (n!=old && uint32_t(n-old)<0x80000000u));}
-inline std::optional<Preview> unpack(Reader& r,unsigned kind,Preview const* baseline){
+inline std::optional<Preview> unpack(Reader& r,unsigned kind,Preview const* baseline,bool wide=false){
     std::optional<Preview> p;
     uint64_t mask=0;
     if(kind==only){
@@ -243,7 +244,7 @@ inline std::optional<Preview> unpack(Reader& r,unsigned kind,Preview const* base
             else p->slots[i]=baseline->slots[i];
         }
     }else return {};
-    if(!readExtra(r,p->extra) || (kind==only && p->extra.empty()))return {};
+    if(!readExtra(r,p->extra,wide) || (kind==only && p->extra.empty()))return {};
     if(p->extra.signal>=0)machines::mergeSignal(p->machine,p->extra.signal);
     unsigned descriptors=unsigned(r.get()),stacks=descriptors&63,limits=descriptors>>6;
     if(stacks>p->slots.size() || limits==3)return {};
@@ -282,7 +283,7 @@ struct Receiver {
     std::optional<Preview> previous;
     uint32_t revision=0,sequence=0;
     bool resync=false;
-    std::optional<Preview> read(std::string_view data,bool text,uint32_t current){
+    std::optional<Preview> read(std::string_view data,bool text,uint32_t current,bool wide=false){
         if(!current)return {};
         if(current!=revision){previous.reset();sequence=0;revision=current;}
         resync=false;
@@ -297,7 +298,7 @@ struct Receiver {
         uint32_t n=uint32_t(r.get(4));
         if(!newer(n,sequence))return {};
         if(kind==patch && (!previous || n!=successor(sequence))){resync=true;return {};}
-        auto p=unpack(r,kind,previous?&*previous:nullptr);
+        auto p=unpack(r,kind,previous?&*previous:nullptr,wide);
         if(!p){resync=true;return {};}
         sequence=n;
         if(!p->slots.empty() && !p->pendingLoot)previous=*p;
@@ -313,11 +314,11 @@ struct Sender {
     bool due(Clock::time_point now)const{
         return sequence && (now<complete || now-complete>=std::chrono::milliseconds(600));
     }
-    std::string write(Preview const& p,Preview const* prior,Clock::time_point now,uint64_t flags){
+    std::string write(Preview const& p,Preview const* prior,Clock::time_point now,uint64_t flags,bool wide=false){
         uint32_t n=successor(sequence);
         bool canPatch=sequence && !due(now) && extra::enabled(flags,48);
-        auto payload=pack(p,canPatch?prior:nullptr,n,extra::enabled(flags,4));
-        if(payload.empty() && canPatch)payload=pack(p,nullptr,n,extra::enabled(flags,4));
+        auto payload=pack(p,canPatch?prior:nullptr,n,extra::enabled(flags,4),wide);
+        if(payload.empty() && canPatch)payload=pack(p,nullptr,n,extra::enabled(flags,4),wide);
         if(!payload.empty()){
             if(uint8_t(payload.front())!=patch)complete=now;
             sequence=n;

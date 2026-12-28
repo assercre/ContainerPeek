@@ -143,6 +143,7 @@ class Client final : public net::IPacketHandler, public script::Sink {
     camera::FlightRig rig;
     PlanCache plans;
     PanelMotion motion;
+    ChestLatency chestLatency;
     livestock::Arrival animalArrival;
     // Snow exposure queries can touch several chunk/biome maps. Reuse their
     // immutable results at high refresh rates, never a pointer into a world.
@@ -403,6 +404,12 @@ class Client final : public net::IPacketHandler, public script::Sink {
     Vanilla::Warmup textures;
     std::atomic_bool restartTextures=true;
     std::atomic_bool acceptPreviews=false;
+    // Hidden gameplay is temporary. Keep the user's setting, negotiated
+    // capabilities and local history, but skip reads for the discarded aim.
+    std::atomic_bool inactiveHud=false;
+    bool readingPreviews() const {
+        return acceptPreviews.load() && !inactiveHud.load(std::memory_order_relaxed);
+    }
     void syncPreviewState(){
         bool enabled=options.layout.enabled;
         textures.setEnabled(enabled);
@@ -441,7 +448,9 @@ class Client final : public net::IPacketHandler, public script::Sink {
         relay({});
         pointer.reset();
         std::lock_guard lock(mutex);
-        if(stream.active() && !stream.paused && aim)renewStream=true;
+        // A suspended receiver skips deltas even if the last view was pinned
+        // or had no aim. Resume on a fresh revision, not a partial inventory.
+        if(stream.active() && !stream.paused && (aim || inactiveHud.load(std::memory_order_relaxed)))renewStream=true;
         aim.reset();
         latest={};
         hud.clear();
@@ -451,7 +460,7 @@ class Client final : public net::IPacketHandler, public script::Sink {
         forgetTools();
         ++generation;
         extra::clearSignalCaches();extra::clearNatureCaches();
-        stats={};
+        stats={};chestLatency={};perf209::drain();
         if(options.layout.tools.on(50)){plans={};altTimings={};hud.dashboard={};}
         camera::clearSite();motion={};villageMotion={};
         more.fetch_and((uint64_t{1}<<(120-64))-1,std::memory_order_relaxed);
@@ -478,8 +487,8 @@ class Client final : public net::IPacketHandler, public script::Sink {
         hud.clear();
     }
     void received(std::string_view key,std::string_view value) override {
-        if(key==script::interest && (value=="?" || value=="?h" || value=="?x")){
-            {std::lock_guard lock(mutex);stream.vitals|=value!="?";stream.extras|=value=="?x";}
+        if(key==script::interest && (value=="?" || value=="?h" || value=="?x" || value=="?w")){
+            {std::lock_guard lock(mutex);stream.vitals|=value!="?";stream.wide|=value=="?w";stream.extras|=value=="?x" || stream.wide;}
             streamOffered=true;
             return;
         }
@@ -501,10 +510,11 @@ class Client final : public net::IPacketHandler, public script::Sink {
             script::acknowledge(value);
             note(2,"script channel acknowledged");
         } else if (key==script::slots) {
+            if(!readingPreviews())return;
             std::lock_guard lock(mutex);
-            if (!scriptSession || !acceptPreviews.load() || !stream.consume(value))return;
+            if (!scriptSession || !readingPreviews() || !stream.consume(value))return;
             if(stream.extras && stream.active()){
-                auto v=incoming.read(value,true,stream.revision);
+                auto v=incoming.read(value,true,stream.revision,stream.wide);
                 if(incoming.resync)streamOffered=true;
                 if(v && aim && matches(*v,aim->sight))publish(std::move(v),true);
                 return;
@@ -517,7 +527,7 @@ class Client final : public net::IPacketHandler, public script::Sink {
         }
     }
     void handle(NetworkIdentifier const&, NetEventCallback&, net::PacketSide side, net::Packet const& packet) const override {
-        if (side!=net::PacketSide::Client || !acceptPreviews.load()) return;
+        if (side!=net::PacketSide::Client || !readingPreviews()) return;
         std::string_view data;
         bool villageCap=packet.getRuntimeId()==VillagePacket::id;
         bool transport=packet.getRuntimeId()==TransportPacket::id;
@@ -536,9 +546,9 @@ class Client final : public net::IPacketHandler, public script::Sink {
         uint32_t revision;
         {
             std::lock_guard lock(mutex);
-            if(!stream.consume(data))return;
+            if(!readingPreviews() || !stream.consume(data))return;
             if(stream.extras && stream.active()){
-                auto v=incoming.read(data,false,stream.revision);
+                auto v=incoming.read(data,false,stream.revision,stream.wide);
                 if(incoming.resync)streamOffered=true;
                 if(v && aim && matches(*v,aim->sight))publish(std::move(v),true);
                 return;
@@ -547,14 +557,14 @@ class Client final : public net::IPacketHandler, public script::Sink {
         }
         if (auto view=decode(data,realtime,villageCap,revision!=0,withHealth)) {
             std::lock_guard lock(mutex);
-            if(!acceptPreviews.load() || stream.revision!=revision ||
+            if(!readingPreviews() || stream.revision!=revision ||
                (revision && (!aim || !matches(*view,aim->sight))))return;
             publish(std::move(view),true);
             note(5,"remote preview decoded via LeviLamina");
         }
     }
     void localTick(Level& level) {
-        if(!acceptPreviews.load())return;
+        if(!readingPreviews())return;
         liveWorld.store(true,std::memory_order_relaxed);
         // This event only runs for the integrated server. The HUD passes a
         // value copy of the actual crosshair target. No server object escapes.
@@ -618,6 +628,7 @@ class Client final : public net::IPacketHandler, public script::Sink {
             tickGeneration=current;localFailures={};extraFailures={};
         }
         if(extra::enabled(a->features,52) && localFailures.skip(*target,Clock::now()))return;
+        perf209::Timer worldRead{entityTarget(*target)?perf209::Village:perf209::Inventory,extra::enabled(a->features,51)};
         try{result=inspect(*player,*target,true,a->machines,true,a->details);}
         catch(...){localFailures.failed(*target,Clock::now());return;}
         if(a->capture){
@@ -657,11 +668,10 @@ class Client final : public net::IPacketHandler, public script::Sink {
         else if (!result && aim->sight.direct==*target) publish({});
     }
     camera::MobBars mobBars;
-    bool inactiveHud=false;
     void suspendHud(){
-        if(inactiveHud && !rig.engaged() && !camera::flight.enabled())return;
-        endFlight();flightPress.clear();clear();
+        if(inactiveHud.load(std::memory_order_relaxed) && !rig.engaged() && !camera::flight.enabled())return;
         inactiveHud=true;
+        endFlight();flightPress.clear();clear();
     }
     void paint(ll::event::AfterUIRenderEvent& ev) {
         if(hostChanged.exchange(false)) syncHost();
@@ -694,7 +704,7 @@ class Client final : public net::IPacketHandler, public script::Sink {
         }
         camera::SiteFrame siteFrame;
         camera::CreakingFrame heartFrame;
-        if(!settingsMenu.refreshSaved(options)) options.refresh();
+        bool saved=settingsMenu.refreshSaved(options);
         auto& ui=ev.uiRenderContext();
         auto& client=ui.mClient;
         if(restartTextures.load() && restartTextures.exchange(false)) textures={};
@@ -704,12 +714,18 @@ class Client final : public net::IPacketHandler, public script::Sink {
         }
         auto p=client.getLocalPlayer();
         bool playing=p && p->isInWorld() && p->isAlive() && client.isInGameInputEnabled();
-        if(playing){inactiveHud=false;settingsMenu.leavePause(&client);}
+        if(playing){
+            if(inactiveHud.load(std::memory_order_relaxed))inactiveHud=false;
+            settingsMenu.leavePause(&client);
+            // Native settings transitions can leave a HUD pass on top even
+            // after input has moved away. Poll only during real gameplay.
+            if(!saved)options.refresh();
+        }
         toggleFrame(ui,screen.mSize->x,screen.mSize->y,playing);
+        if(!playing){suspendHud();return;}
         // Process K before scheduling any resources, even on the retry frame.
         syncPreviewState();
         if (!options.layout.enabled) return;
-        if(!playing){suspendHud();return;}
         if (!client.getGuiData()->isHudElementVisible(HudElement::Crosshair)) {
             clear();
             return;
@@ -727,7 +743,12 @@ class Client final : public net::IPacketHandler, public script::Sink {
         stats.setWatch(options.layout.tools.on(51));
         bool profile=options.layout.diagnostics || stats.watch;
         Performance::Timing timing{profile?&stats:nullptr,profile?Clock::now():Clock::time_point{}};
-        if(profile)Hud::badge(ui,stats.watch && !stats.summary.empty()?stats.summary:stats.caption,screen.mSize->x,screen.mSize->y);
+        if(profile){
+            bool detail=stats.watch && !stats.sections.empty() &&
+                (std::chrono::duration_cast<std::chrono::seconds>(Clock::now().time_since_epoch()).count()/2)%2;
+            Hud::badge(ui,detail?stats.sections:stats.watch && !stats.summary.empty()?stats.summary:stats.caption,
+                       screen.mSize->x,screen.mSize->y);
+        }
         if(!guideReady || guideVersion!=options.last){
             camera::configureGuide(options.layout);
             guideReady=true;guideVersion=options.last;
@@ -782,9 +803,11 @@ class Client final : public net::IPacketHandler, public script::Sink {
         std::shared_ptr<Preview const> received;
         auto& region=p->getDimensionBlockSource();
         if(options.layout.tools.overheadHealth){
+            perf209::Timer barsTimer{perf209::Bars,stats.watch};
             auto const& sz=client.getGuiData()->mScreenSizeData->clientUIScreenSize.get();
             mobBars.draw(ui,*p,sight,sz.x>32?sz.x:screen.mSize->x,sz.y>32?sz.y:screen.mSize->y,
-                         client.getGuiData()->mInvGuiScale,now,generation.load(std::memory_order_relaxed));
+                         client.getGuiData()->mInvGuiScale,now,generation.load(std::memory_order_relaxed),
+                         options.layout.tools);
         }else if(camera::barTracking.load(std::memory_order_relaxed))mobBars.reset();
         auto direct=sight.direct;
         if(direct && (entityTarget(*direct) || sight.limit<=0 || pin.view)) direct.reset();
@@ -835,6 +858,20 @@ class Client final : public net::IPacketHandler, public script::Sink {
             }
         }
         if(!revisionRequest.empty())script::sendInterest(std::move(revisionRequest));
+        // Never discard a newer packet while rejecting an earlier snapshot.
+        // The first invalid pair might not yet have a binding at all.
+        auto rejectInventory=[&](std::shared_ptr<Preview const> const& sample){
+            if(sample){
+                std::lock_guard lock(mutex);
+                if(latest==sample){
+                    if(stream.active() && (binding.source.lock()==sample ||
+                       ((sample->mate || sample->slots.size()==27) && chestLatency.retry(now))))renewStream=true;
+                    latest.reset();
+                }
+            }
+            binding={};merged={};synced.reset();display.reset();
+            motion={};pointer.reset();hud.clear();
+        };
         // A break can happen inside the same tick as the first preview.
         // Recheck the live block and both halves on each inventory frame.
         if(received && !entityTarget(received->target) && !received->slots.empty() && !pin.view){
@@ -846,17 +883,8 @@ class Client final : public net::IPacketHandler, public script::Sink {
                 valid=binding.accepts(received,block.getTypeName(),received->mate,liveSlots(region,*received,block));
             }
             if(!valid){
-                // Never discard an incoming replacement while validating
-                // the frame's earlier snapshot on the render thread.
-                {
-                    std::lock_guard lock(mutex);
-                    if(latest==received){
-                        if(stream.active() && binding.source.lock()==received)renewStream=true;
-                        latest.reset();
-                    }
-                }
-                received.reset();merged={};synced.reset();display.reset();
-                motion={};pointer.reset();hud.clear();
+                rejectInventory(received);
+                received.reset();
             }
         }
         auto view=display.view(received);
@@ -1011,6 +1039,7 @@ class Client final : public net::IPacketHandler, public script::Sink {
         motion.durations=layout.tools.times;
         bool statusOnly=synced.base && view==&*synced.base;
         auto& held=hud.hold;
+        chestLatency.observe(direct,received.get(),now);
         if(!pin.view && (!view || ((statusOnly || justExtra) && view->slots.empty() &&
            !view->info && !view->resident && !view->pendingLoot))){
             auto hitChest=direct;
@@ -1022,7 +1051,7 @@ class Client final : public net::IPacketHandler, public script::Sink {
                 auto key=types::key(region.getBlock(at).getTypeName());
                 bool chest=key=="chest" || key=="trapped_chest" || key=="copper_chest";
                 return std::pair{chest,chest?chestMate(region,hit):std::optional<Target>{}};
-            });
+            },chestLatency.budget(fromServer));
             if(step==ChestHandoff::Step::Waiting){
                 held.sample.reset();
                 pointer.reset();hud.suspend();
@@ -1136,11 +1165,20 @@ class Client final : public net::IPacketHandler, public script::Sink {
         auto t=view->target;
         auto actor=entityTarget(t)?((detached || pin.view)?p->getLevel().getRuntimeEntity(ActorRuntimeID{runtimeId(t)},false):hit.getEntity()):nullptr;
         if(entityTarget(t) && (!actor || actor->getRuntimeID().rawID!=runtimeId(t))) {pin={};pointer.reset();hud.clear();return;}
-        if(!actor && !region.getChunkAt(BlockPos{t.x,t.y,t.z})){pin={};pointer.reset();hud.clear();return;}
+        auto retired=[&]{
+            // A machine overlay can own an enriched copy. Only invalidate
+            // the original sample whose binding we checked above.
+            if(!pin.view && !historical && !displayed && !view->slots.empty())
+                rejectInventory(binding.source.lock());
+            else {motion={};pointer.reset();hud.clear();}
+            pin={};
+        };
+        if(!actor && !region.getChunkAt(BlockPos{t.x,t.y,t.z})){retired();return;}
         auto block=actor?nullptr:&region.getBlock(BlockPos{t.x,t.y,t.z});
         auto type=actor?types::actorDisplayId(*actor):std::string_view(block->getTypeName());
-        if((block && !view->slots.empty() && (pin.view || displayed || statusOnly) && !liveSlots(region,*view,*block)) ||
-           (pin.view && pin.type!=type) || !layout.filters.allows(type,actor!=nullptr,view->mate.has_value())){
+        if(block && !view->slots.empty() && (pin.view || displayed || statusOnly || view->mate || view->slots.size()==27)
+           && !liveSlots(region,*view,*block)){retired();return;}
+        if((pin.view && pin.type!=type) || !layout.filters.allows(type,actor!=nullptr,view->mate.has_value())){
             pin={};
             pointer.reset();hud.clear();return;
         }
@@ -1232,7 +1270,13 @@ class Client final : public net::IPacketHandler, public script::Sink {
                     {std::lock_guard lock(camera::frameMutex);shot=camera::frame;}
                     auto canvas=camera::VillageCanvas::create(ui,sight,w,h,client.getGuiData()->mInvGuiScale,shot);
                     canvas.lightFrames=reduced;
+                    perf209::Timer linksTimer{perf209::Links,stats.watch};
                     camera::villageLine(canvas,marker,region,subject,&villageMotion,&drawnBed);
+                    if(canvas.marks){
+                        if(canvas.batched)note(131,"village HUD: batched mesh submitted");
+                        else note(132,"village HUD: rectangle fallback submitted");
+                        if(marker.width==1)note(133,"village HUD: fine stroke submitted");
+                    }
                     if(canvas.marks&1)note(120,"village HUD: resident outline submitted");
                     if(canvas.marks&2)note(121,"village HUD: site marker submitted");
                     if(marker.sites.bed && actor)note(122,"village: confirmed bed claim");
@@ -1315,7 +1359,8 @@ class Client final : public net::IPacketHandler, public script::Sink {
                 }
             }
         }
-        hud.dashboard.update(*view,cardLayout,now,expanded,toolPage,historical || bool(pin.view),false,animalState);
+        bool localOnly=!liveWorld.load(std::memory_order_relaxed) && !fromServer && !historical && !pin.view;
+        hud.dashboard.update(*view,cardLayout,now,expanded,toolPage,historical || bool(pin.view),false,animalState,localOnly);
         if(actor && !hp && !view->resident && !view->info && !age && !view->pendingLoot && view->slots.empty() &&
            hud.dashboard.lines.empty() && view->machine.summary.empty()){
             motion={};pointer.reset();hud.clear();return;
@@ -1418,12 +1463,17 @@ public:
         std::filesystem::create_directories(dir,ec);
         status=ec ? std::filesystem::path{} : dir/"status.log";
         logged=0;more=0;villageNotes=0;altTimings={};
-        note(0,"ContainerPeek 2.0.8 client");
+        note(0,"ContainerPeek 2.1.0 client");
         hotkey=bus.emplaceListener<KeyInputEvent>([this](auto& e){keyEvent(e);},EventPriority::Low);
         messages.open(*this);
         capture.emplace();
         mouse=bus.emplaceListener<MouseInputEvent>([this](auto& e){
             auto id=e.actionButtonId();
+            // The suspended HUD has already reset its inspection cursor.
+            // Let pointer motion pass without its lock. Button releases still
+            // reach the hotkey state machines below.
+            if((id==MouseAction::ActionMove || id==MouseAction::ActionMoveRelative) &&
+               inactiveHud.load(std::memory_order_relaxed))return;
             if(int vk=flightMouseVk(id);vk && linkPress.matches(vk)){
                 auto c=ll::service::getClientInstance();
                 bool game=c && c->getLocalPlayer() && c->isInGameInputEnabled() && gameplayTop(c->getScreenName());

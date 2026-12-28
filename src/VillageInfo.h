@@ -90,8 +90,8 @@ struct Info {
         return claimed>0 && (state==State::Linked || job==unknown);
     }
     int rows()const{
-        if(waterPhase(state) || state==State::PiglinTurning)return 2;
-        if(patient() || transforming())return 3;
+        if(transforming())return 2;
+        if(patient())return 3;
         if(state==State::Resident)return population || rank?3:2;
         if(state==State::Vacant || state==State::Unavailable)return 1;
         return located()?3:2;

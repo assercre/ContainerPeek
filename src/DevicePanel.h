@@ -4,7 +4,8 @@
 
 namespace peek::device {
 enum class Mark { Clock, Powered, Off, Lock, Open, Arrows, In, Out, Pause, Wait,
-                  Signal, Compare, Grid, Mob, Bee, Honey, Flame, Bottle, Fuel, Craft, Apple, Person, Location };
+                  Signal, Compare, Grid, Mob, Bee, Honey, Flame, Bottle, Fuel, Craft, Apple, Person, Location,
+                  Frost, Crown };
 struct Row { Mark icon{};std::string_view text{}; };
 struct Rows {
     std::array<Row,3> lines{};
@@ -110,6 +111,17 @@ inline void paint(Mark m,float x,float y,float k,Fill fill){
         for(int i=1;i<=2;++i){r(right?8-i:1+i,j-i,1,1,color);r(right?8-i:1+i,j+i,1,1,color);}
     };
     switch(m){
+    case Mark::Frost:
+        r(4,0,2,10,0x23506c);r(0,4,10,2,0x23506c);
+        for(int i:{1,2,6,7}){
+            r(i,i,2,2,0x23506c);r(i,8-i,2,2,0x23506c);
+        }
+        r(4,1,1,8,0x77dcff);r(1,4,8,1,0x77dcff);r(4,4,2,2,0xe2faff);break;
+    case Mark::Crown:
+        r(0,2,2,6,0x573919);r(8,2,2,6,0x573919);r(4,1,2,5,0x573919);
+        r(1,4,8,5,0x573919);r(1,3,1,4,gold);r(8,3,1,4,gold);
+        r(2,5,6,2,gold);r(4,3,2,3,gold);r(2,7,6,1,0xf3a92d);
+        r(4,5,2,1,0xfff8d9);break;
     case Mark::Clock:
         r(2,0,6,10,ink);r(1,1,8,8,ink);r(0,2,10,6,ink);
         r(2,1,6,8,gold);r(1,2,8,6,gold);r(2,2,6,6,light);
@@ -195,12 +207,12 @@ struct VillageLines {
             }else if(village::waterPhase(s)){
                 add(Mark::Clock,r.seconds?(r.estimated?"转化还需约 ":"转化还需 ")+std::to_string(r.seconds)+" 秒":
                     r.estimated?"等待转化确认":"剩余时间未同步");
-            }else if(s==S::PiglinTurning){
+            }else if(s==S::Freezing){
+                add(Mark::Frost,r.seconds?"细雪中冻结，剩余 "+std::to_string(r.seconds)+" 秒":
+                    "细雪中冻结，时间未同步");
+            }else{
                 add(Mark::Mob,r.seconds?"正在僵尸化，剩余 "+std::to_string(r.seconds)+" 秒":
                     "正在僵尸化，时间未同步");
-            }else{
-                add(Mark::Mob,s==S::Freezing?"细雪中冻结":"正在僵尸化");
-                add(Mark::Clock,r.seconds?"剩余 "+std::to_string(r.seconds)+" 秒":"剩余时间未同步");
             }
             return;
         }
@@ -227,8 +239,8 @@ struct VillageLines {
         if(r.rank || r.population || r.site()){
             std::string order=r.rank?"V"+std::to_string(r.rank):"暂无编号";
             if(r.rank==1)order+=" 村长";
-            if(r.population)order+=" / "+std::to_string(r.population)+" 人";
-            add(Mark::Grid,std::move(order));
+            if(r.population)order+=" · 共 "+std::to_string(r.population)+" 人";
+            add(r.rank==1?Mark::Crown:Mark::Grid,std::move(order));
         }
     }
     VillageLines(VillageLines const&)=delete;

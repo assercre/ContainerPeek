@@ -1010,7 +1010,7 @@ public:
                 villageText=std::make_unique<VillageText>(resident,language);
             int lineIndex=0;
             if(resident.patient()){
-                auto phase=cureMotion.sample(p.target,resident.state,Clock::now(),l.transition,pinned || historical);
+                auto phase=cureMotion.sample(p.target,resident.state,Clock::now(),l.transition,pinned || historical,resident.seconds);
                 device::drawCure(villageText->lines,resident.state,outer.x,top,outer.w,k,phase,
                     villageText->caption,villageText->job,[&](auto... a){canvas.box(a...);},
                     [&](float x,float y,float width,float scale,std::string const& line,unsigned color){
@@ -1021,6 +1021,14 @@ public:
                 [&](float x,float y,float width,float scale,std::string_view line,unsigned color){
                     canvas.line(x,y,width,scale,villageText->lines.words[lineIndex++],color);
                 });
+            auto fraction=device::changeProgress(resident,cureMotion.initialSeconds);
+            if(!fraction || dashboard.conversionState!=resident.state)dashboard.conversion={};
+            dashboard.conversionState=resident.state;
+            if(fraction){
+                auto ratio=dashboard.conversion.step(*fraction,dashboard.now,animate && l.tools.on(38));
+                device::changeTrack(resident.state,outer.x+8*k,card->meterTop-13*k,outer.w-16*k,k,ratio,
+                    [&](auto... a){canvas.box(a...);});
+            }
             canvas.flushFill();
         }
         if(card && card->health){
@@ -1065,7 +1073,7 @@ public:
             float signal=dashboard.power.step(float(capacity.output),dashboard.now,smooth && l.tools.on(37));
             if(spare<0 && capacity.output>=0 && int(std::round(signal))!=capacity.output)
                 right=loc::text("比较器 "+std::to_string(int(std::round(signal))),language);
-            bool alarm=capacity.ratio>=.9f && l.tools.on(7);
+            bool alarm=l.tools.on(7) && capacity.ratio+1.e-6f>=std::clamp(l.tools.fullPercent,50,100)/100.f;
             if(alarm && spare<0)right=loc::text(capacity.ratio>=.99999f?"已装满":"即将装满",language)+" · "+right;
             if(matching && width>=146*k){
                 canvas.line(x,at,width*.3f,k*.85f,capacityText);

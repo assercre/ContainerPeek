@@ -50,10 +50,18 @@ int main(){
         // Empty double chest freshly in view. Do not require an occupied slot.
         left.mLargeChestPaired=&right;right.mLargeChestPaired=&left;
         assert(ok(pair) && ok(far) && !ok(solo));
+        assert(sameChestRead(r,t,&left,&right,u) && sameChestRead(r,u,&right,&left,t));
+        assert(!sameChestRead(r,t,&left,&replacement,u));
+        assert(!sameChestRead(r,t,&left,nullptr,{}));
         assert(chestMate(r,t)==u && chestMate(r,u)==t);
         // Change identity, position and pairing during a single tick.
+        r.loaded[0]=false;assert(!ok(pair) && !ok(far) && !ok(solo));r.loaded[0]=true;
         r.loaded[1]=false;assert(!ok(pair) && !chestMate(r,t));r.loaded[1]=true;
+        // Never follow an address obtained solely from stale pairing metadata.
+        left.mLargeChestPaired=reinterpret_cast<ChestBlockActor*>(uintptr_t{1});
+        assert(!ok(pair) && !chestMate(r,t));left.mLargeChestPaired=&right;
         r.current[1]=nullptr;assert(!ok(pair));r.current[1]=&replacement;
+        assert(!sameChestRead(r,t,&left,&right,u));
         assert(!ok(pair));r.current[1]=&right;
         right.pos=a;assert(!ok(pair));right.pos=b;
         r.block[1].type=Air;assert(!ok(pair));r.block[1].type=Chest;
@@ -64,5 +72,35 @@ int main(){
         r.current[0]=nullptr;assert(!ok(solo));r.current[0]=&left;
         r.block[0].type=Hopper;assert(!ok(solo));r.block[0].type=Chest;
     }
+    int guards=0,slots=0;
+    for(int which=0;which!=5;++which)for(int broken=0;broken<=54;++broken){
+        r.loaded[0]=r.loaded[1]=true;r.current[0]=&left;r.current[1]=&right;
+        left.mLargeChestPaired=&right;right.mLargeChestPaired=&left;
+        left.mPairLead=true;right.mPairLead=false;
+        guards=slots=0;
+        auto valid=[&]{
+            ++guards;
+            if(slots==broken){
+                if(which==0)r.current[0]=nullptr;
+                if(which==1)r.current[1]=&replacement;
+                if(which==2)r.loaded[1]=false;
+                if(which==3)left.mLargeChestPaired=nullptr;
+                if(which==4){left.mPairLead=false;right.mPairLead=true;}
+            }
+            return sameChestRead(r,t,&left,&right,u,true);
+        };
+        bool complete=readChestRows(54,valid,[&](int index){
+            assert(index==slots++);
+            if(index+1==broken && broken%9)right.mLargeChestPaired=nullptr;
+        });
+        assert(!complete && slots==(broken+8)/9*9 && guards==slots/9+1);
+    }
+    for(int n:{0,26,27,28,53,54,55}){
+        slots=guards=0;
+        bool complete=readChestRows(n,[&]{++guards;return true;},[&](int i){assert(i==slots++);});
+        assert(complete==(n==27 || n==54));
+        assert(slots==(complete?n:0) && guards==(complete?n/9+1:0));
+    }
     std::cout<<"PASS: 10000 first-view, pair split, stale snapshot, unload and replacement cycles\n";
+    std::cout<<"PASS: 275 row-copy interruptions including lead swap and final-row detach\n";
 }

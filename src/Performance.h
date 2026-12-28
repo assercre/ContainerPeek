@@ -1,20 +1,22 @@
 #pragma once
 #include "Preview.h"
 #include <cstdio>
+#include "PerfSections.h"
 namespace peek {
 // Time only our HUD handler. Never use the frame interval as CPU time.
 struct Performance {
     Clock::time_point update{};
     double elapsed=0,peak=0;
     int samples=0;
-    std::string caption,summary;
+    std::string caption,summary,sections;
+    Clock::time_point sectionUpdate{};
     bool watch=false;
     Clock::time_point since{};
     double totalMs=0,longMax=0;
     unsigned totalFrames=0,slow=0;
     void setWatch(bool on){
         if(watch==on)return;
-        watch=on;since={};totalMs=longMax=0;totalFrames=slow=0;summary.clear();caption.clear();
+        watch=on;since={};sections.clear();sectionUpdate={};if(!on)perf209::drain();totalMs=longMax=0;totalFrames=slow=0;summary.clear();caption.clear();
     }
     void watchSample(Clock::time_point now,double ms){
         if(!watch)return;
@@ -30,6 +32,10 @@ struct Performance {
         auto now=Clock::now();
         auto ms=std::chrono::duration<double,std::milli>(now-start).count();
         watchSample(now,ms);
+        if(watch && now>=sectionUpdate){
+            sections=perf209::drain();
+            sectionUpdate=now+std::chrono::seconds(4);
+        }
         elapsed+=ms;peak=std::max(ms,peak);++samples;
         if(now<update)return;
         char buf[108]{};

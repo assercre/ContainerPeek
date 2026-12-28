@@ -777,6 +777,15 @@ int main() {
             for(auto& s:boxData.slots)s={"minecraft:stone",64};
             auto full=draw(2000,false);
             assert(std::any_of(full.lines.begin(),full.lines.end(),[](auto& s){return s.find("已装满")!=std::string::npos;}));
+            for(auto& s:boxData.slots)s.count=32;
+            for(int percent:{50,51,90,100}){
+                l.tools.fullPercent=percent;
+                auto half=draw(2200+percent,false);
+                assert(std::any_of(half.lines.begin(),half.lines.end(),[](auto& s){return s.find("即将装满")!=std::string::npos;})==(percent==50));
+            }
+            for(auto& s:boxData.slots)s.count=64;
+            auto atMax=draw(2400,false);
+            assert(std::any_of(atMax.lines.begin(),atMax.lines.end(),[](auto& s){return s.find("已装满")!=std::string::npos;}));
             boxData.extra.add(8,"出口 → 东");
             auto details=draw(2900,false);
             assert(std::find(details.lines.begin(),details.lines.end(),"出口 → 东")!=details.lines.end());
@@ -1040,7 +1049,7 @@ int main() {
             auto frame=shape.frame;
             assert(std::abs(shape.healthTop+16*frame.k-frame.y-frame.h)<.01f);
             if(special){
-                int expectedRows=(scenario<4 || cases[scenario].state==S::PiglinTurning)?2:3;
+                int expectedRows=scenario<8?2:3;
                 assert(shape.villageRows==expectedRows && shape.healthTop>=shape.villageTop+(expectedRows==2?32:47)*frame.k);
             }
             MinecraftUIRenderContext c;c.heartLoaded=w>200;stamps.clear();
@@ -1060,6 +1069,18 @@ int main() {
                 auto r=*p.resident;
                 device::VillageLines rows(r);
                 assert(rows.rows.count==shape.villageRows);
+                if(r.transforming()){
+                    assert(rows.rows.count==2 && rows.words[2].empty());
+                    assert(countColor(0x343e49)==int(header));
+                    if(header){
+                        auto progress=bar(0x343e49);
+                        assert(progress.y>shape.villageTop+24*frame.k && progress.y1<shape.healthTop);
+                        auto value=bar(village::waterPhase(r.state)?0x319cdbu:r.state==S::Freezing?0x8ddef8u:0xe59430u);
+                        auto rail=bar(0x58616a);
+                        auto done=1.f-7.f/village::duration(r.state);
+                        assert(std::abs((value.x1-value.x)/(rail.x1-rail.x)-done)<.001f);
+                    }
+                }
                 if(r.state==S::PiglinTurning){
                     assert(rows.rows.count==2 && rows.words[0]=="转化为僵尸猪灵" && rows.words[2].empty());
                     assert(rows.words[1]==(header?"正在僵尸化，剩余 7 秒":"正在僵尸化，时间未同步"));

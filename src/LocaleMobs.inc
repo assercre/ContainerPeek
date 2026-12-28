@@ -39,7 +39,7 @@
 {"斑驳","斑驳","Exposed","風化","노출됨","Hơi gỉ"},
 {"无自然刷掉规则","无自然刷掉规则","No natural despawn rule","自然消滅の設定なし","자연 소멸 규칙 없음","Không có quy tắc tự biến mất"},
 {"无需修复","无需修复","No repair needed","修理不要","수리 불필요","Không cần sửa"},
-{"是否会刷掉未同步","是否会刷掉未同步","Persistence unknown","自然消滅は不明","소멸 여부 미확인","Chưa rõ khả năng biến mất"},
+{"是否会刷掉未同步","防刷掉状态未同步","Persistence not synced","自然消滅の状態は未同期","소멸 상태 미동기화","Chưa đồng bộ trạng thái biến mất"},
 {"暖带蛙","暖带蛙","Warm frog","熱帯のカエル","열대 개구리","Ếch xứ nóng"},
 {"未氧化","未氧化","Unoxidized","酸化なし","산화 안 됨","Chưa ôxi hóa"},
 {"未涂蜡","未涂蜡","Unwaxed","さび止めなし","밀랍 없음","Chưa phủ sáp"},

@@ -21,7 +21,13 @@ private:
     static constexpr char format[]="ContainerPeek.profile/1";
     static constexpr char slotsFormat[]="ContainerPeek.slots/1";
     static constexpr size_t profileLimit=16384,slotsLimit=4*profileLimit+2048;
-    struct Slot {std::string name;Json document;};
+    // Derived once when opening/saving. Preserve the v1 file schema.
+    struct Slot {std::string name;Json document;int enabled=0;};
+    static int countTools(extra::Tools const& t){
+        int count=0;
+        for(int id:AdvancedPage::toolIds)count+=t.on(id);
+        return count;
+    }
     using Slots=std::array<Slot,4>;
     Slots slots{};
     Path storage;
@@ -49,10 +55,6 @@ private:
     }
     static bool decode(Json doc,Draft& draft,Shortcut& binding){
         if(!doc.is_object() || !doc.contains("format") || doc["format"]!=format)return false;
-        // Only migrate the former thinnest width, leaving invalid values
-        // to fail the canonical profile comparison below.
-        if(auto it=doc.find("villageWidth");it!=doc.end() && it->is_number_integer() && *it==1)
-            *it=firstLinkWidth;
         Settings temp;
         temp.apply(doc);
         Json valid={{"format",format}};
@@ -192,10 +194,12 @@ public:
                 auto& row=doc["slots"][i];
                 if(row.is_null())continue;
                 if(!row.is_object() || row.size()!=2 || !row.contains("name") || !row["name"].is_string() ||
-                   !row.contains("profile") || !validProfile(row["profile"]))return false;
+                   !row.contains("profile"))return false;
                 auto name=row["name"].get<std::string>();
                 if(!name.empty() && !validName(name))return false;
-                checked[i]={std::move(name),std::move(row["profile"])};
+                Draft preview; Shortcut key;
+                if(!decode(row["profile"],preview,key))return false;
+                checked[i]={std::move(name),std::move(row["profile"]),countTools(preview.display.tools)};
             }
             slots=std::move(checked);
         }
@@ -207,12 +211,19 @@ public:
         static std::string const empty;
         return index(i)?slots[i].name:empty;
     }
+    int enabledCount(int i)const{return filled(i)?slots[i].enabled:0;}
+    bool eraseSlot(int i)try{
+        if(!filled(i) || !writable || busy())return false;
+        auto copy=slots;
+        copy[i]={};
+        return commit(std::move(copy));
+    }catch(...){return false;}
     bool save(int i,Draft const& draft,Shortcut binding)try{
         if(!index(i) || !writable || busy())return false;
         auto profile=encode(draft,binding);
         if(!validProfile(profile))return false;
         auto copy=slots;
-        copy[i].document=std::move(profile);
+        copy[i].document=std::move(profile);copy[i].enabled=countTools(draft.display.tools);
         return commit(std::move(copy));
     }catch(...){return false;}
     bool rename(int i,std::string label)try{

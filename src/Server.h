@@ -185,6 +185,7 @@ class Server : public script::Sink {
                 script::send(player,script::interest,"?");
                 script::send(player,script::interest,"?h");
                 script::send(player,script::interest,"?x");
+                script::send(player,script::interest,"?w");
             }
             if(state.stream.paused || (state.stream.active() && !villageCap))return true;
             auto& region=player.getDimensionBlockSource();
@@ -238,7 +239,7 @@ class Server : public script::Sink {
             }
             if(features && (!p || !p->pendingLoot) &&
                !(extra::enabled(features,52) && state.extraFailures.skip(*target,now))){
-                try{extra::enrich(player,*target,p,features);}
+                try{extra::enrich(player,*target,p,features,true,state.stream.wide);}
                 catch(...){
                     // A bad optional reader should not interrupt an otherwise
                     // valid inventory, including subsequent reads while waiting.
@@ -273,7 +274,7 @@ class Server : public script::Sink {
                         else note(24,"bundle without visible contents");
                     }
                 auto bytes=state.stream.extras?
-                    state.output.write(*p,previous.value?&*previous.value:nullptr,now,features):
+                    state.output.write(*p,previous.value?&*previous.value:nullptr,now,features,state.stream.wide):
                     encode(*p,enhanced,extended,realtime,villageCap,state.stream.active(),state.stream.vitals);
                 // A modded machine may use a non-standard number of slots.
                 // Preserve a valid inventory even when its extra fields do not fit.
@@ -344,7 +345,7 @@ public:
         diagnostics=ec ? std::filesystem::path{} : dir/"status.log";
         stages=0;
         counter=0;faultReported=false;
-        note(0,"ContainerPeek 2.0.8 server");
+        note(0,"ContainerPeek 2.1.0 server");
         channel=registerChannel(nullptr);
         if (!channel) { note(14,"registration failed"); return false; }
         options.refresh();

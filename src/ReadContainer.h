@@ -31,6 +31,8 @@
 #include "ReadMob.h"
 #include <mc/world/item/Item.h>
 #include <mc/deps/nbt/CompoundTagVariant.h>
+namespace peek { inline std::string tagText(CompoundTag const&,std::string_view,size_t); }
+#include "HeadWater.h"
 
 namespace peek {
 inline Target asTarget(Player const& p, BlockPos const& b) {
@@ -305,6 +307,7 @@ inline std::optional<Preview> inspectActor(Level& level,Target target,Player con
         return p;
     }
     if(townRegion)if(auto change=mobChange(*actor,true)){
+        if(village::soaking(change->state) && !village::wetHead(*actor,*townRegion))return {};
         p.resident=change;return p;
     }
     if(type=="sulfur_cube"){
@@ -541,7 +544,7 @@ inline std::optional<Preview> inspectBlock(Level& level, BlockSource& region, Ta
     BlockPos pos{target.x,target.y,target.z};
     if(!region.getChunkAt(pos))return {};
     auto const& block=region.getBlock(pos);
-    auto const* actor=liveActor(region,pos,block);
+    auto const* actor=loadedActor(region,pos,block);
     if(info)if(auto card=publicStatus<true>(&level,region,target,pos,actor,true,&block))return card;
     if (!actor || !supported(actor->getType())) {
         if(machinesEnabled)if(auto status=machines::read<true>(region,pos,actor);!status.summary.empty()){
@@ -573,18 +576,24 @@ inline std::optional<Preview> inspectBlock(Level& level, BlockSource& region, Ta
     }
     BlockActor const* other=nullptr;
     std::optional<Target> mate;
-    if (actor->getType()==BlockActorType::Chest) {
+    auto const* selectedChest=actor->getType()==BlockActorType::Chest?actor:nullptr;
+    BlockActor const* selectedPartner=nullptr;
+    bool lead=false;
+    if (selectedChest) {
         auto chest=static_cast<ChestBlockActor const*>(actor);
         if (chest->mLargeChestPaired) {
+            lead=chest->mPairLead;
             auto pair=livePartner(region,*chest);
             if (!pair) return {};
-            other=pair;
-            auto const& pos=chest->mLargeChestPairedPosition.get();
-            mate=Target{target.dim,pos.x,pos.y,pos.z};
+            selectedPartner=other=pair;
+            auto const& there=pair->getPosition();
+            mate=Target{target.dim,there.x,there.y,there.z};
             if (!pairDirection(target,*mate)) return {};
-            if (!chest->mPairLead) std::swap(actor,other);
+            if (!lead) std::swap(actor,other);
         }
     }
+    auto currentChest=[&]{return sameChestRead(region,target,selectedChest,selectedPartner,mate,lead);};
+    if(selectedChest && !currentChest())return {};
     Container const* first=nullptr;
     if(actor->getType()==Type::EnderChest) {
         if(!viewer) return {};
@@ -595,11 +604,13 @@ inline std::optional<Preview> inspectBlock(Level& level, BlockSource& region, Ta
     int n=first->getContainerSize();
     Container const* second=nullptr;
     if (other && n==27) {
+        if(!currentChest())return {};
         second=inventory(*other);
         if (!second || second->getContainerSize()!=27) return {};
         n+=27;
     }
     if (n<=0 || n>int(maxSlots) || (other && n!=54)) return {};
+    if(selectedChest && (n!=(mate?54:27) || !currentChest()))return {};
     Preview p{target, pendingLoot(*actor) || (other && pendingLoot(*other)), {}};
     p.slots.resize(n);
     if(machinesEnabled && !p.pendingLoot){
@@ -612,11 +623,23 @@ inline std::optional<Preview> inspectBlock(Level& level, BlockSource& region, Ta
         auto const& f=static_cast<FurnaceBlockActor const&>(*actor);
         p.furnace=furnaceState(f.mLitTime,f.mLitDuration,f.mCookingProgress,f.mBurnInterval);
     }
-    if (p.pendingLoot) return p;
-    for (int i=0;i<n;++i) {
+    if (p.pendingLoot) {
+        if(selectedChest && !currentChest())return {};
+        return p;
+    }
+    auto copySlot=[&](int i){
         ItemStack const& s=(second && i>=27) ? second->getItem(i-27) : first->getItem(i);
         p.slots[i]=worldSlot(level,s,details.wants(i));
+    };
+    if(selectedChest){
+        auto valid=[&]{
+            return currentChest() && inventory(*actor)==first && first->getContainerSize()==(second?27:n) &&
+                   (!second || (inventory(*other)==second && second->getContainerSize()==27));
+        };
+        if(!readChestRows(n,valid,copySlot))return {};
+        return p;
     }
+    for (int i=0;i<n;++i)copySlot(i);
     if (actor->getType()==Type::Shelf && std::none_of(p.slots.begin(),p.slots.end(),
         [](Slot const& s){return s.count!=0;})) return {};
     return p;
