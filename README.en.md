@@ -1,28 +1,68 @@
 <img align="right" src="assets/containerpeek-icon.png" width="96" height="96" alt="A crosshair on a chest with a diamond, a gold ingot and an apple in the preview below">
 
-# ContainerPeek 2.1 · Bedrock 1.26.60
+# ContainerPeek 2.1 for Bedrock
 
-[简体中文](README.md) · **English** · [Build instructions](BUILD.md)
+**Aim at a chest to see its contents without opening it.** Hold **Left Alt** and hover over a shulker box to look inside. Press **F8** to keep the preview on screen while you turn away.
 
-> [!WARNING]
-> **We recommend Bedrock 1.26.60. It is the only version with extensive in-game testing.**
->
-> The other seven client and server builds have had limited testing. **1.21.124 carries the greatest compatibility risk** because it requires a release candidate of LeviLamina and has fewer rendering features. Back up your world and settings first. Try older builds on a test server before deploying them.
->
-> Please [report problems](https://github.com/assercre/ContainerPeek/issues/new?template=bug_report.yml) with **an in-game screenshot** whenever possible.
+[Download 2.1](https://github.com/assercre/ContainerPeek/releases/tag/v2.1.0) · [Other versions](#downloads-for-windows-x64) · [Report a problem](https://github.com/assercre/ContainerPeek/issues/new?template=bug_report.yml) · [简体中文](README.md)
 
-Aim at a chest to see its slots, item counts and remaining space without opening it. Check villager beds and workstations, inspect hoppers, and track mob conversions. Hold **Left Alt** for details, **F8** to pin, **J** for links, and **K** to toggle previews.
+![A double chest and its inventory under the crosshair](assets/containerpeek.jpg)
 
-![ContainerPeek](assets/containerpeek.jpg)
+## What can I check?
+
+| Question | Aim at | What to look for |
+| --- | --- | --- |
+| Will the next stack fit? | A chest, barrel or minecart | Hold **Left Alt** over an item for its total and remaining space. Switch between the original grid, occupied slots and item totals. |
+| Who owns this bed? | A bed or workstation | Follow the link to its owner. Aim at a villager to check their profession, bed and workstation. **J** toggles villager links. |
+| Why has my sorter stopped? | A hopper | Press **Left Alt + R** to trace up to 31 hoppers. Check the outlet, redstone lock, available space and loops. |
+| Where does the signal change? | Redstone dust, a repeater or a comparator | Check signal strength, repeater delay and locking, or compare rear and side inputs with the output. |
+| Why is my crop stuck? | Crops, stems or farmland | Check growth stage, light, moisture and space for fruit. Aim at a beehive for honey and harvesting tips. |
+| When can I breed these animals? | An animal | Check growth, food and cooldowns. Mobs undergoing conversion can also show a timer. |
+| Can I inspect a machine from above? | Machinery in loaded chunks | Select the built-in camera and press **F4**. Your character stays behind and can still take damage. |
+
+These are the default 2.1 shortcuts. Some features need to be enabled under Advanced. Live inventories, villager ownership and detailed timers require a matching server package in multiplayer.
+
+## Look inside a shulker box
+
+Aim at either half of a double chest for all 54 slots. Hold **Left Alt** and move the pointer into the nested grid to inspect items without moving them.
+
+![A double chest with a nested shulker box preview](assets/double-chest-shulker.png)
+
+<details>
+<summary>See the same preview in a chest minecart</summary>
+
+![The second shulker box in a chest minecart](assets/chest-minecart-shulker.png)
+
+</details>
+
+## Set up your HUD
+
+Open **ContainerPeek** at the bottom right of the pause menu. With Lamium enabled, use the green button at the top center, just left of search. The similarly named item tooltip switch belongs to Lamium.
+
+<details>
+<summary>Find ContainerPeek in Lamium</summary>
+
+![ContainerPeek at the top of Lamium settings](docs/images/lamium-containerpeek-entry.png)
+
+</details>
+
+- **Health bars** are off by default in 2.1. Open Advanced, then Display & keys. Choose overhead priority, overhead only or both locations. Adjust range, size, count and overlap prevention.
+- **Position and colors.** Drag the panel in the layout editor and scroll to resize. Use the color swatch beside a target to change its background.
+- **Links.** Adjust four line widths, colors and motion. Creaking links to their hearts have a separate switch.
+- **Extensions.** Search 53 options with **Ctrl + F**. Hover over an option for help.
+- **Presets.** Click an empty card to save or a filled card to load a draft. Double-click to confirm replacement. Rename any of the four cards or import and export JSON files.
+
+Save on the main screen. Press **K** to toggle previews in game. Hold **Left Alt** and press **PgUp / PgDn** for longer panels.
 
 ## Downloads for Windows x64
 
-Install one client package for single player. In multiplayer, the host needs the server package in the same row for live inventory and villager data. LL means LeviLamina.
+Single player needs only the client. In multiplayer install the server ZIP from the same row. LL means LeviLamina. Use [LeviLauncher](https://levimc.org/mods/github.com/assercre/ContainerPeek/) or import the matching `.mcmod` file.
 
-**2.1 is for Bedrock 1.26.60 only.** Choose the matching 2.0 build below for older game versions.
+> [!IMPORTANT]
+> Stop the server and back it up before extracting the ZIP to its root. Keep your existing configuration. Fresh installs allow only operators to preview. The mod does not check claims or chest locks. Disabling `operatorsOnly` lets ordinary players inspect other players' chests. Default reach is 6 blocks from the player or 15 from the camera. Clients report camera position, with no limit on distance from the player.
 
-| Bedrock | Release | Client · LL | Server · LL | Server folder | SHA-256 |
-|---|---|---|---|---|---|
+| Bedrock | Download | Client and LL | Server and LL | Server folder | Checksum |
+| --- | --- | --- | --- | --- | --- |
 | **1.26.60.05** | [2.1](https://github.com/assercre/ContainerPeek/releases/tag/v2.1.0) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.1.0/ContainerPeek-Survival-Client-v2.1.0-MC26.60-Windows-x64.mcmod) · 26.60.14 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.1.0/ContainerPeek-Server-v2.1.0-MC26.60-Windows-x64.zip) · 26.60.7 | mods | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.1.0/SHA256SUMS.txt) |
 | **1.26.51.01** | [2.0.7](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.7) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.7/ContainerPeek-Survival-Client-v2.0.7-MC26.51-Windows-x64.mcmod) · 26.51.9 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.7/ContainerPeek-Server-v2.0.7-MC26.51-Windows-x64.zip) · 26.51.9 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.7/SHA256SUMS.txt) |
 | **1.26.40.05** | [2.0.6](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.6) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.6/ContainerPeek-Survival-Client-v2.0.6-MC26.40-Windows-x64.mcmod) · 26.40.6 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.6/ContainerPeek-Server-v2.0.6-MC26.40-Windows-x64.zip) · 26.40.6 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.6/SHA256SUMS.txt) |
@@ -32,32 +72,10 @@ Install one client package for single player. In multiplayer, the host needs the
 | **1.21.132.01** | [2.0.2](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.2) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.2/ContainerPeek-Survival-Client-v2.0.2-MC1.21.132-Windows-x64.mcmod) · 1.9.9 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.2/ContainerPeek-Server-v2.0.2-MC1.21.132-Windows-x64.zip) · 1.9.9 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.2/SHA256SUMS.txt) |
 | **1.21.124.02** | [2.0.1](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.1) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.1/ContainerPeek-Survival-Client-v2.0.1-MC1.21.124-Windows-x64.mcmod) · 1.8.0-rc.2 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.1/ContainerPeek-Server-v2.0.1-MC1.21.124-Windows-x64.zip) · 1.8.0-rc.2 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.1/SHA256SUMS.txt) |
 
-Choose your game instance in LeviLauncher and search for ContainerPeek. While the [public catalog](https://levimc.org/mods/github.com/assercre/ContainerPeek/) is syncing, you can import the .mcmod file from the matching row.
+**2.1 targets 1.26.60, the only Bedrock version with extensive in-game testing.** The seven older builds use the matching 2.0 packages above. Back up your world and try them on a test server first.
 
-> [!IMPORTANT]
-> Fresh server installs restrict previews to operators. Setting operatorsOnly to false allows ordinary players with the client mod to inspect other players’ chests. The plugin does not check claims or chest locks. Camera positions are reported by the client. Default reach is 6 blocks for the player and 15 from the camera, with no limit on the distance between the player and the camera.
-
-## New in 2.1
-
-[Release notes](CHANGELOG-2.1.0.md) · Four line widths, extension search, profile summaries and adjustable health bars. This update also improves chest switching, chest removal, villager rendering and the Cancel button.
-
-## Overhead health bars
-
-Go to **Advanced settings → Tools → page 4 → Villages and mobs**, enable **Overhead health bars**, then save. The default is off. With it on, loaded, visible mobs show a health bar without targeting. The same bar is omitted from the preview while visible above the mob. This excludes players, armor stands, hidden mobs and dead mobs. Multiplayer health depends on what the client receives. Crowded scenes can show a brief delay as visibility checks are spread across frames.
-
-In 2.1, go to **Advanced → Display & keys** to adjust the range, size, count, overlap and placement of health bars.
-
-## Lamium
-
-Choose the green **Container Preview** button at the top, immediately left of Search. The switch under Items controls Lamium's own inventory tooltips. Without Lamium use the lower-right entry in the pause menu.
-
-![Top-center container preview settings button](docs/images/lamium-containerpeek-entry.png)
-
-With overhead bars off, enable **Keep health in preview** on page 4 of the advanced tools, under Villages and mobs. Leave Mob health enabled in the object filter. This keeps both health displays visible.
-
-## Compatibility and test coverage
-
-The 2.1 release passed 36 automated tests. In-game checks on 1.26.60 covered villager links, double chests and settings. The final client-side health-bar fix has automated coverage only. Opening the native keyboard settings page can still cause a brief pause.
+<details>
+<summary>Compatibility details for older versions</summary>
 
 | Bedrock version | Known differences | What to check first |
 | --- | --- | --- |
@@ -67,14 +85,10 @@ The 2.1 release passed 36 automated tests. In-game checks on 1.26.60 covered vil
 | **1.21.132** | Limited information on growth pauses and hover state | Growth indicators and duplicate hover tooltips |
 | **1.21.124** (highest compatibility risk) | Requires LeviLamina 1.8.0-rc.2. Use the pause menu and player view. Free camera and custom outlines are unavailable. Items use 2D textures or labels with counts. | Check loading and item icons. Changing the field of view may shift villager links. |
 
-These checks reflect likely trouble spots. We have no failure-rate data. All older versions use script messaging and need a matching server package for live inventories and villager ownership. The mod does not enable cross-version multiplayer.
+</details>
 
 ## Reporting a problem
 
-Please [open an issue](https://github.com/assercre/ContainerPeek/issues/new?template=bug_report.yml) with **an in-game screenshot** when possible. Keep the crosshair, target and preview visible, or include the affected setting. Hide server addresses and private chat. If the game crashes before you can take a screenshot, you can still submit a report.
+[Report a problem](https://github.com/assercre/ContainerPeek/issues/new?template=bug_report.yml) with **an in-game screenshot** showing your crosshair, target and preview if possible. Hide chat and server addresses. Include the game, mod and loader versions, whether you use Lamium, single player or multiplayer, and steps to reproduce. For a crash, a log also helps.
 
-Include your game, mod and LeviLamina versions, single-player or multiplayer mode, Lamium status and steps to reproduce.
-
-![Double chest preview](assets/double-chest-shulker.png)
-
-![Chest minecart preview](assets/chest-minecart-shulker.png)
+[Build instructions](BUILD.md) · [All downloads](https://github.com/assercre/ContainerPeek/releases)
