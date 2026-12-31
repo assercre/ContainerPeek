@@ -1,4 +1,5 @@
 #include "ExtraRead.h"
+#include "Diagnostics30.h"
 #ifdef LL_PLAT_C
 #include "Client.h"
 static peek::Client instance;

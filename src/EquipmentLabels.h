@@ -3,6 +3,7 @@
 #include "ExtraData.h"
 #include "Breeding.h"
 #include "MobFacts.h"
+#include "MobDetails.h"
 #include <algorithm>
 #include "NatureLabels.h"
 #include <filesystem>
@@ -28,13 +29,72 @@ inline void load(std::filesystem::path const& texts){
             if(!v.starts_with("item.") && !v.starts_with("tile."))continue;
             v.remove_prefix(5);
             auto pos=v.find(".name=");
+            bool bundle=pos==v.npos && (v.starts_with("bundle=") || v.find("_bundle=")!=v.npos);
+            if(bundle)pos=v.find('=');
             if(pos==v.npos || pos==0 || pos>70)continue;
             auto id=v.substr(0,pos);
-            v.remove_prefix(pos+6);
+            v.remove_prefix(pos+(bundle?1:6));
             v=v.substr(0,v.find_first_of("\t\r#"));
             while(!v.empty() && v.back()==' ')v.remove_suffix(1);
             if(v.empty() || v.size()>135 || v.find('%')!=v.npos)continue;
             map.try_emplace(std::string(id),v);
+            if(id.starts_with("spawn_egg.entity."))map.try_emplace(std::string(id.substr(17))+"_spawn_egg",v);
+            else if(id.starts_with("chest_boat.") || id.starts_with("boat.")){
+                auto wood=id.substr(id.find('.')+1);
+                bool storage=id.starts_with("chest_boat.");
+                std::string key(wood=="big_oak"?"dark_oak":wood);
+                if(storage)key+="_chest";
+                map.try_emplace(key+(wood=="bamboo"?"_raft":"_boat"),v);
+            }else if(id.starts_with("dye.") || id.starts_with("cushion.")){
+                auto color=id.substr(id.find('.')+1);
+                if(id.starts_with("dye.") && (color=="white" || color=="black" || color=="blue" || color=="brown"))continue;
+                if(color.ends_with("_new"))color.remove_suffix(4);
+                if(color=="lightBlue")color="light_blue";
+                if(color=="silver")color="light_gray";
+                map.try_emplace(std::string(color)+(id.starts_with("dye.")?"_dye":"_cushion"),v);
+            }
+        }
+        static constexpr std::pair<char const*,char const*> blocks[]={
+#include "BlockAliases.inc"
+        };
+        for(auto [id,key]:blocks)if(auto it=map.find(key);it!=map.end())map.try_emplace(id,it->second);
+        if(i==size_t(loc::Lang::Chinese)){
+            static constexpr std::pair<char const*,char const*> older[]={
+                {"concrete","混凝土"},
+                {"concretePowder","混凝土粉末"},
+                {"coral","珊瑚"},
+                {"coral_block","珊瑚块"},
+                {"coral_fan","珊瑚扇"},
+                {"coral_fan_dead","失活的珊瑚扇"},
+                {"coral_fan_hang","墙上的珊瑚扇"},
+                {"coral_fan_hang2","墙上的珊瑚扇"},
+                {"coral_fan_hang3","墙上的珊瑚扇"},
+                {"deprecated_purpur_block_1","旧版紫珀块"},
+                {"deprecated_purpur_block_2","旧版紫珀块"},
+                {"double_stone_slab2","双层石台阶"},
+                {"double_stone_slab3","双层石台阶"},
+                {"double_stone_slab4","双层石台阶"},
+                {"info_update","方块更新提示"},
+                {"info_update2","方块更新提示"},
+                {"lava_cauldron","熔岩炼药锅"},
+                {"leaves2","树叶"},
+                {"log2","原木"},
+                {"movingBlock","移动中的方块"},
+                {"reserved6","保留方块"},
+                {"sapling","树苗"},
+                {"stained_glass","染色玻璃"},
+                {"stained_glass_pane","染色玻璃板"},
+                {"stone_slab2","石台阶"},
+                {"stone_slab3","石台阶"},
+                {"stone_slab4","石台阶"},
+                {"tnt","TNT 炸药"},
+                {"wood","木头"},
+                {"balloon","气球"},{"banner","旗帜"},{"bleach","漂白剂"},{"compound","化合物"},
+                {"glow_stick","荧光棒"},{"ice_bomb","冰弹"},{"medicine","药品"},{"rapid_fertilizer","快速肥料"},
+                {"potion","药水"},{"lingering_potion","滞留药水"},{"splash_potion","喷溅药水"},{"sparkler","仙女棒"},
+            };
+            for(auto [id,zh]:older)map.insert_or_assign(id,zh);
+            for(int light=0;light<=15;++light)map["light_block_"+std::to_string(light)]="光源方块 "+std::to_string(light);
         }
     }
 }
@@ -79,7 +139,8 @@ inline std::string vietnamese(std::string_view id){
         for(auto [b,n]:objects)if(id.substr(cut+1)==b)return std::string(n)+" "+std::string(m);
     return {};
 }
-inline std::string item(std::string_view id,loc::Lang lang){
+inline std::string item(std::string_view id,loc::Lang lang,bool keepUnknownId=false){
+    auto original=id;
     if(id.starts_with("minecraft:"))id.remove_prefix(10);
     if(id=="enchanted_golden_apple" || id=="appleenchanted")id="appleEnchanted";
     if(id=="slime_ball")id="slimeball";
@@ -96,6 +157,22 @@ inline std::string item(std::string_view id,loc::Lang lang){
     // Bedrock resource keys differ from item IDs, especially buckets,
     // old split plant variants, and raw/cooked meat. Prefer the direct key.
     static constexpr std::pair<std::string_view,std::string_view> aliases[]={
+        {"bone_meal","dye.white"},{"ink_sac","dye.black"},{"cocoa_beans","dye.brown"},
+        {"carrot_on_a_stick","carrotOnAStick"},{"melon_slice","melon"},{"sugar_cane","reeds"},
+        {"totem_of_undying","totem"},{"glistering_melon_slice","speckled_melon"},{"turtle_scute","turtle_shell_piece"},
+        {"popped_chorus_fruit","chorus_fruit_popped"},{"lodestone_compass","lodestonecompass"},
+        {"item_frame","frame"},{"glow_item_frame","glow_frame"},{"empty_map","emptyMap"},{"filled_map","map"},
+        {"book_and_quill","writable_book"},{"oak_door","wooden_door"},{"oak_sign","sign"},{"dark_oak_sign","darkoak_sign"},
+        {"water_bucket","bucketWater"},{"lava_bucket","bucketLava"},{"powder_snow_bucket","bucketPowderSnow"},
+        {"milk_bucket","milk"},{"sulfur_cube_bucket","bucketSulfurCube"},{"fire_charge","fireball"},
+        {"firework_rocket","fireworks"},{"firework_star","fireworksCharge"},{"disc_fragment_5","disc_fragment"},
+        {"leather_horse_armor","horsearmorleather"},{"iron_horse_armor","horsearmoriron"},
+        {"golden_horse_armor","horsearmorgold"},{"diamond_horse_armor","horsearmordiamond"},
+        {"stone","stone.stone"},{"oak_planks","planks.oak"},{"birch_planks","planks.birch"},
+        {"spruce_planks","planks.spruce"},{"jungle_planks","planks.jungle"},
+        {"dark_oak_planks","planks.big_oak"},{"acacia_planks","planks.acacia"},
+        {"oak_log","log.oak"},{"birch_log","log.birch"},{"spruce_log","log.spruce"},{"jungle_log","log.jungle"},
+        {"dark_oak_log","log.big_oak"},{"acacia_log","log.acacia"},{"white_wool","wool.white"},
         {"tropical_fish_bucket","bucketTropical"},{"pufferfish_bucket","bucketPuffer"},
         {"salmon_bucket","bucketSalmon"},{"cod_bucket","bucketFish"},{"axolotl_bucket","bucketAxolotl"},
         {"tadpole_bucket","bucketTadpole"},{"cod","fish"},{"cooked_cod","cooked_fish"},
@@ -113,6 +190,7 @@ inline std::string item(std::string_view id,loc::Lang lang){
         break;
     }
     static constexpr loc::Phrase fallback[]={
+        {"lapis_lazuli","青金石","Lapis Lazuli","ラピスラズリ","청금석","Ngọc lưu ly"},
         {"tropical_fish_bucket","热带鱼桶","Bucket of Tropical Fish","熱帯魚入りバケツ","열대어가 담긴 양동이","Xô cá nhiệt đới"},
         {"beetroot_seeds","甜菜种子","Beetroot Seeds","ビートルートの種","비트 씨앗","Hạt củ dền"},
         {"melon_seeds","西瓜种子","Melon Seeds","スイカの種","수박 씨앗","Hạt dưa hấu"},
@@ -131,6 +209,9 @@ inline std::string item(std::string_view id,loc::Lang lang){
         {"appleEnchanted","附魔金苹果","Enchanted Golden Apple","エンチャントされた金のリンゴ","마법이 부여된 황금 사과","Táo vàng phù phép"},
         {"wheat_seeds","小麦种子","Wheat Seeds","小麦の種","밀 씨앗","Hạt lúa mì"}};
     for(auto const& term:fallback)if(term.key==id)return std::string(term.get(lang));
+    if(id.starts_with("music_disc_"))if(auto it=map.find("record");it!=map.end())
+        return it->second+" · "+std::string(id.substr(11));
+    if(keepUnknownId)return std::string(original);
     auto const& english=names[size_t(loc::Lang::English)];
     if(auto f=english.find(key);f!=english.end())return f->second;
     for(char& c:key)if(c=='_')c=' ';
@@ -142,11 +223,12 @@ struct State {
     livestock::Facts facts{};
     heart::State source=heart::State::None;
     std::array<int,3> position{};
+    livestock::Details details{};
     bool operator==(State const&)const=default;
 };
 // Older peers send a single slash-separated row. Split at item boundaries,
 // keep stack counts and translate the actual ID independently of the label.
-inline void append(std::vector<std::string>& lines,ExtraLine const& line,loc::Lang lang,std::optional<State> actor){
+inline void append(std::vector<std::string>& lines,ExtraLine const& line,loc::Lang lang,std::optional<State> const& actor){
     auto text=std::string_view(line.text);
     if(line.id==20){
         // Older servers appended an unavailable daily quota to a valid state.
@@ -201,7 +283,7 @@ inline void append(std::vector<std::string>& lines,ExtraLine const& line,loc::La
 }
 // Called only when the snapshot, actor state or language changes. Merge both
 // old slash lists and current ID rows before measuring the very first card.
-inline void foodRows(std::vector<std::string>& out,ExtraData const& data,loc::Lang lang,std::optional<State> actor,bool listAll=false){
+inline void foodRows(std::vector<std::string>& out,ExtraData const& data,loc::Lang lang,std::optional<State> const& actor,bool listAll=false){
     ExtraData subset;
     for(auto const& line:data.lines)if(line.id==26 && !line.text.starts_with(heart::prefix) && !line.text.starts_with("复制冷却 ") &&
             line.text!="已涂蜡" && line.text!="未涂蜡" && !livestock::statusOnly(line.text))subset.lines.push_back(line);
@@ -223,6 +305,7 @@ inline void foodRows(std::vector<std::string>& out,ExtraData const& data,loc::La
     for(auto const& r:subset.lines){
         if(!r.text.starts_with("繁殖食物 ")){
             if(r.text=="需驯服" || r.text=="已驯服"){
+                if(actor && actor->tame && !actor->details.taming.empty())continue;
                 bool tamed=actor?actor->tame:r.text=="已驯服";
                 out.push_back(translateNature(tamed?"已驯服":"驯服后才能繁殖",lang));
             }else{

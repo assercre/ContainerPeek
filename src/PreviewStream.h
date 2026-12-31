@@ -18,7 +18,7 @@ struct PreviewStream {
     uint64_t features=0;
     // 'w' uses the same mask and revision token. Negotiate the larger
     // row budget separately so a 2.0 peer can continue using 'x'.
-    bool wide=false;
+    bool wide=false,pulses=false;
     bool active()const{return revision!=0;}
     std::string token()const{
         if(!active())return {};
@@ -31,7 +31,7 @@ struct PreviewStream {
         paused=!enabled;
         auto request=token();
         if(extras && enabled){
-            request[0]=wide?'w':'x';
+            request[0]=pulses?'p':wide?'w':'x';
             for(int i=15;i>=0;--i)request.push_back("0123456789abcdef"[((features&known)>>(4*i))&15]);
         }else if(vitals && enabled)request[0]='h';
         return request;
@@ -39,7 +39,7 @@ struct PreviewStream {
     // Server: reject stale/duplicate commands, including across counter rollover.
     bool apply(std::string_view s){
         uint64_t enabled=0;
-        bool extended=s.size()==featureSize && (s.front()=='x'||s.front()=='w');
+        bool extended=s.size()==featureSize && (s.front()=='x'||s.front()=='w'||s.front()=='p');
         if(extended){
             auto tail=s.data()+featureSize;
             auto flags=std::from_chars(s.data()+size,tail,enabled,16);
@@ -51,7 +51,8 @@ struct PreviewStream {
         if(read.ec!=std::errc{} || read.ptr!=end || !n || n==revision ||
            (revision && uint32_t(n-revision)>=0x80000000u))return false;
         revision=n;paused=s.front()=='-';vitals=extended || s.front()=='h';
-        extras=extended;features=enabled;wide=extended && s.front()=='w';
+        pulses=extended && s.front()=='p';
+        extras=extended;features=enabled;wide=pulses || (extended && s.front()=='w');
         return true;
     }
     bool consume(std::string_view& payload)const{

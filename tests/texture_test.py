@@ -8,11 +8,12 @@ src = (build.ROOT/'src/Vanilla.h').read_text(encoding='utf8')
 guide = (build.ROOT/'src/CameraGuide.h').read_text(encoding='utf8')
 client = (build.ROOT/'src/Client.h').read_text(encoding='utf8')
 sync = client[client.index('    void syncPreviewState()'):client.index('    void publish(')]
-frame = client[client.index('        toggleFrame(ui,'):client.index('        if (!sawHud)')]
+frame = client[client.index("        if(playing && !client.getGuiData()->isHudElementVisible"):client.index("        if(playing){\n            if(inactiveHud.")] + client[client.index('        toggleFrame(ui,'):client.index('        if (!sawHud)')]
 test = r"""
 #include <atomic>
 #include <mutex>
 #include "PreviewStream.h"
+#include "Diagnostics30.h"
 #include "Panel.h"
 #include <cassert>
 #include <iostream>
@@ -83,6 +84,8 @@ namespace script { std::vector<std::string> commands;void sendInterest(std::stri
 namespace inventoryTip { int resets=0; void reset(){++resets;} }
 struct FrameTest {
     struct {Layout layout;} options;
+    struct {bool active=false;} census;
+    struct {void clear(){}} censusPress,resetStatsPress,itemStatsPress,mobStatsPress,hsaPress;
     FrameTest(){options.layout.enabled=false;}
     bool route=false;
 """ + client[client.index('    bool showOtherChiefBed() const'):client.index('    void forgetTools()')] + r"""
@@ -126,13 +129,23 @@ int main(){
         FrameTest opt;
         auto& l=opt.options.layout;
         l.tools.flags &= ~extra::bit(22);
+        l.focus.town=false;
         l.villageLine=true;
         assert(!opt.showOtherChiefBed() && !(opt.featureMask() & extra::bit(22)));
         l.tools.showChiefBed=true;
         assert(opt.showOtherChiefBed() && (opt.featureMask() & extra::bit(22)));
+        diag30::safe=true;assert(opt.featureMask()==0);diag30::safe=false;
         assert(!(l.tools.flags & extra::bit(22)));
         l.villageLine=false;
         assert(!opt.showOtherChiefBed() && !(opt.featureMask() & extra::bit(22)));
+        l.enabled=true;l.tools.showChiefBed=false;
+        assert(!(opt.featureMask() & (extra::bit(23)|extra::bit(22))));
+        l.focus.town=true;
+        assert((opt.featureMask() & extra::bit(22)) && !(opt.featureMask() & extra::bit(23)));
+        l.focus.town=false;
+        l.tools.flags=0;
+        assert(!opt.showOtherChiefBed() && (opt.featureMask() & extra::bit(22)) && !(opt.featureMask() & extra::bit(23)));
+        l.village.bounds=true;assert(opt.featureMask() & extra::bit(23));
         FrameTest remote;
         remote.syncPreviewState();assert(script::commands.empty());
         remote.streamOffered=true;remote.syncPreviewState();
@@ -172,11 +185,12 @@ int main(){
         f.paint(ctx);
         assert(ctx.requests==6 && f.acceptPreviews);
         f.textures.next={};
+        f.census.active=true;
         f.key=true;
         f.paint(ctx);
         for(int i=0;i<1440;i++)f.paint(ctx);
         assert(ctx.requests==6 && !f.acceptPreviews && !f.textures.pending);
-        assert(f.clears==1 && inventoryTip::resets==1 && f.history.count==1);
+        assert(!f.census.active && f.clears==1 && inventoryTip::resets==1 && f.history.count==1);
         f.textures={};
         f.paint(ctx);
         assert(ctx.requests==6 && !f.acceptPreviews);

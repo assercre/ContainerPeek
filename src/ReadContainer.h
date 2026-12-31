@@ -1,5 +1,8 @@
 #pragma once
 #include "Sdk.h"
+#ifdef LL_PLAT_S
+#include "ReadPerf.h"
+#endif
 #include "Preview.h"
 #include "Sight.h"
 #include <mc/world/level/block/actor/FurnaceBlockActor.h>
@@ -83,11 +86,20 @@ inline void forItems(CompoundTag const& tag,std::string_view key,int limit,Callb
     }
 }
 inline void readDisplayFields(ItemStackBase const& s,Slot& out) {
+#ifdef LL_PLAT_S
+    readperf::mark(readperf::Durability);
+#endif
     if(s.mItem)out.maxStack=s.getMaxStackSize();
     if (s.mItem && s.isDamageableItem()) {
+#ifdef LL_PLAT_S
+        if(auto* trace=readperf::Span::current)trace->wear=true;
+#endif
         out.maximum=uint16_t(std::max(0,int(s.mItem->getMaxDamage())));
         out.damage=uint16_t(std::clamp(int(s.getDamageValue()),0,int(out.maximum)));
     }
+#ifdef LL_PLAT_S
+    readperf::mark(readperf::Tags);
+#endif
     if (!s.mUserData) return;
     auto const& tag=*s.mUserData;
     out.repair=std::max(0,tagNumber(tag,"RepairCost"));
@@ -278,13 +290,37 @@ inline Container const* inventory(BlockActor const& actor) {
 }
 inline Slot worldSlot(Level& level,ItemStackBase const& stack,bool details=true) {
     if(!stack.mCount || !stack.mItem || stack.isNull())return {};
+#ifdef LL_PLAT_S
+    readperf::mark(readperf::Identity);
+#endif
     auto id=stack.getTypeName();
     if(!validId(id))id="containerpeek:unknown";
-    Slot slot{std::move(id),stack.mCount,stack.getAuxValue(),stack.isEnchanted()};
+    auto aux=stack.getAuxValue();
+#ifdef LL_PLAT_S
+    readperf::mark(readperf::Glint);
+#endif
+    Slot slot{std::move(id),stack.mCount,aux,stack.isEnchanted()};
     if(!details && stack.mUserData && nestedLimit(slot.id)){
         readDisplayFields(stack,slot);
         slot.deferred=true;
+        // The hover reader still owns the recursive details. Count only the
+        // direct occupied indices needed for a badge on the closed box.
+        if(slot.id.ends_with("shulker_box")){
+            unsigned used=0;
+            for(auto key:{"Items","storage_item_component_content"}){
+                int ordinal=0;
+                forItems(*stack.mUserData,key,27,[&](CompoundTag const& row){
+                    int i=tagNumber(row,"Slot",ordinal++),n=tagNumber(row,"Count");
+                    if(i>=0 && i<27 && n>0 && n<=255)used|=1u<<i;
+                });
+                if(used)break;
+            }
+            slot.outerUsage=int8_t(std::popcount(used));
+        }
     }else readDisplay(stack,slot,&level);
+#ifdef LL_PLAT_S
+    readperf::mark(readperf::Slots);
+#endif
     return slot;
 }
 inline void readCargo(Level& level,Preview& p,Container const& data,int n,DetailRead details) {
@@ -539,15 +575,21 @@ inline constexpr bool defaultMachineRead=true;
 #else
 inline constexpr bool defaultMachineRead=false;
 #endif
-inline std::optional<Preview> inspectBlock(Level& level, BlockSource& region, Target const& target,Player const* viewer,bool info=true,bool machinesEnabled=defaultMachineRead,DetailRead details={}) {
+inline std::optional<Preview> inspectBlock(Level& level, BlockSource& region, Target const& target,Player const* viewer,bool info=true,bool machinesEnabled=defaultMachineRead,DetailRead details={},bool* siteCandidate=nullptr) {
     if(entityTarget(target)) return {};
     BlockPos pos{target.x,target.y,target.z};
     if(!region.getChunkAt(pos))return {};
     auto const& block=region.getBlock(pos);
+    // Use the same block snapshot for classification and machine state.
+    // Only real POI candidates need a second, validated lookup after reading slots.
+    if(siteCandidate){
+        auto id=types::base(block.getTypeName());
+        *siteCandidate=village::bed(id) || village::work(id);
+    }
     auto const* actor=loadedActor(region,pos,block);
     if(info)if(auto card=publicStatus<true>(&level,region,target,pos,actor,true,&block))return card;
     if (!actor || !supported(actor->getType())) {
-        if(machinesEnabled)if(auto status=machines::read<true>(region,pos,actor);!status.summary.empty()){
+        if(machinesEnabled)if(auto status=machines::read<true>(region,pos,actor,&block);!status.summary.empty()){
             Preview p{target,false,{}};
             p.machine=std::move(status);
             p.extra.signal=p.machine.power.value;
@@ -613,8 +655,12 @@ inline std::optional<Preview> inspectBlock(Level& level, BlockSource& region, Ta
     if(selectedChest && (n!=(mate?54:27) || !currentChest()))return {};
     Preview p{target, pendingLoot(*actor) || (other && pendingLoot(*other)), {}};
     p.slots.resize(n);
+#ifdef LL_PLAT_S
+    if(auto* trace=readperf::Span::current)trace->crafter=actor->getType()==Type::Crafter;
+    readperf::mark(readperf::Machine);
+#endif
     if(machinesEnabled && !p.pendingLoot){
-        p.machine=machines::read<true>(region,pos,actor);
+        p.machine=machines::read<true>(region,pos,actor,&block);
         p.extra.signal=p.machine.power.value;
     }
     if (n==54) p.mate=mate;
@@ -627,16 +673,28 @@ inline std::optional<Preview> inspectBlock(Level& level, BlockSource& region, Ta
         if(selectedChest && !currentChest())return {};
         return p;
     }
+#ifdef LL_PLAT_S
+    readperf::mark(readperf::Slots);
+#endif
     auto copySlot=[&](int i){
         ItemStack const& s=(second && i>=27) ? second->getItem(i-27) : first->getItem(i);
-        p.slots[i]=worldSlot(level,s,details.wants(i));
+        if(details.slot==DetailRead::counts){
+            if(s.mItem && s.mCount && !s.isNull()){
+                p.slots[i].id=s.getTypeName();
+                p.slots[i].count=s.mCount;
+            }
+        }else p.slots[i]=worldSlot(level,s,details.wants(i));
     };
     if(selectedChest){
         auto valid=[&]{
             return currentChest() && inventory(*actor)==first && first->getContainerSize()==(second?27:n) &&
                    (!second || (inventory(*other)==second && second->getContainerSize()==27));
         };
-        if(!readChestRows(n,valid,copySlot))return {};
+        auto resolved=[&](int i){
+            // Area scans read counts only and never resolve nested containers.
+            return details.wants(i) && !p.slots[i].deferred && nestedLimit(p.slots[i].id);
+        };
+        if(!readChestRows(n,valid,copySlot,resolved))return {};
         return p;
     }
     for (int i=0;i<n;++i)copySlot(i);
@@ -649,8 +707,12 @@ inline std::optional<Preview> inspect(Player& viewer, Target const& target,bool 
     auto& level=viewer.getLevel();
     auto& region=viewer.getDimensionBlockSource();
     if(entityTarget(target))return inspectActor(level,target,&viewer,machinesEnabled,villageCap?&region:nullptr,details);
-    auto result=inspectBlock(level,region,target,&viewer,info,machinesEnabled,details);
-    if(villageCap && (!result || (!result->mate && !result->pendingLoot))){
+    bool site=false;
+    auto result=inspectBlock(level,region,target,&viewer,info,machinesEnabled,details,villageCap?&site:nullptr);
+    if(site && (!result || (!result->mate && !result->pendingLoot))){
+#ifdef LL_PLAT_S
+        readperf::mark(readperf::Village);
+#endif
         if(auto r=village::lookupSite(level,region,{target.x,target.y,target.z})){
             if(!result)result.emplace(Preview{target,false,{}});
             result->resident=r;

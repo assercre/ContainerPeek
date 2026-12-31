@@ -9,6 +9,17 @@ inline std::string translateSignals(std::string_view raw,loc::Lang lang){
     // operator symbols always pass through unchanged.
     struct Entry {std::string_view words[5];};
     static constexpr Entry dict[]={
+        {{"下方抽取","Pull from below","下から吸い出し","아래에서 추출","Hút từ dưới"}},
+        {{"下方可抽取","Can be pulled from below","下から吸い出し可能","아래에서 추출 가능","Có thể hút từ dưới"}},
+        {{"下方漏斗已锁定","Lower hopper locked","下のホッパーはロック中","아래 호퍼 잠김","Phễu dưới bị khóa"}},
+        {{"下方漏斗已满","Lower hopper full","下のホッパーは満杯","아래 호퍼 가득 참","Phễu dưới đã đầy"}},
+        {{"下方物品不匹配","Lower hopper has no compatible slot","下に対応スロットなし","아래에 맞는 슬롯 없음","Phễu dưới không có ô phù hợp"}},
+        {{"耗尽约 ","Empty ~","空まで約 ","소진 약 ","Hết ~"}},
+        {{"装满约 ","Full ~","満杯まで約 ","가득 약 ","Đầy ~"}},
+        {{"堵点 ","Blocked ","詰まり ","막힘 ","Kẹt "}},
+        {{"设备 ","Device ","装置 ","장치 ","Thiết bị "}},
+        {{"缺口 ","Short ","不足 ","부족 ","Thiếu "}},
+        {{"件"," items"," 個","개"," vật phẩm"}},
         {{"信号 ","Signal ","信号 ","신호 ","Tín hiệu "}},
         {{"红石锁定","Locked by redstone","レッドストーンでロック","레드스톤 잠금","Bị khóa bởi đá đỏ"}},
         {{"未同步","Not synced","未同期","동기화 안 됨","Chưa đồng bộ"}},

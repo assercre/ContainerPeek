@@ -24,7 +24,8 @@ inline bool historyMatches(BlockSource& region,Preview const& v,std::string_view
     if(!region.getChunkAt(pos) || region.getBlock(pos).getTypeName()!=id)return false;
     return liveSlots(region,v,region.getBlock(pos));
 }
-inline bool captureVisible(LastSeen& history,ll::event::BeforeUIRenderEvent& ev,Layout const& layout) {
+template<class Observe>
+inline bool captureVisible(LastSeen& history,ll::event::BeforeUIRenderEvent& ev,Layout const& layout,Observe&& observe,bool keep) {
     auto& screen=ev.screenView();
     auto controller=screen.mController.get();
     if(!controller || !controller->_isContainerScreen() || screen.mIsExiting || screen.mIsTerminating)return false;
@@ -52,7 +53,8 @@ inline bool captureVisible(LastSeen& history,ll::event::BeforeUIRenderEvent& ev,
     if(items.size()==3)v.furnace=Furnace{};
     v.slots.reserve(items.size());
     for(auto const& item:items)v.slots.push_back(displaySlot(item));
-    history.remember(std::move(v),id,now);
+    observe(v,id);
+    if(keep)history.remember(std::move(v),id,now);
     return true;
 }
 }

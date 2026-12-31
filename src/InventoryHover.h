@@ -29,7 +29,7 @@ inline bool previewable(std::string_view id) {
 #include "Settings.h"
 #include <mc/client/gui/screens/controllers/CraftingScreenController.h>
 #include <mc/client/gui/controls/renderers/HoverTextRenderer.h>
-#include <ll/api/memory/Hook.h>
+#include "ClientStartup.h"
 
 namespace peek::inventoryTip {
 inline std::atomic_bool active=false;
@@ -130,28 +130,18 @@ inline unsigned finish(ll::event::AfterUIRenderEvent& e,Hud& cache) {
     auto flags=cache.inventory(ui,*current.slot,player->getLevel(),size.x,size.y,current.cursor);
     return flags | (current.replaced?1024u:0u);
 }
-struct Entry {int(*attach)(bool);bool(*detach)(bool);};
-inline Entry hooks[]={
-    {ContainerEnter::hook,ContainerEnter::unhook},{InventoryEnter::hook,InventoryEnter::unhook},
-    {ContainerLeave::hook,ContainerLeave::unhook},{ScreenLeave::hook,ScreenLeave::unhook},
-    {Tooltip::hook,Tooltip::unhook}
-};
+using Hooks=OptionalHooks<ContainerEnter,InventoryEnter,ContainerLeave,ScreenLeave,Tooltip>;
 inline void stop() {
     active.store(false);
     reset();
     if(!installed) return;
-    for(auto i=std::size(hooks);i>0;--i) hooks[i-1].detach(true);
+    Hooks::change(false);
     installed=false;
 }
 inline bool connect(bool standalone) {
     if(!standalone) {stop();return true;}
     if(!installed) {
-        size_t i=0;
-        for(;i<std::size(hooks);i++) if(hooks[i].attach(true)!=0) break;
-        if(i!=std::size(hooks)) {
-            while(i) hooks[--i].detach(true);
-            return false;
-        }
+        if(!Hooks::change(true))return false;
         installed=true;
     }
     active.store(true);

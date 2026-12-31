@@ -50,16 +50,40 @@ inline std::string lastSeenLabel(int elapsed,loc::Lang language){
     default:return n+(minutes?" 分钟前查看":" 秒前查看");
     }
 }
+// Playback timestamps use the recording timeline, including after seeking.
+inline std::string recordingClock(int64_t seconds){
+    if(seconds<0)return {};
+    auto pair=[](int64_t n){return (n<10?"0":"")+std::to_string(n);};
+    return (seconds>=3600?pair(seconds/3600)+":":"")+pair(seconds/60%60)+":"+pair(seconds%60);
+}
+// Stable ordering within each family preserves the user's slot order.
+inline unsigned itemFamily(std::string_view id){
+    auto key=types::base(id);
+    auto contains=[&](auto word){return key.find(word)!=key.npos;};
+    if(nestedLimit(id))return 0;
+    for(auto s:{"sword","_axe","pickaxe","shovel","_hoe","bow","helmet","boots","chestplate","leggings","elytra","shield","trident","mace","shears","fishing_rod"})if(contains(s))return 1;
+    for(auto s:{"bread","apple","carrot","potato","porkchop","beef","chicken","salmon","cod","potion","berries","melon","wheat","seeds","cookie","cake","stew"})if(contains(s))return 2;
+    for(auto s:{"redstone","hopper","comparator","repeater","piston","lever","rail","observer","dropper","dispenser","crafter","target"})if(contains(s))return 3;
+    for(auto s:{"log","wood","stone","brick","dirt","planks","sand","block","ore","glass","wool","slab","stairs","concrete"})if(contains(s))return 4;
+    return 5;
+}
+inline int boxBadge(Slot const& s){
+    if(!s.id.ends_with("shulker_box"))return -1;
+    if(s.deferred)return s.outerUsage>=0 && s.outerUsage<=27?s.outerUsage:-1;
+    unsigned bits=0;
+    for(auto const& v:s.contents)if(v.index<27 && v.count)bits|=1u<<v.index;
+    return std::popcount(bits);
+}
 struct Plan {
     std::array<int,maxSlots> index{},counts{};
     int mode{},used{},occupied{},size{};
-    bool meter=false,signal=false,saddleChest=false,core=false;
+    bool meter=false,signal=false,saddleChest=false,core=false,storage=false;
     void build(Preview const& p,std::string_view id,Layout const& l){
         mode=used=occupied=0;
         size=int(p.slots.size());
         saddleChest=saddleChestFor(p,id);
         core=size==1 && entityTarget(p.target) && types::base(id)=="sulfur_cube";
-        bool storage=size>1 && !p.pendingLoot && !p.info && !p.furnace && storageGrid(id,entityTarget(p.target));
+        storage=size>1 && !p.pendingLoot && !p.info && !p.furnace && storageGrid(id,entityTarget(p.target));
         meter=storage && l.capacity;
         signal=meter && types::base(id)!="ender_chest";
         if(storage)mode=std::clamp(l.viewMode,0,2);
@@ -73,6 +97,18 @@ struct Plan {
             else j=used;
             if(j==used){index[j]=i;counts[j]=0;++used;}
             counts[j]+=int(s.count);
+        }
+        if(mode==2){
+            std::array<unsigned,maxSlots> keys{};
+            std::array<unsigned,6> order{};unsigned families=0;
+            for(int j=0;j<used;++j){
+                auto f=itemFamily(p.slots[index[j]].id);
+                if(!order[f])order[f]=++families;
+                keys[j]=order[f];
+                for(int k=j;k && keys[k]<keys[k-1];--k){
+                    std::swap(keys[k],keys[k-1]);std::swap(index[k],index[k-1]);std::swap(counts[k],counts[k-1]);
+                }
+            }
         }
     }
 };
@@ -158,6 +194,8 @@ struct Card {
     int mode=0;
     float detailTop=0,meterTop=0,villageTop=0;
     int villageRows=0,historySeconds=-1;
+    bool recordingView=false,syncedInventory=false;
+    int64_t recordingSeconds=-1;
     village::Info const* tracking=nullptr; // Frame-local, never part of the plan cache.
     std::optional<Grid> backdrop;
     std::optional<Health> health;
@@ -280,7 +318,7 @@ struct PanelMotion {
             if(tools.on(32) && field)footer+=2;
             if(tools.on(35) && i<types::count && types::cropPlant(types::all[i]))++footer;
         }else if(l.machineDetails){
-            int charts=int(tools.on(11))+int(tools.on(12));
+            int charts=int(tools.on(11))+2*int(tools.on(12));
             switch(p.machine.readout.kind){
             case Meter::Idle:
                 if(p.machine.power.side!=Connector::None){

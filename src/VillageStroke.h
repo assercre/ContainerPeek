@@ -9,11 +9,11 @@ namespace peek::camera {
 struct VillageStroke {
     Vec3 right,up,forward;
     float unit;
-    std::array<Vec3,64> vertices{};
+    std::array<Vec3,96> vertices{};
     unsigned count=0;
     static float dot(Vec3 a,Vec3 b){return a.x*b.x+a.y*b.y+a.z*b.z;}
     static bool finite(Vec3 a){return std::isfinite(dot(a,a));}
-    void segment(Vec3 a,Vec3 b,float pixels,bool arrow=false,float reveal=1.f){
+    void segment(Vec3 a,Vec3 b,float pixels,bool arrow=false,float reveal=1.f,int style=0){
         if(!finite(a) || !finite(b) || !(unit>0 && unit<.1f) || count+12>vertices.size())return;
         float z0=dot(a,forward),z1=dot(b,forward);
         constexpr float nearPlane=.055f;
@@ -33,7 +33,7 @@ struct VillageStroke {
             z1=z0+f*(z1-z0);
         }
         float dx=dot(b,right)*z0-dot(a,right)*z1,dy=dot(b,up)*z0-dot(a,up)*z1;
-        float len=std::hypot(dx,dy);
+        float len=std::sqrt(dx*dx+dy*dy);
         if(!std::isfinite(len) || len<=1.e-7f)return;
         float distance=len/(unit*z0*z1);
         dx/=len;dy/=len;
@@ -42,7 +42,22 @@ struct VillageStroke {
             vertices[count++]={p.x+right.x*x+up.x*y,p.y+right.y*x+up.y*y,p.z+right.z*x+up.z*y};
         };
         float r=.5f*pixels;
-        put(a,z0,-r,-r);put(a,z0,-r,r);put(b,z1,r,r);put(b,z1,r,-r);
+        auto strip=[&](float start,float end,float offset,float half){
+            // Along/side are in physical screen pixels at either depth.
+            put(a,z0,start,offset-half);put(a,z0,start,offset+half);
+            put(b,z1,end-distance,offset+half);put(b,z1,end-distance,offset-half);
+        };
+        if(style==1 && distance>=20.f && count+44<=vertices.size()){
+            int n=int(std::clamp(distance/(10.f+pixels),2.f,9.f));
+            float step=distance/(float(n)-.35f);
+            for(int i=0;i<n;++i)strip(i*step-r,(i+.65f)*step+r,0,r);
+        }else if(style==2 && distance>12.f && count+16<=vertices.size()){
+            float half=std::max(.5f,r*.65f);
+            strip(-r,distance+r,-half-.8f,half);
+            strip(-r,distance+r,half+.8f,half);
+        }else{
+            put(a,z0,-r,-r);put(a,z0,-r,r);put(b,z1,r,r);put(b,z1,r,-r);
+        }
         if(arrow && distance>=18){
             float tail=std::min(distance*.42f,8.f+pixels*2.f);
             for(float side:{-1.f,1.f}){
@@ -51,9 +66,9 @@ struct VillageStroke {
             }
         }
     }
-    void box(Vec3 lo,Vec3 hi,float width){
+    void box(Vec3 lo,Vec3 hi,float width,float limit=32.f){
         if(!finite(lo) || !finite(hi) || hi.x<=lo.x || hi.y<=lo.y || hi.z<=lo.z ||
-           hi.x-lo.x>32 || hi.y-lo.y>32 || hi.z-lo.z>32)return;
+           hi.x-lo.x>limit || hi.y-lo.y>limit || hi.z-lo.z>limit)return;
         auto point=[&](int i){return Vec3{(i&1)?hi.x:lo.x,(i&2)?hi.y:lo.y,(i&4)?hi.z:lo.z};};
         for(int i=0;i<8;++i)for(int axis=1;axis<=4;axis<<=1)
             if(!(i&axis))segment(point(i),point(i|axis),width);

@@ -18,14 +18,17 @@ struct Bucket {
         count.fetch_add(1,std::memory_order_relaxed);
     }
 };
-inline std::array<Bucket,Count> buckets{};
+inline std::array<Bucket,Count> buckets{},totals{};
 struct Timer {
     using Clock=std::chrono::steady_clock;
     Section section;
     bool enabled;
     Clock::time_point start;
     Timer(Section s,bool on):section(s),enabled(on),start(on?Clock::now():Clock::time_point{}){}
-    ~Timer(){if(enabled)buckets[section].record(uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-start).count()));}
+    ~Timer(){if(enabled){
+        auto ns=uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-start).count());
+        buckets[section].record(ns);totals[section].record(ns);
+    }}
 };
 inline std::string drain(){
     static constexpr char const* labels[]={"UI","Box","Link","HP","Mob"};

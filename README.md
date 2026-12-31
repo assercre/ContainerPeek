@@ -2,13 +2,13 @@
 
 # ContainerPeek · 容器预览
 
-**[下载 3.0.0 测试版](https://github.com/assercre/ContainerPeek/releases/tag/v3.0.0-beta.1)**　[更新内容与按键](CHANGELOG-3.0.0.md)　[测试版源码](https://github.com/assercre/ContainerPeek/tree/beta/3.0.0)
+[3.0.0 更新说明与默认按键](CHANGELOG-3.0.0.md)
 
-新增范围统计、生物检测、结构生成点 HSA 和同屏布局编辑。测试版适用于基岩版 1.26.60。以下为 2.1 正式版使用说明。
+新增红石路线引导、范围统计、生物检测、结构生成点 HSA 和同屏布局编辑，适用于基岩版 1.26.60。
 
-**准星对准箱子，就能看见里面的物品。** 不用开箱，按住 **左 Alt** 还能展开箱子里的潜影盒。转身去找材料前，按 **F8** 把预览留在屏幕上。
+**准星对准箱子，就能看见里面的物品。** 不用开箱，按住 **左 Alt** 还能展开箱子里的潜影盒。转身去找材料前，按 **Y** 把预览留在屏幕上。
 
-[下载 2.1](https://github.com/assercre/ContainerPeek/releases/tag/v2.1.0)　[其他游戏版本](#选择安装包)　[完整功能表](ContainerPeek-功能总表.md)　[反馈问题](https://github.com/assercre/ContainerPeek/issues/new?template=bug_report.yml)　[English](README.en.md)
+[下载 3.0.0](https://github.com/assercre/ContainerPeek/releases/tag/v3.0.0)　[其他游戏版本](#选择安装包)　[完整功能表](ContainerPeek-功能总表.md)　[反馈问题](https://github.com/assercre/ContainerPeek/issues/new?template=bug_report.yml)　[English](README.en.md)
 
 ![准星指向大箱子，预览框显示两半箱子的物品](assets/containerpeek.jpg)
 
@@ -18,13 +18,13 @@
 | --- | --- | --- |
 | 这一箱还能放多少铁锭？ | 箱子、木桶或运输矿车 | 按住 **左 Alt** 指向铁锭，查看同类合计和剩余空间。也可以隐藏空格子或按物品汇总。 |
 | 哪个村民占了这张床？ | 床头、床尾或工作站 | 沿连线找到认领者。反过来对准村民能看到职业、床和工作站。**J** 控制村民连线，线宽有四档。 |
-| 漏斗里的东西为什么不走？ | 运输线起点的漏斗 | 按 **左 Alt + R** 沿出口追踪，最多查看 31 个漏斗。检查红石锁定、下游空间和环路。 |
+| 漏斗里的东西为什么不走？ | 运输线起点的漏斗 | 按 **左 Alt + Home** 沿出口追踪，最多查看 31 个漏斗。检查红石锁定、下游空间和环路。 |
 | 红石在哪一段没信号？ | 红石粉、中继器或比较器 | 查看信号强度、中继延迟和锁定状态，核对比较器的后方输入、侧面输入和输出。 |
 | 作物为什么没长？ | 作物、耕地或瓜茎 | 查看生长阶段、光照、土壤水分和结果空间。对准蜂箱还能看蜜量和采收提示。 |
 | 动物还要多久长大？ | 幼崽或成年动物 | 查看成长时间、繁殖食物和冷却。对准正在转化的生物，还能查看转化进度。 |
 | 想隔着一段距离看装置？ | 已加载区域中的装置 | 选择内置自由摄像机后按 **F4** 观察。人物留在原地，仍会受伤。 |
 
-以上是 2.1 的默认按键。部分信息要在「进阶设置」的「功能扩展」中开启。联机时，实时库存、村民归属和精确计时需要配套服务端提供数据。
+默认按键可在「统一按键设置」中修改。联机时，实时库存、村民归属和精确计时需要配套服务端提供数据。
 
 ## 箱子里还有潜影盒
 
@@ -54,24 +54,24 @@
 
 | 想调整什么 | 在哪里设置 |
 | --- | --- |
-| 头顶血条 | 在「进阶设置」的「显示和按键」中打开「血条详细设置」。2.1 默认关闭。开启后无需瞄准，可选头顶优先、仅头顶或两处显示，并调整距离、大小、数量和防重叠。 |
+| 头顶血条 | 在「高级内容 → 血条详细设置」中调整距离、大小、数量和防重叠。 |
 | 预览位置和大小 | 点「调整布局」，拖动预览框，滚轮缩放。点「预览对象」里的色块可给某种目标单独配色。 |
 | 村民、嘎枝和树心 | 在「连线与动画」里分别开关两类连线，调整颜色、粗细及动画。想查看其他村民时也标出村长床头，可开启「旁看村长床」。 |
-| 找到某个开关 | 进入「功能扩展」，按 **Ctrl + F** 搜拼音或英文，也能粘贴中文。共 53 项扩展，鼠标停在选项上可查看说明。 |
+| 找到某个开关 | 按 **Ctrl + F** 搜索中文、拼音或英文，鼠标悬停查看说明。 |
 | 常用配置 | 在「预设和文件」里单击空卡保存，单击已存卡载入草稿，双击确认覆盖。四张卡都能改名，也能导入、导出本机 JSON。 |
 
-改完回到首页点「保存并完成」。游戏中按 **K** 开关全部预览。信息超过一页时，按住 **左 Alt** 再按 **PgUp / PgDn** 翻页。
+点「保存」继续编辑，或点「保存并退出」。游戏中按 **K** 开关全部预览。信息超过一页时，按住 **左 Alt** 再按 **PgUp / PgDn** 翻页。
 
 ## 选择安装包
 
-**Windows x64，基岩版 1.26.60。** 单人只装[个人端](https://github.com/assercre/ContainerPeek/releases/tag/v2.1.0)。联机时服主使用同一版本的服务端。可在 [LeviLauncher 资源目录](https://levimc.org/mods/github.com/assercre/ContainerPeek/)搜索 ContainerPeek，或下载对应的 `.mcmod` 导入游戏实例。
+**Windows x64，基岩版 1.26.60。** 单人只装[个人端](https://github.com/assercre/ContainerPeek/releases/tag/v3.0.0)。联机时服主使用同一版本的服务端。可在 [LeviLauncher 资源目录](https://levimc.org/mods/github.com/assercre/ContainerPeek/)搜索 ContainerPeek，或下载对应的 `.mcmod` 导入游戏实例。
 
 > [!IMPORTANT]
-> **新装服务端默认仅管理员能预览。** 先停服并备份，将 ZIP 解压至服务端根目录，保留原配置。模组不校验领地和锁箱权限。关闭 `operatorsOnly` 后，普通玩家也能查看他人的箱子。人物默认距离为 6 格，镜头默认预览距离为 15 格。镜头位置由客户端提供，镜头与人物之间没有距离限制。
+> 3.0.0 服务端包默认允许普通玩家预览，模组不校验领地和锁箱权限。仅限管理员使用时，请在启动前将 `operatorsOnly` 改为 `true`。先停服并备份，将 ZIP 解压至服务端根目录，保留原配置。
 
 | 基岩版 | 下载页 | 个人端与 LL | 服务端与 LL | 服务端目录 | 校验 |
 | --- | --- | --- | --- | --- | --- |
-| **1.26.60.05** | [2.1](https://github.com/assercre/ContainerPeek/releases/tag/v2.1.0) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.1.0/ContainerPeek-Survival-Client-v2.1.0-MC26.60-Windows-x64.mcmod) · 26.60.14 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.1.0/ContainerPeek-Server-v2.1.0-MC26.60-Windows-x64.zip) · 26.60.7 | mods | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.1.0/SHA256SUMS.txt) |
+| **1.26.60.05** | [3.0.0](https://github.com/assercre/ContainerPeek/releases/tag/v3.0.0) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v3.0.0/ContainerPeek-Survival-Client-v3.0.0-MC26.60-Windows-x64.mcmod) · 26.60.14 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v3.0.0/ContainerPeek-Server-v3.0.0-MC26.60-Windows-x64.zip) · 26.60.7 | mods | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v3.0.0/SHA256SUMS.txt) |
 | **1.26.51.01** | [2.0.7](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.7) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.7/ContainerPeek-Survival-Client-v2.0.7-MC26.51-Windows-x64.mcmod) · 26.51.9 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.7/ContainerPeek-Server-v2.0.7-MC26.51-Windows-x64.zip) · 26.51.9 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.7/SHA256SUMS.txt) |
 | **1.26.40.05** | [2.0.6](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.6) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.6/ContainerPeek-Survival-Client-v2.0.6-MC26.40-Windows-x64.mcmod) · 26.40.6 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.6/ContainerPeek-Server-v2.0.6-MC26.40-Windows-x64.zip) · 26.40.6 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.6/SHA256SUMS.txt) |
 | **1.26.32.02** | [2.0.5](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.5) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.5/ContainerPeek-Survival-Client-v2.0.5-MC26.32-Windows-x64.mcmod) · 26.32.4 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.5/ContainerPeek-Server-v2.0.5-MC26.32-Windows-x64.zip) · 26.32.4 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.5/SHA256SUMS.txt) |
@@ -80,7 +80,7 @@
 | **1.21.132.01** | [2.0.2](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.2) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.2/ContainerPeek-Survival-Client-v2.0.2-MC1.21.132-Windows-x64.mcmod) · 1.9.9 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.2/ContainerPeek-Server-v2.0.2-MC1.21.132-Windows-x64.zip) · 1.9.9 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.2/SHA256SUMS.txt) |
 | **1.21.124.02** | [2.0.1](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.1) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.1/ContainerPeek-Survival-Client-v2.0.1-MC1.21.124-Windows-x64.mcmod) · 1.8.0-rc.2 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.1/ContainerPeek-Server-v2.0.1-MC1.21.124-Windows-x64.zip) · 1.8.0-rc.2 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.1/SHA256SUMS.txt) |
 
-LL 指 LeviLamina。**2.1 仅适配 1.26.60，也是唯一做过大范围实机测试的游戏版本。** 其余七版使用表中对应的 2.0 系列安装包，建议先备份，在独立世界或测试服试用。
+LL 指 LeviLamina。3.0.0 适配 1.26.60。其他游戏版本请使用表中对应的安装包。
 
 <details>
 <summary>旧版兼容性与使用限制</summary>

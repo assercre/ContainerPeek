@@ -60,7 +60,9 @@ LL_TYPE_INSTANCE_HOOK(
     auto target=sink.load();
     if(target && packet.mMessageId.get()==interest) {
         auto const& data=packet.mMessageValue.get();
-        if(data.size()!=PreviewStream::size && data.size()!=PreviewStream::featureSize)return;
+        if(data.size()!=PreviewStream::size && data.size()!=PreviewStream::featureSize &&
+           !(data.starts_with("A") && data.size()<=80) &&
+           !(data.starts_with("H ") && data.size()<=20))return;
         auto player=thisFor<NetEventCallback>()->_getServerPlayer(source,packet.mSenderSubId);
         if(player && !player->isSimulated() && player->isPlayerInitialized())target->subscription(*player,data);
         return;
@@ -90,9 +92,11 @@ inline void send(Player const& player,std::string const& key,std::string const& 
     ScriptMessagePacket{ScriptMessagePacketPayload{key,value}}.sendTo(player);
 }
 #endif
-struct Connection {
-    std::optional<ll::memory::HookRegistrar<MessageHook>> hooks;
+template<class... ExtraHooks>
+struct ConnectionWith {
+    std::optional<ll::memory::HookRegistrar<MessageHook,ExtraHooks...>> hooks;
     void open(Sink& receiver) { hooks.emplace(); sink.store(&receiver); }
     void close() { sink.store(nullptr); hooks.reset(); }
 };
+using Connection=ConnectionWith<>;
 } // namespace peek::script

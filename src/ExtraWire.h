@@ -121,7 +121,7 @@ inline std::string core(Preview const& p){return encode(p,true,true,true,true,tr
 inline void field(std::string& out,std::string_view data){put(out,data.size(),4);out+=data;}
 // For sparse updates send the new non-slot metadata followed by only the
 // changed indices (including clears). The existing codec validates both.
-inline std::string pack(Preview const& p,Preview const* baseline,uint32_t sequence,bool deep,bool wide=false){
+inline std::string pack(Preview const& p,Preview const* baseline,uint32_t sequence,bool deep,bool wide=false,bool pulses=false){
     if(!sequence || p.slots.size()>maxSlots)return {};
     // New electrical blocks need no new meter or framing flag. Their
     // synchronized block state is read by the viewer, strength comes here.
@@ -206,11 +206,16 @@ inline std::string pack(Preview const& p,Preview const* baseline,uint32_t sequen
     }
     if(out.size()>maxWire && !blank){out.resize(beforeExtra);writeExtra(out,{});put(out,0);}
     if(out.size()>maxWire)return {};
+    if(pulses && p.pulses && out.size()+14<=maxWire && uint8_t(out[beforeExtra]) && !entityTarget(p.target)){
+        auto const& s=*p.pulses;
+        put(out,s.session,4);put(out,s.edges,4);
+        put(out,s.high,2);put(out,s.period,2);put(out,s.interval,2);
+    }
     return out;
 }
 inline uint32_t successor(uint32_t n){return ++n?n:1;}
 inline bool newer(uint32_t n,uint32_t old){return n && (!old || (n!=old && uint32_t(n-old)<0x80000000u));}
-inline std::optional<Preview> unpack(Reader& r,unsigned kind,Preview const* baseline,bool wide=false){
+inline std::optional<Preview> unpack(Reader& r,unsigned kind,Preview const* baseline,bool wide=false,bool pulses=false){
     std::optional<Preview> p;
     uint64_t mask=0;
     if(kind==only){
@@ -265,6 +270,12 @@ inline std::optional<Preview> unpack(Reader& r,unsigned kind,Preview const* base
             if(slot.count)slot.maxStack=shared?shared:uint16_t(r.get(2));
         }
     }
+    if(pulses && r.ok && r.b.size()==14 && !entityTarget(p->target) && p->extra.signal>=0){
+        PulseStamp s{uint32_t(r.get(4)),uint32_t(r.get(4)),uint16_t(r.get(2)),uint16_t(r.get(2)),uint16_t(r.get(2))};
+        if(!s.session || s.high>10000 || s.period>10000 || s.interval>350 ||
+           (!s.edges && s.high) || (s.edges<2 && s.period))return {};
+        p->pulses=s;
+    }
     if(!r.ok || !r.b.empty())return {};
     return p;
 }
@@ -283,7 +294,7 @@ struct Receiver {
     std::optional<Preview> previous;
     uint32_t revision=0,sequence=0;
     bool resync=false;
-    std::optional<Preview> read(std::string_view data,bool text,uint32_t current,bool wide=false){
+    std::optional<Preview> read(std::string_view data,bool text,uint32_t current,bool wide=false,bool pulses=false){
         if(!current)return {};
         if(current!=revision){previous.reset();sequence=0;revision=current;}
         resync=false;
@@ -298,7 +309,7 @@ struct Receiver {
         uint32_t n=uint32_t(r.get(4));
         if(!newer(n,sequence))return {};
         if(kind==patch && (!previous || n!=successor(sequence))){resync=true;return {};}
-        auto p=unpack(r,kind,previous?&*previous:nullptr,wide);
+        auto p=unpack(r,kind,previous?&*previous:nullptr,wide,pulses);
         if(!p){resync=true;return {};}
         sequence=n;
         if(!p->slots.empty() && !p->pendingLoot)previous=*p;
@@ -311,16 +322,28 @@ struct Receiver {
 struct Sender {
     uint32_t sequence=0;
     Clock::time_point complete{};
+    // An early server ray can change chests without changing the subscription.
+    // Track this pair's budget separately from the monotonic wire sequence.
+    unsigned chestConfirms{};
     bool due(Clock::time_point now)const{
         return sequence && (now<complete || now-complete>=std::chrono::milliseconds(600));
     }
-    std::string write(Preview const& p,Preview const* prior,Clock::time_point now,uint64_t flags,bool wide=false){
+    std::string write(Preview const& p,Preview const* prior,Clock::time_point now,uint64_t flags,bool wide=false,bool pulses=false){
         uint32_t n=successor(sequence);
         bool canPatch=sequence && !due(now) && extra::enabled(flags,48);
-        auto payload=pack(p,canPatch?prior:nullptr,n,extra::enabled(flags,4),wide);
-        if(payload.empty() && canPatch)payload=pack(p,nullptr,n,extra::enabled(flags,4),wide);
+        pulses=pulses && extra::enabled(flags,12);
+        auto payload=pack(p,canPatch?prior:nullptr,n,extra::enabled(flags,4),wide,pulses);
+        if(payload.empty() && canPatch)payload=pack(p,nullptr,n,extra::enabled(flags,4),wide,pulses);
         if(!payload.empty()){
-            if(uint8_t(payload.front())!=patch)complete=now;
+            if(uint8_t(payload.front())!=patch){
+                complete=now;
+                bool pair=p.mate && p.slots.size()==54 && !p.pendingLoot && pairDirection(p.target,*p.mate);
+                bool same=pair && prior && ((prior->target==p.target && prior->mate==p.mate) ||
+                                            (prior->target==*p.mate && prior->mate==p.target));
+                // Neither a periodic full refresh nor crossing the seam earns
+                // more confirms. Changes on a scheduled read use a slot too.
+                chestConfirms=pair && !same ? 2u : 0u;
+            }else if(chestConfirms)--chestConfirms;
             sequence=n;
         }
         return payload;
@@ -343,18 +366,75 @@ inline PublicKind publicKind(std::string_view id){
     if(id=="furnace" || id=="smoker" || id=="blast_furnace")return PublicKind::Furnace;
     return PublicKind::None;
 }
+// Avoid copying full inventories at targets that only one player observes.
+// Hints hold no items or player IDs. A miss simply asks for a fresh read.
+struct ShareHints {
+    struct Hint {Target target; Clock::time_point at; bool shared;};
+    std::array<Hint,16> seen{};
+    size_t size{},next{};
+    bool wantsCopy(Target t,Clock::time_point now){
+        for(size_t i=0;i<size;++i){
+            auto& row=seen[i];
+            if(row.target!=t)continue;
+            if(row.at==now){row.shared=true;return true;}
+            bool copy=row.shared || now<row.at || now-row.at>=std::chrono::seconds(1);
+            row={t,now,false};
+            return copy;
+        }
+        seen[next]={t,now,false};
+        next=(next+1)%seen.size();
+        if(size<seen.size())++size;
+        return true;
+    }
+};
 struct TickCache {
     struct Entry { Preview p; PublicKind kind; unsigned profile; };
     std::vector<Entry> entries;
+    ShareHints* hints{};
+    Clock::time_point frame{};
+    TickCache()=default;
+    TickCache(ShareHints& history,Clock::time_point now):hints(&history),frame(now){}
     template<class Inspect>
     std::optional<Preview> get(Target t,PublicKind kind,unsigned profile,Inspect&& inspect){
         if(kind==PublicKind::None || entityTarget(t))return inspect();
+        if(hints && !hints->wantsCopy(t,frame))return inspect();
         for(auto const& e:entries)
             if(e.p.target==t && e.kind==kind && e.profile==profile)return e.p;
         auto p=inspect();
         if(p && !p->pendingLoot && p->target==t && !p->slots.empty() && entries.size()<16)
             entries.push_back({*p,kind,profile});
         return p;
+    }
+};
+// A new stream revision invalidates the old snapshot. At the default
+// two-tick cadence only, allow the next tick to acquire a fresh target
+// after a recent double chest. This carries no target or item data forward.
+// Bound repeated requests, even if the user alternates targets every tick.
+struct ChestRefresh {
+    Clock::time_point next{};
+    // At most two unchanged deltas for a newly acquired pair, on already scheduled
+    // authorized reads (~200 and ~400 ms). This also covers a ~500 ms look
+    // each way without extending the client's 800 ms receipt lifetime.
+    static bool confirm(Sender const& tx,Recent const& last,Clock::time_point now,
+                        uint64_t flags,int interval){
+        if(interval!=2 || !tx.sequence || !tx.chestConfirms || !extra::enabled(flags,45) || !extra::enabled(flags,48) ||
+           !last.value || last.arrived<tx.complete || now-last.arrived<std::chrono::milliseconds(175) ||
+           tx.due(now))return false;
+        if(tx.chestConfirms==2 ? last.arrived!=tx.complete : last.arrived-tx.complete<std::chrono::milliseconds(175))return false;
+        auto const& p=*last.value;
+        return !p.pendingLoot && p.slots.size()==54 && p.mate && pairDirection(p.target,*p.mate);
+    }
+    bool schedule(PreviewStream const& stream, Recent const* previous, Clock::time_point now,
+                  int interval, uint64_t allowed){
+        if(interval!=2 || !stream.active() || stream.paused || !stream.extras ||
+           !extra::enabled(allowed & stream.features,45) || now<next ||
+           !previous || !previous->value || now<previous->arrived ||
+           now-previous->arrived>=std::chrono::milliseconds(800))return false;
+        auto const& sample=*previous->value;
+        if(!sample.mate || sample.pendingLoot || sample.slots.size()!=54 ||
+           !pairDirection(sample.target,*sample.mate))return false;
+        next=now+std::chrono::milliseconds(150);
+        return true;
     }
 };
 struct Poll {

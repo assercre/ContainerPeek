@@ -1,5 +1,6 @@
 #pragma once
 #include "VillageStroke.h"
+#include "OverlaySight.h"
 #include "VillageBatch.h"
 
 namespace peek::camera {
@@ -13,6 +14,7 @@ struct VillageCanvas {
     unsigned marks=0;
     bool lightFrames=false;
     bool batched=false;
+    bool solidBatch=false;
     static constexpr unsigned residentMark=1u,siteMark=2u;
 #if defined(LL_PLAT_C) || defined(PEEK_VILLAGE_BATCH_TEST)
     VillageBatch* batch=nullptr;
@@ -44,7 +46,7 @@ struct VillageCanvas {
     // A horizontal or vertical edge takes one fill. For sloped edges, clip
     // to the viewport first, then rasterise across the shorter dimension.
     // The budget is independent of world distance and near-plane crossings.
-    void quad(Vec3 const* v,unsigned tint,bool smooth,unsigned role){
+    void quad(Vec3 const* v,unsigned tint,bool smooth,unsigned role,float coverage=1.f){
         float x[4],y[4];
         for(int i=0;i<4;++i){
             float z=mesh.dot(v[i],mesh.forward);
@@ -72,7 +74,7 @@ struct VillageCanvas {
         if(outside(x,w) || outside(y,h))return;
 #if defined(LL_PLAT_C) || defined(PEEK_VILLAGE_BATCH_TEST)
         if(batch){
-            batch->ribbon(x,y,begin,end,tint,pixel,smooth);
+            batch->ribbon(x,y,begin,end,tint,pixel,smooth,coverage);
             marks|=role;
             return;
         }
@@ -111,7 +113,7 @@ struct VillageCanvas {
             left=std::max(0.f,left);right=std::min(w,right);
             top=std::max(0.f,top);bottom=std::min(h,bottom);
             if(right<=left || bottom<=top)return;
-            ui.fillRectangle(RectangleArea{left,right,top,bottom},color,opacity);
+            ui.fillRectangle(RectangleArea{left,right,top,bottom},color,opacity*coverage);
             marks|=role;
         };
         for(int j=1;j<=steps;++j){
@@ -127,7 +129,9 @@ struct VillageCanvas {
     // Use the actual number of visible box vertices after near-plane clipping.
     // A link and its arrow always retain antialiasing, including on slow frames.
     void submit(unsigned tint,unsigned boxVertices=0,unsigned role=siteMark){
-        for(unsigned i=0;i+3<mesh.count;i+=4)quad(mesh.vertices.data()+i,tint,!lightFrames || i>=boxVertices,role);
+        auto frameOpacity=OverlaySight::opacity(false),lineOpacity=OverlaySight::opacity(true);
+        for(unsigned i=0;i+3<mesh.count;i+=4)
+            quad(mesh.vertices.data()+i,tint,!lightFrames || i>=boxVertices,role,i<boxVertices?frameOpacity:lineOpacity);
         mesh.count=0;
     }
     // A screen-facing crown sits above the resolved pillow, independent of its
@@ -154,12 +158,12 @@ struct VillageCanvas {
         auto patch=[&](int a,int b,int width,int height,unsigned tint){
 #if defined(LL_PLAT_C) || defined(PEEK_VILLAGE_BATCH_TEST)
             if(batch){
-                batch->rectangle(left+a*unit,left+(a+width)*unit,y+b*unit,y+(b+height)*unit,tint);
+                batch->rectangle(left+a*unit,left+(a+width)*unit,y+b*unit,y+(b+height)*unit,tint,OverlaySight::opacity(false));
                 return;
             }
 #endif
             ui.fillRectangle(RectangleArea{left+a*unit,left+(a+width)*unit,y+b*unit,y+(b+height)*unit},
-                             mce::Color(tint),1.f);
+                             mce::Color(tint),OverlaySight::opacity(false));
         };
         patch(5,0,3,5,crownInk);
         patch(4,2,5,3,crownInk);
@@ -178,6 +182,7 @@ struct VillageCanvas {
             batch=nullptr;
             draw->flush();
             batched=draw->count>0;
+            solidBatch=batched && draw->solid.has_value();
             return;
         }
 #endif

@@ -1,5 +1,6 @@
 #pragma once
 #include "Preview.h"
+#include "VillageSurvey.h"
 #include <iterator>
 #include <mc/world/actor/ActorFlags.h>
 #include <mc/world/effect/MobEffectIds.h>
@@ -95,7 +96,11 @@ inline void membership(Actor& a,BlockSource& region,Info& r,VillagerSites* sites
             auto head=claimedPillow(region,pos,index);
             if(!head)return {};
             pos=*head;
-        }else if(!region.getChunkAt(pos) || !work(types::base(region.getBlock(pos).getTypeName())))return {};
+        }else{
+            if(!region.getChunkAt(pos))return {};
+            auto block=types::base(region.getBlock(pos).getTypeName());
+            if(!work(block) || !jobMatches(r.job,block))return {};
+        }
         return Target{int(region.getDimensionId()),pos.x,pos.y,pos.z};
     };
     sites->job=resolve(POIType::Jobsite);

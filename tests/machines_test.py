@@ -170,6 +170,8 @@ int main(){
         };
         auto simple=inspectCart({DetailRead::outer}),all=inspectCart({});
         assert(total(simple)==0 && total(all)==729 && !encode(all).empty());
+        assert(simple.slots.front().outerUsage==27);
+        auto lost=all;lost.slots[0].contents.pop_back();assert(!DetailRead::completePin(lost,simple));
         assert(DetailRead{}.missing(simple) && DetailRead::completePin(all,simple));
         assert(total(inspectCart({},true))==0);
         for(int i=0;i<27;++i){

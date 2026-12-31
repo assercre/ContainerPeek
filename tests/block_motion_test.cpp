@@ -3,8 +3,12 @@
 #include "../src/Presentation.h"
 #include "../src/LastSeen.h"
 #include "../src/ChestHandoff.h"
+#include "../src/ChestDiagnostics.h"
+#include "../src/ChestReturn.h"
+#include "../src/ChestAcquire.h"
 #include <cassert>
 #include <iostream>
+#include <sstream>
 using namespace peek;
 using namespace std::chrono_literals;
 using namespace std::string_view_literals;
@@ -175,10 +179,395 @@ struct Rig {
 
 int main(){
     {
+        Target a{0,10,64,0},b{0,11,64,0},c{0,12,64,0},d{0,13,64,0};
+        int probes=0;
+        bool loaded=true;
+        auto mate=[&](Target x)->std::optional<Target>{
+            ++probes;
+            if(!loaded)return {};
+            return x==a?b:x==b?a:x==c?d:c;
+        };
+        ChestRecovery sweep;
+        for(int i=0;i<4000;++i)
+            assert(sweep.due(i%2?b:a,start+i*1ms,mate)==(i==220));
+        assert(probes==1); // no second retry after cooldown for the same pair
+        assert(!sweep.due(c,start+4000ms,mate));
+        assert(sweep.due(d,start+4220ms,mate));
+        ChestRecovery adjacent;
+        assert(!adjacent.due(b,start,mate));
+        assert(!adjacent.due(c,start+210ms,mate));
+        assert(!adjacent.due(c,start+220ms,mate)); // b and c touch, but are not a pair
+        assert(!adjacent.due(d,start+429ms,mate));
+        assert(adjacent.due(c,start+430ms,mate));
+        ChestRecovery late;
+        loaded=false;probes=0;
+        for(int i=0;i<420;++i)
+            assert(!late.due(i%2?b:a,start+i*1ms,mate));
+        assert(probes==1);
+        loaded=true;
+        assert(late.due(b,start+420ms,mate) && probes==2);
+        assert(!late.due({},start+430ms,mate));
+        assert(!late.due(c,start+500ms,mate));
+        assert(!late.due(d,start+720ms,mate)); // global retry cooldown
+        assert(late.due(c,start+2420ms,mate));
+        std::cout<<"PASS: paired chest retry across half changes, late loading, adjacent boxes and cooldown\n";
+    }
+    {
+        Target a{0,10,64,0},b{0,11,64,0};
+        auto first=std::make_shared<int>(1),second=std::make_shared<int>(2);
+        auto owner=[&](Target t)->ChestReturn::Lifetime{return t==a?first:second;};
+        auto current=[&](Target t,ChestReturn::Lifetime const& r){return r.lock()==owner(t).lock();};
+        auto sample=std::make_shared<Preview>(a);sample->mate=b;sample->slots.resize(54);
+        ChestHandoff transfer{a,b};
+        auto seam=sightLine(0,{},Point{11.,64.5,-3.8},Point{0,0,1},5.);
+        auto miss=sightLine(0,{},Point{13.,64.5,-3.8},Point{0,0,1},5.);
+        Sight hit{0,a,{},{},4.,true},closer=hit,farther=hit;
+        closer.direct=b;closer.limit-=.03;farther.limit+=.03;
+        for(auto const& loss:{farther,miss}){
+            ChestReturn cache;cache.begin(true,true,21,2,start);
+            auto record=[&](auto t){cache.remember(sample,t,t,hit,"minecraft:chest",{},{},440,300,owner);};
+            auto find=[&](Sight const& ray){
+                return cache.find(ray,transfer,start+80ms,start+20ms,440,300,[](auto const&){return true;});
+            };
+            record(start);
+            assert(find(hit) && find(seam) && find(closer) && find(hit));
+            assert(!find(loss) && !find(closer) && !find(seam));
+            record(start);assert(!find(hit));
+            record(start+20ms);assert(find(hit));
+        }
+        std::cout<<"PASS: +/-3cm and unconfirmed ray loss retire the handoff once; verified seam retained\n";
+        // A real seam can be the only live receipt before the player pans
+        // away. A miss, an already checked ray or a further return cannot.
+        for(int n=0;n<8;++n){
+            ChestReturn cache;cache.begin(true,true,21,2,start);
+            auto ray=seam;
+            if(n==1)ray=miss;
+            if(n==2)ray.seamsChecked=true;
+            if(n==3)ray.dim=1;
+            if(n==4)ray.limit=3.;
+            if(n==5)ray.limit=bodyReach+.01;
+            if(n==6)ray.direct=Target{0,10,64,-1};
+            cache.remember(sample,start,start,ray,"minecraft:chest",{},{},440,300,owner);
+            auto back=hit;
+            back.limit=n==7?3.9:3.85; // entry is 3.8625, ray limit 5
+            auto view=cache.find(back,transfer,start+570ms,start+560ms,440,300,[](auto const&){return true;});
+            assert(bool(view)==(n==0));
+        }
+        std::cout<<"PASS: verified live seam return and seven denied rays or distances\n";
+        for(int n=0;n<24;++n){
+            ChestPin pin;
+            ChestPin::Context context{13,9,7,2,9,true,false,{}};
+            auto receipt=std::optional{start+50ms};
+            auto now=start+60ms;
+            auto ray=hit;
+            auto p=*sample;
+            pin.arm(context,hit,transfer,start,start+500ms,owner);
+            assert(pin.active() && pin.valid(context,seam,start+10ms,current));
+            switch(n){
+                case 1:p.target=b;p.mate=a;ray=closer;break;
+                case 2:ray=seam;break;
+                case 3:receipt=now+1ms;break; // receive callback during this HUD pass
+                case 4:context.key++;break;
+                case 5:context.viewer++;break;
+                case 6:context.world++;break;
+                case 7:context.role--;break;
+                case 8:context.revision++;break;
+                case 9:context.camera=true;break;
+                case 10:context.remote=false;break;
+                case 11:context.special=b;break;
+                case 12:p.pendingLoot=true;break;
+                case 13:p.slots.resize(27);break;
+                case 14:p.mate=Target{0,9,64,0};break;
+                case 15:ray.dim++;break;
+                case 16:ray=miss;break;
+                case 17:receipt.reset();break;
+                case 18:receipt=start;break;
+                case 19:now=start+300ms;break;
+                case 20:pin.arm(context,hit,transfer,start,now,owner);break;
+                case 21:assert(pin.cancelRepeated(true));break;
+                case 22:first=std::make_shared<int>(1);break;
+                case 23:second=std::make_shared<int>(2);break;
+            }
+            assert(pin.take(context,ray,now,p,receipt,current)==(n<4));
+            assert(!pin.active() && !pin.take(context,hit,now,*sample,receipt,current));
+            pin.arm(context,miss,transfer,start,start+100ms,owner);assert(!pin.active());
+        }
+        LiveChest live;int lookups=0;
+        auto partial=[&](Target t){++lookups;return t==a?owner(t):ChestReturn::Lifetime{};};
+        assert(live.accepts(sample,start,partial,current) && !live.pair.available);
+        for(int i=0;i<100;++i)assert(live.accepts(sample,start,partial,current));
+        auto keepAlive=first;first=std::make_shared<int>(1);
+        assert(!live.accepts(sample,start,partial,current) && lookups==2);
+        std::cout<<"PASS: 24 deferred chest pin cases and partial owner replacement with no chunk relock\n";
+        // The receiver reuses the same pointer on an unchanged confirmation.
+        // Simulate a busy chunk on either side, then two newer receipts.
+        for(int missing:{1,2,3}){
+            LiveChest retry;
+            ChestReturn cache;
+            cache.begin(true,true,21,2,start);
+            int busy=missing,left=0,right=0;
+            auto acquire=[&](Target t)->ChestReturn::Lifetime{
+                ++(t==a?left:right);
+                return (busy&(t==a?1:2))?ChestReturn::Lifetime{}:owner(t);
+            };
+            auto accept=[&](std::optional<Clock::time_point> at){
+                return retry.accepts(sample,at,acquire,current);
+            };
+            auto store=[&](auto at){
+                cache.remember(sample,at,at,hit,"minecraft:chest",{},{},440,300,
+                               [&](Target t){return retry.pair.owner(t);});
+            };
+            auto show=[&](auto at){
+                return cache.find(hit,transfer,at,at-1ms,440,300,[](auto const&){return true;});
+            };
+            assert(accept(start) && !retry.pair.available);
+            store(start);assert(!show(start+1ms));
+            for(int i=0;i<100;++i)assert(accept(start) && accept(start-1ms) && accept({}));
+            assert(left==1 && right==1);
+            assert(accept(start+200ms) && !retry.pair.available);
+            assert(left==1+bool(missing&1) && right==1+bool(missing&2));
+            busy=0;
+            assert(accept(start+200ms) && !retry.pair.available);
+            assert(accept(start+400ms) && retry.pair.available);
+            store(start+400ms);
+            auto entry=show(start+430ms);
+            assert(entry && entry->sample==sample && entry->receipt==start+400ms);
+            assert(accept(start+600ms));
+            assert(left==1+2*bool(missing&1) && right==1+2*bool(missing&2));
+        }
+        for(bool expire:{false,true}){
+            LiveChest retry;
+            int calls=0;
+            auto acquire=[&](Target t)->ChestReturn::Lifetime{
+                return ++calls<=2?partial(t):owner(t);
+            };
+            assert(retry.accepts(sample,start,acquire,current) && !retry.pair.available);
+            auto keep=first;
+            first=std::make_shared<int>(3);
+            if(expire)keep.reset();
+            assert(!retry.accepts(sample,start+200ms,acquire,current) && calls==2);
+        }
+        std::cout<<"PASS: missing chest owners retry on new receipts only, cached return and replacement guards\n";
+    }
+    {
+        Target a{0,10,64,0},b{0,11,64,0};
+        for(int cause=0;cause<21;++cause){
+            ChestReturn cache;
+            auto sample=std::make_shared<Preview>(a);
+            sample->mate=b;sample->slots.resize(54);
+            if(cause==1)sample->pendingLoot=true;
+            if(cause==2)sample->slots.resize(27);
+            auto first=std::make_shared<int>(1),second=std::make_shared<int>(2);
+            auto owner=[&](Target t)->ChestReturn::Lifetime{return t==a?first:second;};
+            Sight hit{0,a,{},{},4.,true};
+            cache.begin(true,true,21,2,start);
+            auto record=[&](Clock::time_point arrival,Clock::time_point now){
+                cache.remember(sample,arrival,now,hit,"minecraft:chest",{},{},440,300,owner);
+            };
+            record(start,start);
+            auto when=start+799ms;
+            auto last=when-149ms;
+            auto transfer=ChestHandoff{b,a};
+            float width=440;
+            hit.direct=b;
+            switch(cause){
+                case 3:first.reset();break;
+                case 4:second.reset();break;
+                case 5:cache.begin(false,true,21,2,when);break;
+                case 6:cache.begin(true,true,22,2,when);break;
+                case 7:cache.begin(true,true,21,1,when);break;
+                case 8:cache.begin(true,false,21,2,when);break;
+                case 9:when+=1ms;last+=1ms;break;
+                case 10:last-=1ms;break;
+                case 11:hit.direct.reset();break;
+                case 12:hit.dim++;break;
+                case 13:hit.limit=4.1;break;
+                case 14:width=441;break;
+                case 15:transfer.second=Target{0,12,64,0};break;
+                case 16:when=start-1ms;last=when;break;
+                case 17:cache.clear();cache.begin(true,true,21,2,when);record(start,when);break;
+                case 18:hit.direct=forEntity(0,9);break;
+                case 19:hit.limit=0;break;
+            }
+            auto e=cache.find(hit,transfer,when,last,width,300,[&](auto const&){return cause!=20;});
+            assert((e && e->sample==sample)==(cause==0));
+        }
+        std::cout<<"PASS: 21 double chest return cases, receipt and handoff age limits, access, reach, identity and lifecycle\n";
+    }
+    {
+        ChestReturn cache;
+        auto token=std::make_shared<int>(1);
+        auto owner=[&](Target)->ChestReturn::Lifetime{return token;};
+        auto store=[&](int index,int ms){
+            auto when=start+ms*1ms;
+            cache.begin(true,true,21,2,when);
+            Target a{0,2*index,64,0},b{0,2*index+1,64,0};
+            auto sample=std::make_shared<Preview>(a);
+            sample->mate=b;sample->slots.resize(54);
+            sample->slots.back()={"minecraft:apple",uint8_t(index+1)};
+            cache.remember(sample,when,when,Sight{0,a,{},{},4.,true},"minecraft:chest",{},{},440,300,owner);
+        };
+        auto returned=[&](int index,int ms){
+            Target a{0,2*index,64,0},b{0,2*index+1,64,0};
+            auto when=start+ms*1ms;
+            auto e=cache.find(Sight{0,b,{},{},4.,true},ChestHandoff{b,a},when,when-20ms,440,300,[](auto const&){return true;});
+            if(e)assert(e->sample->target==a && e->sample->slots.back().count==index+1);
+            return e!=nullptr;
+        };
+        store(0,0);store(1,200);store(2,400);
+        assert(returned(0,600));
+        store(3,610);
+        assert(!returned(0,620) && returned(1,620) && returned(2,620));
+        assert(returned(1,999) && !returned(1,1000));
+        cache.begin(true,true,21,1,start+1001ms);
+        assert(!returned(2,1002) && !returned(3,1002));
+        std::cout<<"PASS: three-pair sweep, exact inventory, eviction, age and permission change\n";
+    }
+    {
+        namespace diag=chestdiag;
+        diag::reset();
+        diag::Tracker target;
+        Target a{0,89891,64,0},b{0,89892,64,0},c{0,89893,64,0},d{0,89894,64,0};
+        Preview original{a},next{d},partial{d};
+        original.mate=b;original.slots.resize(54);
+        original.slots[0]={"minecraft:apple",1};
+        next.mate=c;next.slots.resize(54);
+        partial.slots.resize(27);
+        int reads=0;
+        auto callback=[&](int ms,std::optional<Target> hit,Preview const* card=nullptr,bool enabled=true,bool cached=false){
+            diag::Callback frame{target,start+ms*1ms};
+            frame.observe(enabled,Sight{0,hit,{},{},6.,true},[&](Target key)->std::optional<Target>{
+                ++reads;
+                if(key==a)return b;
+                if(key==b)return a;
+                if(key==c)return d;
+                if(key==d)return c;
+                return {};
+            });
+            if(card)frame.drawn(*card,cached);
+        };
+        callback(0,a,&original,false);callback(1,{});callback(2,forEntity(0,123));
+        std::ostringstream report;diag::write(report);
+        assert(!reads && report.str().empty());
+        callback(5,a,&original);callback(8,b,&original);
+        callback(15,c);callback(18,c);callback(21,d,&original,true,true);
+        callback(25,c,&partial);callback(30,c,&next,true,true);
+        callback(55,d,&next);callback(70,c,&next);
+        auto& s=diag::switched;
+        assert(s.starts==1 && s.halves==4 && s.withBlank==1 && s.withWrong==1);
+        assert(s.outcomes[diag::Blank]==2 && s.outcomes[diag::Matched]==2);
+        assert(s.outcomes[diag::Cached]==1 && s.outcomes[diag::Partial]==1 && s.outcomes[diag::Wrong]==1);
+        assert(s.first.count==1 && s.first.peak==40000000);
+        callback(75,{});callback(80,a,&original);
+        target.leave();callback(85,d,&next);
+        callback(88,c,&next,false);callback(90,a,&original);
+        assert(diag::initial.starts==4 && diag::initial.halves==1 && s.starts==1);
+        diag::write(report);
+        assert(report.str().find("HUD callbacks (not video frames)")!=std::string::npos);
+        assert(report.str().find("first54=1 mean_ms=40 peak_ms=40")!=std::string::npos);
+        assert(report.str().find("8989")==std::string::npos && report.str().find("apple")==std::string::npos);
+        for(int ms:{10,130,144}){
+            diag::Callback frame{target,start+ms*1ms};
+            frame.result=diag::Placeholder;
+            frame.indicator=ms>=120;
+        }
+        assert(diag::initial.withPlaceholder==1 && diag::initial.withIndicator==1);
+        diag::reset();
+        assert(diag::initial.withIndicator==0);
+        std::cout<<"PASS: double chest HUD callback timing, halves, wrong replay, opt-out and aggregate privacy\n";
+    }
+    {
         using Step=ChestHandoff::Step;
         Target a{0,10,64,0},b{0,11,64,0},c{0,10,64,1},d{0,11,64,1};
         Preview prev{a};prev.mate=b;prev.slots.resize(54);
         Preview next{c};next.mate=d;next.slots.resize(54);
+        for(int i=0;i<21;++i){
+            ChestArrival early;
+            auto old=prev,newBox=next;
+            Sight before{0,a,{},{},4.,true},after{0,d,{},{},4.,true};
+            auto when=start+49ms;
+            switch(i){
+                case 1:after.direct=c;when=start;break;
+                case 2:when=start+50ms;break;
+                case 3:when=start-1ms;break;
+                case 4:after.direct=Target{0,10,64,-1};break;
+                case 5:after.limit=0;break;
+                case 6:before.limit=bodyReach+.01;break;
+                case 7:before.direct.reset();break;
+                case 8:after.dim=1;break;
+                case 9:newBox.mate=a;break;
+                case 10:newBox.slots.resize(27);break;
+                case 11:old.pendingLoot=true;break;
+                case 12:newBox.pendingLoot=true;break;
+                case 13:old.mate.reset();break;
+                case 14:after.direct.reset();break;
+                case 15:after.limit=bodyReach+.01;break;
+            }
+            early.observe(newBox,old,before,8,9,27,start);
+            if(i==19)std::swap(newBox.target,*newBox.mate);
+            if(i==20)newBox.slots.clear();
+            assert(early.take(newBox,after,8+(i==16),9+(i==17),27+(i==18),when)==(i<2));
+            assert(!early.take(next,Sight{0,c,{},{},4.,true},8,9,27,start+49ms));
+        }
+        for(int mode=0;mode<10;++mode){
+            ChestArrival early;
+            Sight left{0,a,{},{},4.,true},right{0,b,{},{},4.,true},dest{0,d,{},{},4.,true};
+            auto seam=sightLine(0,{},Point{11.,64.5,-3.8},Point{0,0,1},5.);
+            early.observe(next,prev,mode==1?seam:left,8,9,27,start);
+            assert(!early.take(next,right,8,9,27,start+5ms));
+            assert(!early.take(next,left,8,9,27,start+12ms));
+            assert(!early.take(next,seam,8,9,27,start+21ms));
+            assert(early.revision && early.receipt==start);
+            auto ray=seam;
+            if(mode==2)ray.eye[0]=13.;
+            if(mode==3)ray.direct=Target{0,11,64,-1};
+            if(mode==4)ray.limit=3.;
+            if(mode==5)ray.limit=bodyReach+.01;
+            if(mode==6)ray.seamsChecked=true;
+            if(mode==7)ray.dim=1;
+            if(mode==8)ray.direct=forEntity(0,13);
+            // Both rays can lack a direct block even when one misses the seam.
+            assert(!early.take(next,ray,8,9,27,start+35ms,true));
+            auto when=start+(mode==9?50ms:49ms);
+            assert(early.take(next,dest,8,9,27,when)==(mode<2));
+            assert(!early.take(next,dest,8,9,27,when));
+        }
+        std::cout<<"PASS: exact early response across original halves and positive seam, no ray-loss or deadline revival\n";
+        for(int i=0;i<4;++i){
+            ChestReturn cache;cache.begin(true,true,27,2,start);
+            auto token=std::make_shared<int>(1);
+            Sight ray{0,c,{},{},4.,true};
+            auto saved=std::make_shared<Preview const>(next);
+            cache.remember(saved,start,start,ray,"minecraft:chest",{},{},440,300,[&](Target)->ChestReturn::Lifetime{return token;});
+            ChestHandoff pair{d,c};
+            auto last=start+(i==1?600ms:400ms);
+            auto show=[&](int ms){return cache.find(ray,pair,last+ms*1ms,last,440,300,[](auto const&){return true;});};
+            assert(show(149) && show(150) && show(199));
+            if(i==2)token.reset();
+            if(i==3)last+=1ms;
+            assert(bool(show(200))==(i==0 || i==1));
+            if(!i)assert(show(219) && !show(220));
+        }
+        std::cout<<"PASS: 21 one-shot early delivery cases, four return continuity boundaries\n";
+        for(int mode=0;mode<5;++mode){
+            ChestReturn cache;cache.begin(true,true,27,2,start);
+            auto token=std::make_shared<int>(1);
+            Sight ray{0,c,{},{},4.,true};
+            auto saved=std::make_shared<Preview const>(next);
+            cache.remember(saved,start,start,ray,"minecraft:chest",{},{},440,300,[&](Target)->ChestReturn::Lifetime{return token;});
+            auto last=start+749ms;
+            auto show=[&](int ms){
+                auto now=start+ms*1ms;
+                cache.begin(true,true,27,2,now,c);
+                return cache.find(ray,ChestHandoff{d,c},now,last,440,300,[&](auto const&){return mode!=4 || ms<800;});
+            };
+            if(mode!=1)assert(show(750) && show(799));
+            if(mode==2)token.reset();
+            if(mode==3)last+=1ms;
+            if(mode==0)assert(show(800) && show(899) && !show(900));
+            else assert(!show(800) && !show(801));
+        }
+        std::cout<<"PASS: expired receipts can only finish the same validated display, never restart it\n";
         ChestLatency response;response.observe(c,nullptr,start);
         assert(response.retry(start) && !response.retry(start+1ms) && !response.retry(start+349ms));
         assert(response.retry(start+350ms));
@@ -208,6 +597,7 @@ int main(){
         assert(sample(220,true)==Step::Waiting);
         assert(update(233,{},d)==Step::Waiting);
         assert(update(239,d,c)==Step::Waiting);
+        assert(transfer.waitingSince==start+220ms);
         assert(update(313,{},c)==Step::Waiting);
         assert(update(314,{},c)==Step::Retire); // An empty ray must not renew itself.
         assert(sample(5,true)==Step::Waiting);
@@ -219,6 +609,36 @@ int main(){
         assert(sample(5,true)==Step::Waiting);
         assert(update(window-1,d,c)==Step::Waiting);
         assert(update(window,{},c)==Step::Retire);
+        // After a quiet period, a single slow delivery must raise the budget
+        // for the next transition even if the mean is still very low.
+        auto measured=[&](int ms){
+            response.observe(c,nullptr,start);
+            response.observe(c,&prev,start+10ms);
+            response.observe(c,&next,start+1ms*ms);
+        };
+        for(int n=0;n<20;n++)measured(50);
+        assert(response.budget(true)==200);
+        assert(response.shellBudget(true,true)==400);
+        assert(response.shellBudget(true,false)==200 && response.shellBudget(false,true)==200);
+        measured(510);
+        assert(response.shellBudget(true,true)==response.budget(true));
+        assert(response.budget(true)>=560 && response.budget(false)==200);
+        window=response.budget(true);
+        int delayed=0;
+        for(int n=0;n<100;++n){
+            assert(sample(10,true)==Step::Waiting);
+            for(int i=20;i<=540;i+=10){
+                if(i%30==0)assert(update(i,{},c)==Step::Waiting);
+                else if(i%30==10)assert(update(i,c,d)==Step::Waiting);
+                else assert(update(i,d,c)==Step::Waiting);
+            }
+            assert(sample(window,true)==Step::Retire);
+            ++delayed;
+        }
+        measured(900);assert(response.budget(true)==650);
+        for(int n=0;n<20;n++)measured(50);
+        assert(response.budget(true)==200);
+        std::cout<<"PASS: "<<delayed<<" alternating seam sweeps with delayed remote acquisition and stale replies\n";
         std::cout<<"PASS: adaptive remote handoff and 1000 detach/timeout cycles\n";
     }
     std::vector<std::string_view> blocks;

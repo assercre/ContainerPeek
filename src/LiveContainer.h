@@ -53,12 +53,18 @@ inline bool sameChestRead(BlockSource const& region,Target target,BlockActor con
 }
 // Every row starts with a fresh ownership check. A detach while copying the
 // final row must discard the draft as well. Never publish a partial grid.
-template<class Validate,class Copy>
-inline bool readChestRows(int count,Validate&& valid,Copy&& copy){
+template<class Validate,class Copy,class Resolved>
+inline bool readChestRows(int count,Validate&& valid,Copy&& copy,Resolved&& resolved){
     if(count!=27 && count!=54)return false;
     for(int row=0;row<count;row+=9){
         if(!valid())return false;
-        for(int slot=row;slot<row+9;++slot)copy(slot);
+        for(int slot=row;slot<row+9;++slot){
+            copy(slot);
+            // First access and dynamic containers can run engine callbacks.
+            // Do not touch another slot once either half is no longer live.
+            // Row boundaries are already guarded on both sides of the seam.
+            if(slot!=row+8 && (slot%27==0 || resolved(slot)) && !valid())return false;
+        }
     }
     return valid();
 }

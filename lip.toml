@@ -1,11 +1,11 @@
 format = 4
 id = "github.com/assercre/ContainerPeek"
-version = "2.1.0"
+version = "3.0.0"
 
 [info]
 name = "ContainerPeek"
 logo = "https://raw.githubusercontent.com/assercre/ContainerPeek/main/assets/containerpeek-icon.png"
-description = "容器预览 · 基岩版 1.26.60 · 2.1 新增四档村民连线、扩展搜索和血条设置，改进大箱切换与拆除。Container previews, villager links and health bars for Bedrock 1.26.60."
+description = "容器预览 · 基岩版 1.26.60 · 3.0.0 正式版，支持红石路线引导、范围统计、生物检测和结构生成点。Redstone routes, area surveys and mob counts for Bedrock 1.26.60."
 tags = ["utility", "inventory"]
 
 [[variants.""]]
@@ -18,7 +18,7 @@ preserve = ["mods/ContainerPeek/config/"]
 
 [[variants."".assets]]
 type = "zip"
-urls = ["https://{{id}}/releases/download/v2.1.0/ContainerPeek-Server-v2.1.0-MC26.60-Windows-x64.zip"]
+urls = ["https://{{id}}/releases/download/v3.0.0/ContainerPeek-Server-v3.0.0-MC26.60-Windows-x64.zip"]
 place = [{ src = "mods/ContainerPeek/", dest = "mods/ContainerPeek/" }]
 
 [[variants.""]]
@@ -31,5 +31,5 @@ preserve = ["mods/ContainerPeek/config/"]
 
 [[variants."".assets]]
 type = "zip"
-urls = ["https://{{id}}/releases/download/v2.1.0/ContainerPeek-Survival-Client-v2.1.0-MC26.60-Windows-x64.mcmod"]
+urls = ["https://{{id}}/releases/download/v3.0.0/ContainerPeek-Survival-Client-v3.0.0-MC26.60-Windows-x64.mcmod"]
 place = [{ src = "", dest = "mods/ContainerPeek/" }]

@@ -92,15 +92,34 @@ int main(){
         bool complete=readChestRows(54,valid,[&](int index){
             assert(index==slots++);
             if(index+1==broken && broken%9)right.mLargeChestPaired=nullptr;
-        });
-        assert(!complete && slots==(broken+8)/9*9 && guards==slots/9+1);
+        },[](int){return false;});
+        int stop=(broken==1 || broken==28)?broken:(broken+8)/9*9;
+        assert(!complete && slots==stop && guards==slots/9+1+(slots>=1)+(slots>=28));
     }
     for(int n:{0,26,27,28,53,54,55}){
         slots=guards=0;
-        bool complete=readChestRows(n,[&]{++guards;return true;},[&](int i){assert(i==slots++);});
+        bool complete=readChestRows(n,[&]{++guards;return true;},[&](int i){assert(i==slots++);},[](int){return false;});
         assert(complete==(n==27 || n==54));
-        assert(slots==(complete?n:0) && guards==(complete?n/9+1:0));
+        assert(slots==(complete?n:0) && guards==(complete?n/9+1+n/27:0));
     }
+    int interrupted=0;
+    for(int cycle=0;cycle<100;++cycle)for(int aimed:{0,1})for(int removed:{0,1})
+    for(int stop:{0,27,53,4,8,26,33,49}){
+        r.current[0]=&left;r.current[1]=&right;
+        left.mLargeChestPaired=&right;right.mLargeChestPaired=&left;
+        left.mPairLead=true;right.mPairLead=false;
+        auto valid=[&]{return aimed?sameChestRead(r,u,&right,&left,t,false):sameChestRead(r,t,&left,&right,u,true);};
+        int reads=0;
+        auto nested=[&](int i){return i==stop && i!=0 && i!=27 && i!=53;};
+        bool complete=readChestRows(54,valid,[&](int i){
+            assert(i==reads++ && i<=stop);
+            if(i==stop)r.current[removed]=nullptr;
+        },nested);
+        assert(!complete && reads==stop+1 && !ok(pair) && !ok(far));
+        ++interrupted;
+    }
+    assert(interrupted==3200);
+    std::cout<<"PASS: "<<interrupted<<" directed half-chest breaks at first access, last row and nested reads\n";
     std::cout<<"PASS: 10000 first-view, pair split, stale snapshot, unload and replacement cycles\n";
     std::cout<<"PASS: 275 row-copy interruptions including lead swap and final-row detach\n";
 }

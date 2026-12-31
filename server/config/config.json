@@ -1,7 +1,7 @@
 {
     "enabled": true,
-    "operatorsOnly": true,
+    "operatorsOnly": false,
     "maxDistance": 6,
-    "cameraDistance": 15,
+    "cameraDistance": 64,
     "intervalTicks": 2
 }

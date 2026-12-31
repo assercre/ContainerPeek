@@ -44,7 +44,7 @@ struct IClientInstance {};
 struct Client {
 """ + client[client.index("    struct Frozen {"):client.index("    bool pinNow=")] + r"""
 };
-""" + guide[guide.index("struct SiteSelection"):guide.index("inline void villageLine(")] + r"""
+""" + guide[guide.index("struct SiteSelection"):guide.index("struct LinkEnd")] + r"""
 int main(){
     TestActor a;Level world{0,&a};
     Client c;auto& pin=c.pin;
@@ -93,6 +93,28 @@ int main(){
     l.filters.disabled.set(types::lookup("bed"));
     {SiteFrame f;f.show(client,self,123,l,{work,pillow},false,1);assert(!selection.chief && !selection.sites.bed);}
     l.filters.disabled.reset();
+    for(int mask=0;mask<8;++mask){
+        l.village.bedLink=mask&1;l.village.jobLink=mask&2;l.village.residentBox=mask&4;
+        {
+            SiteFrame f;f.show(client,self,123,l,{work,pillow},false,1);
+            assert(f.selected==bool(mask));
+            if(f.selected){
+                assert(f.current.chief==bool(mask&1) && f.current.sites.bed.has_value()==bool(mask&1));
+                assert(f.current.sites.job.has_value()==bool(mask&2) && f.current.outline==bool(mask&4));
+            }
+        }
+        {SiteFrame f;f.show(client,pillow,123,l,{},true,1);assert(f.selected==bool(mask&1));}
+        {SiteFrame f;f.show(client,work,123,l,{},false,1);assert(f.selected==bool(mask&2));}
+    }
+    l.village={};
+    for(int style=0;style<3;++style){
+        VillageStroke s{{1,0,0},{0,1,0},{0,0,-1},.001f};
+        s.box({-1,-1,-4},{1,1,-2},1);
+        s.segment({0,0,-.2f},{1,0,-2},1,true,1.f,style);
+        assert(s.count==(style==0?60:style==1?92:64));
+        for(unsigned i=0;i<s.count;++i)assert(s.finite(s.vertices[i]));
+    }
+    std::cout<<"PASS: all eight independent link masks in both directions and three physical line styles\n";
     for(float depth:{.1f,1.f,3.f,16.f,64.f,100.f}){
         for(int pixels:{1,2,3,4}){
             VillageStroke s{{1,0,0},{0,1,0},{0,0,-1},.001f};

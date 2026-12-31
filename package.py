@@ -5,7 +5,7 @@ import json
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "2.1.0"
+VERSION = "3.0.0"
 OUT = ROOT / "dist" / f"v{VERSION}"
 
 
@@ -24,7 +24,7 @@ def package(side):
         "ContainerPeek.dll": ROOT / ".build" / side / "ContainerPeek.dll",
         "manifest.json": spec / "manifest.json",
         "config/config.json": spec / "config/config.json",
-        "THIRD_PARTY_NOTICES.txt": spec / "THIRD_PARTY_NOTICES.txt",
+        "THIRD_PARTY_NOTICES.txt": ROOT / "THIRD_PARTY_NOTICES.txt",
     }
     if client:
         entries["modmenu.json"] = spec / "modmenu.json"
@@ -44,7 +44,5 @@ def package(side):
 if __name__ == "__main__":
     for side in ("client", "server"):
         package(side)
-    items = sorted([*OUT.glob("*.zip"), *OUT.glob("*.mcmod")])
-    (OUT / "SHA256SUMS.txt").write_text("".join(
-        hashlib.sha256(p.read_bytes()).hexdigest() + "  " + p.name + "\n"
-        for p in items), encoding="utf-8")
+    items = sorted(p for p in OUT.glob(f"ContainerPeek-*-v{VERSION}-MC26.60-Windows-x64.*") if p.suffix in {".mcmod", ".zip"})
+    (OUT / "SHA256SUMS.txt").write_text("".join(hashlib.sha256(p.read_bytes()).hexdigest()+"  "+p.name+"\n" for p in items),encoding="ascii")

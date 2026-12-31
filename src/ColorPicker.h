@@ -4,6 +4,7 @@ namespace peek::menu {
 struct ColorPicker {
     bool active=false,typing=false,fresh=false,automatic=false;
     size_t index=types::count;
+    int frame=-1;
     std::string code;
     static constexpr Rect entry{207,163,83,17},field{216,141,112,19},inherit{76,141,131,19};
     static constexpr Rect back{76,185,119,20},apply{205,185,123,20};
@@ -27,7 +28,12 @@ struct ColorPicker {
         auto selected=index<types::count?l.backgrounds[index]:l.background;
         automatic=!selected;code=selected?hex(selected-1):"";
     }
+    void startFrame(Layout const& l,int i){
+        *this={};active=true;frame=i;code=hex(l.frameColor(i));
+    }
     unsigned fallback(Layout const& l)const{
+        if(frame>=Preferences::WheatFrame && frame<Preferences::ReceiverFrame)return l.frameColor(Preferences::RipeFrame);
+        if(frame>=0)return Preferences{}.frameColor(frame);
         if(index==types::count)return autoTint("chest");
         auto const& e=types::all[index];
         return l.background?l.background-1:autoTint(e.id,e.group>=types::Cargo);
@@ -35,6 +41,7 @@ struct ColorPicker {
     bool valid()const{return automatic || code.size()==6;}
     void accept(Layout& l){
         if(!valid())return;
+        if(frame>=0){l.setFrame(frame,color(),automatic);active=false;return;}
         auto& target=index<types::count?l.backgrounds[index]:l.background;
         target=automatic?0:color()+1;
         l.adaptiveColors=true;
