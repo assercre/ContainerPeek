@@ -81,7 +81,7 @@ int main(){
     std::ifstream f(dir/"ContainerPeek-diagnostics.txt");
     std::string report((std::istreambuf_iterator<char>(f)),{});
     f.close();
-    for(auto token:{"client LL 26.60.14","ContainerPeek 3.0.0","MC 1.26.60",
+    for(auto token:{"client LL 26.60.14","ContainerPeek 3.0.1","MC 1.26.60",
                     "safe=1 prior_shutdown_unconfirmed=1 reader_errors=2","CancelCheck 1 125 125 1",
                     "recovered=1","width=4 style=2 mesh=1","UI  1","Box  1","Link  1","HP  1","Mob  1"})
         assert(report.find(token)!=report.npos);

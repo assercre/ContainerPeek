@@ -84,7 +84,7 @@ struct RosterClient {
     mutable bool remote=false,liveWorld=false;
     bool renewStream=false,testingChest=false;
     mutable Clock::time_point arrived{};
-""" + client[client.index("    void publish(std::optional<Preview>"):client.index("    void clear(bool keepCamera")] + r"""
+""" + client[client.index("    void publish(std::optional<Preview>"):client.index("    enum class Reset { Session,")] + r"""
     struct {std::shared_ptr<Preview const> view;} pin;
     struct {DetailRead demand{DetailRead::outer};} hud;
     uint64_t featureMask()const{return extra::bit(23);}

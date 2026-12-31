@@ -35,12 +35,12 @@
         bool safeStart=false;
         auto line=[&](Rect r,std::string const& s){label(geo.map(r),s,0xc3e5ed,false,.88f);};
         if(showChanges){
-            line({12,56,378,17},"ContainerPeek 3.0.0   /   MC 1.26.60");
+            line({12,56,378,17},"ContainerPeek 3.0.1   /   MC 1.26.60");
             for(int i=0;i<3;++i)line({12,76.f+i*19,378,17},diagText(14+i));
         }
 #ifdef LL_PLAT_C
         else{
-            std::string title="3.0.0   "+diagText(10);
+            std::string title="3.0.1   "+diagText(10);
             if(diag30::safe.load())title+="   "+diagText(18);
             else if(diag30::previous)title+="   "+diagText(17);
             line({12,56,378,17},title);

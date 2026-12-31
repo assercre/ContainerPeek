@@ -395,7 +395,7 @@ public:
         diag30::begin(ec ? std::filesystem::path{} : dir);
         stages=0;boxTimes={};stageLog.start(diagnostics);
         counter=0;faultReported=false;
-        note(0,"ContainerPeek 3.0.0 server");
+        note(0,"ContainerPeek 3.0.1 server");
         if(diag30::safe.load())note(30,"safe mode active");
         channel=registerChannel(nullptr);
         if (!channel) { note(14,"registration failed"); stageLog.stop();diag30::end();return false; }

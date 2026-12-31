@@ -5,7 +5,7 @@ import json
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "3.0.0"
+VERSION = "3.0.1"
 OUT = ROOT / "dist" / f"v{VERSION}"
 
 

@@ -2,7 +2,7 @@
 
 # ContainerPeek for Bedrock
 
-[Download 3.0.0](https://github.com/assercre/ContainerPeek/releases/tag/v3.0.0) · [Chinese manual](docs/manual-3.0.md) · [Release notes](CHANGELOG-3.0.0.md)
+[Download 3.0.1](https://github.com/assercre/ContainerPeek/releases/tag/v3.0.1) · [Chinese manual](docs/manual-3.0.md) · [Release notes](CHANGELOG-3.0.1.md)
 
 Press **Shift+Y** on dust, repeaters or comparators to follow a redstone route. Use **Ctrl+Shift+I** for items, **Ctrl+Shift+N** for mobs in the same area, **Ctrl+Shift+M** for the independent mob counter and **Ctrl+Shift+H** for structure spawn markers.
 
@@ -11,6 +11,8 @@ Press **Shift+Y** on dust, repeaters or comparators to follow a redstone route. 
 [Other versions](#downloads-for-windows-x64) · [Report a problem](https://github.com/assercre/ContainerPeek/issues/new?template=bug_report.yml) · [简体中文](README.md)
 
 ![A double chest and its inventory under the crosshair](assets/containerpeek.jpg)
+
+Version 3.0.1 keeps pinned previews and special locks when you enter or leave free camera. With the built-in camera enabled, pin a chest with `Y`, then press `F4` to switch views. The pinned inventory is a snapshot.
 
 ## What can I check?
 
@@ -24,7 +26,7 @@ Press **Shift+Y** on dust, repeaters or comparators to follow a redstone route. 
 | When can I breed these animals? | An animal | Check growth, food and cooldowns. Mobs undergoing conversion can also show a timer. |
 | Can I inspect a machine from above? | Machinery in loaded chunks | Select the built-in camera and press **F4**. Your character stays behind and can still take damage. |
 
-These are the default 3.0.0 shortcuts. Some features need to be enabled under Advanced. Live inventories, villager ownership and detailed timers require a matching server package in multiplayer.
+These are the default 3.0.1 shortcuts. Some features need to be enabled under Advanced. Live inventories, villager ownership and detailed timers require a matching server package in multiplayer.
 
 ## Look inside a shulker box
 
@@ -63,11 +65,11 @@ Save on the main screen. Press **K** to toggle previews in game. Hold **Left Alt
 Single player needs only the client. In multiplayer install the server ZIP from the same row. LL means LeviLamina. Use [LeviLauncher](https://levimc.org/mods/github.com/assercre/ContainerPeek/) or import the matching `.mcmod` file.
 
 > [!IMPORTANT]
-> Stop the server, back it up and keep your configuration. The bundled 3.0.0 configuration allows regular players to preview containers. Claims and chest locks are not checked. Set `operatorsOnly` to `true` before startup to restrict previews to operators.
+> Stop the server, back it up and keep your configuration. The bundled 3.0.1 configuration allows regular players to preview containers. Claims and chest locks are not checked. Set `operatorsOnly` to `true` before startup to restrict previews to operators.
 
 | Bedrock | Download | Client and LL | Server and LL | Server folder | Checksum |
 | --- | --- | --- | --- | --- | --- |
-| **1.26.60.05** | [3.0.0](https://github.com/assercre/ContainerPeek/releases/tag/v3.0.0) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v3.0.0/ContainerPeek-Survival-Client-v3.0.0-MC26.60-Windows-x64.mcmod) · 26.60.14 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v3.0.0/ContainerPeek-Server-v3.0.0-MC26.60-Windows-x64.zip) · 26.60.7 | mods | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v3.0.0/SHA256SUMS.txt) |
+| **1.26.60.05** | [3.0.1](https://github.com/assercre/ContainerPeek/releases/tag/v3.0.1) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v3.0.1/ContainerPeek-Survival-Client-v3.0.1-MC26.60-Windows-x64.mcmod) · 26.60.14 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v3.0.1/ContainerPeek-Server-v3.0.1-MC26.60-Windows-x64.zip) · 26.60.7 | mods | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v3.0.1/SHA256SUMS.txt) |
 | **1.26.51.01** | [2.0.7](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.7) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.7/ContainerPeek-Survival-Client-v2.0.7-MC26.51-Windows-x64.mcmod) · 26.51.9 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.7/ContainerPeek-Server-v2.0.7-MC26.51-Windows-x64.zip) · 26.51.9 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.7/SHA256SUMS.txt) |
 | **1.26.40.05** | [2.0.6](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.6) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.6/ContainerPeek-Survival-Client-v2.0.6-MC26.40-Windows-x64.mcmod) · 26.40.6 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.6/ContainerPeek-Server-v2.0.6-MC26.40-Windows-x64.zip) · 26.40.6 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.6/SHA256SUMS.txt) |
 | **1.26.32.02** | [2.0.5](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.5) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.5/ContainerPeek-Survival-Client-v2.0.5-MC26.32-Windows-x64.mcmod) · 26.32.4 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.5/ContainerPeek-Server-v2.0.5-MC26.32-Windows-x64.zip) · 26.32.4 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.5/SHA256SUMS.txt) |
@@ -76,7 +78,7 @@ Single player needs only the client. In multiplayer install the server ZIP from 
 | **1.21.132.01** | [2.0.2](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.2) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.2/ContainerPeek-Survival-Client-v2.0.2-MC1.21.132-Windows-x64.mcmod) · 1.9.9 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.2/ContainerPeek-Server-v2.0.2-MC1.21.132-Windows-x64.zip) · 1.9.9 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.2/SHA256SUMS.txt) |
 | **1.21.124.02** | [2.0.1](https://github.com/assercre/ContainerPeek/releases/tag/v2.0.1) | [.mcmod](https://github.com/assercre/ContainerPeek/releases/download/v2.0.1/ContainerPeek-Survival-Client-v2.0.1-MC1.21.124-Windows-x64.mcmod) · 1.8.0-rc.2 | [.zip](https://github.com/assercre/ContainerPeek/releases/download/v2.0.1/ContainerPeek-Server-v2.0.1-MC1.21.124-Windows-x64.zip) · 1.8.0-rc.2 | plugins | [SHA-256](https://github.com/assercre/ContainerPeek/releases/download/v2.0.1/SHA256SUMS.txt) |
 
-3.0.0 targets 1.26.60. Use the matching package in the table for other versions.
+3.0.1 targets 1.26.60. Use the matching package in the table for other versions.
 
 <details>
 <summary>Compatibility details for older versions</summary>

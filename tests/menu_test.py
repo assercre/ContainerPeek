@@ -188,7 +188,7 @@ int main(int argc,char** argv){
     for(int i=0;i<5;++i){
         assert(tr::text("容器预览 3.0",Lang(i)).find("3.0")!=std::string::npos);
         auto tip=tipFor("容器预览 3.0");
-        assert(tip && tip->get(Lang(i)).find("ContainerPeek 3.0.0")!=std::string_view::npos);
+        assert(tip && tip->get(Lang(i)).find("ContainerPeek 3.0.1")!=std::string_view::npos);
         assert(tip->get(Lang(i)).find("1.26.60.05")!=std::string_view::npos);
         assert(tip->get(Lang(i)).find("26.60.14")!=std::string_view::npos);
     }

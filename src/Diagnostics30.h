@@ -63,7 +63,7 @@ inline void begin(fs::path const& path)noexcept{
             fs::copy_file(log,dir/"previous-status.log",fs::copy_options::overwrite_existing,ec);
         safe=fs::is_regular_file(dir/"safe-next.flag",ec);
         if(safe.load())schedule(false);
-        std::ofstream f(dir/"session.running");f<<"ContainerPeek 3.0.0\n";
+        std::ofstream f(dir/"session.running");f<<"ContainerPeek 3.0.1\n";
     }catch(...){dir.clear();}
 }
 inline std::string metric(unsigned i){
@@ -78,7 +78,7 @@ inline bool report()noexcept{
     if(dir.empty())return false;
     try{
         std::ofstream f(dir/"ContainerPeek-diagnostics.txt",std::ios::trunc);
-        f<<"ContainerPeek 3.0.0 | MC 1.26.60 | win-x64 | "
+        f<<"ContainerPeek 3.0.1 | MC 1.26.60 | win-x64 | "
 #ifdef LL_PLAT_C
          <<"client LL 26.60.14\n"
 #else

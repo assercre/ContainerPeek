@@ -363,7 +363,7 @@ class Client final : public net::IPacketHandler, public script::Sink {
     void endFlight(){
         if(releaseFlight()){
             camera::forget();detached=false;
-            clear();
+            clear(Reset::ViewChange);
             note(115,"built-in camera released");
         }
     }
@@ -422,7 +422,7 @@ class Client final : public net::IPacketHandler, public script::Sink {
                 if(result==camera::FlightRig::Status::Wait)return;
                 camera::Pose start{dim,camera::bodyEye(player),camera::point(player.getViewVector())};
                 if(result!=camera::FlightRig::Status::Ready || !fly.begin(&client,start,now)){failed();return;}
-                clear();camera::forget();
+                clear(Reset::ViewChange);camera::forget();
                 notify("内置镜头已开启");
                 note(114,"native camera attached");
             }
@@ -583,19 +583,28 @@ class Client final : public net::IPacketHandler, public script::Sink {
             else earlyChest=chestLanding.observe(*view,latest.get(),incoming.revision,incoming.sequence,at);
         }
     }
-    void clear(bool keepCamera=false) {
+    // A new viewpoint invalidates ray-dependent work, not an accepted lock.
+    // AwaitPose must also leave capture armed so the renderer can supply a frame.
+    enum class Reset { Session, ViewChange, AwaitPose };
+    void clear(Reset reason=Reset::Session) {
         liveChest={};chestPin={};
         recentChests.clear();
         chestTracker.leave();
         mobBars.reset();
         animalArrival={};
-        if(!keepCamera)forgetTools();
+        if(reason==Reset::Session){
+            forgetTools();
+            pin={};specialLink={};
+        }else if(reason==Reset::ViewChange){
+            clientLiving.reset();living.reset();pace={};sampledLight=sampledEntity={};
+            special.next={};
+        }
         camera::stopHeartTracking();
         camera::clearSite();motion={};villageMotion={};heartMotion={};
         villageWatch.pin.clear();villageWatch.write.clear();villageWatch.erase.clear();
         villageWatch.releaseTarget.clear();villageWatch.releasePerson.clear();villageWatch.releaseAll.clear();
-        linkPress.clear();pin={};merged={};pinNow=false;
-        if(!keepCamera && camera::needView.load(std::memory_order_relaxed))camera::forget();
+        linkPress.clear();merged={};pinNow=false;
+        if(reason!=Reset::AwaitPose && camera::needView.load(std::memory_order_relaxed))camera::forget();
         if(camera::guideOwner.load(std::memory_order_relaxed))camera::guideOwner=nullptr;
         display.reset();synced.reset();
         relay({});
@@ -1093,12 +1102,12 @@ class Client final : public net::IPacketHandler, public script::Sink {
         auto const& hit=p->getLevel().getHitResult();
         if(camera::previewDistance.load(std::memory_order_relaxed)!=int(options.layout.freeCameraDistance)){
             camera::previewDistance.store(int(options.layout.freeCameraDistance),std::memory_order_relaxed);
-            clear();
+            clear(Reset::ViewChange);
         }
         auto viewCam=camera::current(client,*p);
         if(viewCam.detached!=detached){
             detached=viewCam.detached;
-            clear();
+            clear(Reset::ViewChange);
             note(detached?96:97,detached?"detached camera detected":"body targeting restored");
         }
         if(detached){
@@ -1112,7 +1121,7 @@ class Client final : public net::IPacketHandler, public script::Sink {
             }
             if(camera::outlined.exchange(false))note(106,"white camera block outline submitted");
         }
-        if(detached && !viewCam.pose){clear(true);note(103,"waiting for rendered camera");return;}
+        if(detached && !viewCam.pose){clear(Reset::AwaitPose);note(103,"waiting for rendered camera");return;}
         auto sight=viewCam.selected ? *viewCam.selected :
             viewCam.pose ? camera::worldPick(*p,*viewCam.pose,viewCam.when) : playerSight(*p,hit,bodyReach);
         if(viewCam.pose && sight.direct){
@@ -2311,7 +2320,7 @@ public:
         status=ec ? std::filesystem::path{} : dir/"status.log";
         diag30::begin(ec ? std::filesystem::path{} : dir);
         logged=0;more=0;villageNotes=0;movieNotes=0;altTimings={};
-        note(0,"ContainerPeek 3.0.0 client");
+        note(0,"ContainerPeek 3.0.1 client");
         if(diag30::safe.load())note(141,"safe mode active");
         startup.mark("key listener");
         hotkey=bus.emplaceListener<KeyInputEvent>([this](auto& e){if(!playback.replay.load())keyEvent(e);},EventPriority::Low);

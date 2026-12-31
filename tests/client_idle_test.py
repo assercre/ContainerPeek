@@ -16,6 +16,12 @@ def source():
         pos = client.index(start)
         return client[pos:client.index(stop, pos)]
 
+    # Exercise the real reset paths below and verify the camera uses them.
+    assert 'clear(Reset::ViewChange)' in part('void endFlight()', 'template<class Notify>')
+    assert 'clear(Reset::ViewChange)' in part('if(!fly.enabled() && !standalonePreview', 'auto delta=fly.update')
+    assert 'clear(Reset::ViewChange)' in part('if(viewCam.detached!=detached)', 'if(detached){')
+    assert 'clear(Reset::AwaitPose)' in part('if(detached && !viewCam.pose)', 'auto sight=viewCam')
+    assert 'clear();' in part('if(hudDimension &&', 'hudDimension=currentDim;return;')
     script = part('void received(std::string_view key', 'void handle(NetworkIdentifier')
     packet = part('void handle(NetworkIdentifier', 'void localTick(Level& level)')
     assert script.index('script::acknowledge') < script.index('script::slots') < script.index('!readingPreviews()')
@@ -25,6 +31,8 @@ def source():
     assert 'inactiveHud.load' in part('mouse=bus.emplaceListener<MouseInputEvent>', 'if(int vk=flightMouseVk(id);')
     frame = part('        if(playing){\n            if(inactiveHud.', '        if(textures.pending')
     return (CASE.replace('// GATE', part('    std::atomic_bool acceptPreviews=', '    void syncPreviewState()'))
+            .replace('// RESET', part('    enum class Reset { Session,', '    void exitLevel()'))
+            .replace('// FORGET', part('    void forgetTools()', '    bool renewStream='))
             .replace('// SHORTCUTS', part('    void clearShortcutInput()', '    void reconcileKeyboard()'))
             .replace('// HIDE', part('    void suspendHud()', '    void paint(ll::event::AfterUIRenderEvent'))
             .replace('// RELEASE', part('        if(stream.active() && !stream.paused && (aim ||', '        hud.clear();'))
@@ -41,6 +49,35 @@ CASE = r"""
 #include <optional>
 #include <iostream>
 namespace camera {struct {bool enabled(){return false;}} flight;}
+#include <mutex>
+namespace camera {
+    std::atomic_bool needView=false,focusTracking=false,hideSelection=false;
+    std::atomic<void*> guideOwner=nullptr;
+    void forget(){needView=false;}
+    void stopHeartTracking(){}
+    void clearSite(){}
+}
+struct Transition {
+    struct Stub {
+        void reset(){} void clear(){} void leave(){}
+    } recentChests,chestTracker,mobBars,clientLiving,living,linkPress,display,synced,pointer,hud,toolKeys,panelKeys;
+    struct {Stub pin,write,erase,releaseTarget,releasePerson,releaseAll;} villageWatch;
+    struct {std::atomic_bool active=false;void clear(){}} spawnAreas;
+    struct {bool running=true;void stop(){running=false;}} survey;
+    struct {int target=0,next=0;} special;
+    struct {int view=0;bool viaSpecial=false;} pin;
+    int liveChest=0,chestPin=0,animalArrival=0,specialLink=0,pace=0,sampledLight=0,sampledEntity=0;
+    int motion=0,villageMotion=0,heartMotion=0,merged=0,earlyChest=0,chestLanding=0,chestRecovery=0;
+    int pageOwner=0,toolPage=0,hsaHold=0,selection=0;
+    bool route=false,pinNow=false,renewStream=false;
+    std::atomic_bool inactiveHud=false;
+    std::mutex mutex;
+    peek::PreviewStream stream;
+    std::optional<int> aim,latest;
+    void relay(int){}
+    // FORGET
+    // RESET
+};
 struct Client {
     struct {bool engaged(){return false;}} rig;
     struct Input {
@@ -81,6 +118,26 @@ struct Client {
     }
 };
 int main(){
+    for(bool linked:{false,true}){
+        Transition t;
+        t.stream.advance(true);
+        t.pin={42,linked};
+        if(linked)t.special.target=t.specialLink=42;
+        t.selection=7;
+        using Reset=Transition::Reset;
+        for(auto mode:{Reset::ViewChange,Reset::AwaitPose,Reset::AwaitPose,Reset::ViewChange}){
+            camera::needView=true;
+            t.aim=t.latest=99;t.chestPin=99;t.pinNow=true;
+            t.clear(mode);
+            assert(t.pin.view==42 && t.pin.viaSpecial==linked);
+            assert(t.special.target==(linked?42:0) && t.specialLink==t.special.target);
+            assert(t.selection==7 && t.survey.running);
+            assert(!t.pinNow && !t.chestPin && !t.aim && !t.latest && t.renewStream);
+            assert(camera::needView==(mode==Reset::AwaitPose));
+        }
+        t.clear();
+        assert(!t.pin.view && !t.special.target && !t.specialLink && !t.selection && !t.survey.running);
+    }
     {
         Client off;off.options.layout.enabled=false;off.census.active=true;
         off.render(true);assert(!off.census.active && !off.censusPress.pending);
@@ -114,7 +171,7 @@ int main(){
         assert(!test.readingPreviews() && !test.pinNow);
         for(auto input:test.inputs())assert(!input->pending && input->resets==2);
     }
-    std::cout<<"PASS: 57600 hidden HUD passes, one shortcut reset per suspension, no repeated cleanup, settings polls or feature sync, "
+    std::cout<<"PASS: freecam pin and special lock lifetime, 57600 hidden HUD passes, one shortcut reset per suspension, no repeated cleanup, settings polls or feature sync, "
                 "one negotiated resume revision with and without a pinned view, local resume and disabled preview\n";
 }
 """
