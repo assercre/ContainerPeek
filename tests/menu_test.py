@@ -12,8 +12,12 @@ b.mkdir(exist_ok=True,parents=True)
 headers=next((Path('.build/headers')).glob("json-*/json-*/single_include"))
 settings=Path('src/Settings.h').read_text(encoding="utf8")
 menu=Path('src/LamiumMenu.h').read_text(encoding="utf8")
+# Native full-screen and unrelated option saves must see the player's setting
+# even when they occur between renders or after the dialog has been open for hours.
+assert all(marker not in menu for marker in ('OptionID::EcoMode', 'getEcoMode(', 'setEcoMode(', 'nativeOptionsUntil'))
 client=Path('src/Client.h').read_text(encoding="utf8")
 page=r"""
+#define PEEK_LEGACY_INPUT_FIXTURE
 #include <nlohmann/json.hpp>
 #include <filesystem>
 #include <fstream>
@@ -25,6 +29,7 @@ page=r"""
 #include "SettingHelp.h"
 #include "ColorPicker.h"
 #include "ToggleKey.h"
+#include "VillagePins.h"
 #include "PerfSections.h"
 int mask=0;
 int heldModifiers(){return mask;}
@@ -126,7 +131,8 @@ struct KeyInputEvent {
     bool stopped=false;
     int code=27;
     int keyCode()const{return code;}
-    bool isDown()const{return true;}
+    bool down=true;
+    bool isDown()const{return down;}
     void cancel(){stopped=true;}
 };
 }
@@ -139,6 +145,8 @@ body=menu[menu.index("namespace peek::menu"):menu.index("inline std::atomic<Inte
 body=body.replace("inline std::optional<WindowPointer> windowPointer", "inline std::optional<WindowPointer> simulatedCursor;\ninline std::optional<WindowPointer> windowPointer")
 body=body.replace("#else\n    return {};\n#endif","#else\n    return simulatedCursor;\n#endif")
 body=body.replace("inline bool foregroundGame(){","inline bool simulatedForeground=true;\\ninline bool foregroundGame(){return simulatedForeground;".replace("\\\\n","\\n").replace("\\n","\n"))
+# Synthetic clipboard for keyboard routes. Never read or replace the desktop clipboard.
+body=body.replace("static std::string pasteSearch(){",'static std::string pasteSearch(){return "hopper";')
 page+=body.replace('class Integration {','struct Integration {')
 page+=r"""
 inline std::atomic<Integration*> active=nullptr;
@@ -152,7 +160,10 @@ page+=r"""
 struct Registry {
     bool present=false,enabled=false;
     static Registry& getInstance(){static Registry r;return r;}
-    Registry* getMod(std::string_view name){assert(name=="Lamium");return present?this:nullptr;}
+    Registry* getMod(std::string_view name){
+        if(name=="ModMenuBE"){static Registry menu;return &menu;}
+        assert(name=="Lamium");return present?this:nullptr;
+    }
     bool isEnabled() const {return enabled;}
     std::filesystem::path getConfigDir()const{return "fixture-lamium-config";}
 };
@@ -161,7 +172,7 @@ struct HostTest {
     Integration& settingsMenu;
     LamiumKeys lamiumKeys;
     KeyCheck currentCheck;
-    int lastInspect=2;
+    int lastInspect=2,activeInspect=164;
     Clock::time_point noticeUntil{};
 """
 page+=client[client.index("    void syncHost("):client.index("    void keyEvent(")]
@@ -174,6 +185,13 @@ int main(int argc,char** argv){
     namespace tr=peek::loc;
     using Lang=tr::Lang;
     assert(tr::parse("unknown")==Lang::Chinese);
+    for(int i=0;i<5;++i){
+        assert(tr::text("容器预览 3.0",Lang(i)).find("3.0")!=std::string::npos);
+        auto tip=tipFor("容器预览 3.0");
+        assert(tip && tip->get(Lang(i)).find("ContainerPeek 3.0.0")!=std::string_view::npos);
+        assert(tip->get(Lang(i)).find("1.26.60.05")!=std::string_view::npos);
+        assert(tip->get(Lang(i)).find("26.60.14")!=std::string_view::npos);
+    }
     assert(tr::catalog().exact.size()==std::size(tr::phrases));
     assert(tr::text("镜头独立布局",Lang::Chinese)=="单独调自由摄像机的预览框");
     assert(tr::text("仅已开启的预览对象",Lang::Chinese)=="只给开了预览的方块描边");
@@ -186,7 +204,7 @@ int main(int argc,char** argv){
                 "灵魂出窍","镜头显示","自动（优先 Lamium）","内置摄像机","仅 Lamium","内置开关键","飞行速度"})assert(tipFor(k));
     assert(tipFor("不透明度")!=tipFor("不透明度",true));
     for(auto& p:tr::phrases)for(int i=0;i<5;++i)assert(!p.get(Lang(i)).empty());
-    for(int i=0;i<5;++i)assert(tr::word("功能扩展",Lang(i)).find("53")!=std::string_view::npos);
+    for(int i=0;i<5;++i)assert(tr::word("功能扩展",Lang(i)).find("57")!=std::string_view::npos);
     {
         for(int i=0;i<glyph::Total;++i){
             int n=0;
@@ -196,19 +214,44 @@ int main(int argc,char** argv){
             });
             assert(n>0);
         }
+        // Empty storage is a closed bin, not an expandable list chevron.
+        int bin[7]{};
+        optionGlyph(glyph::tools[3],{0,0,7,7},0xffffff,[&](Rect r,unsigned){
+            for(int y=int(r.y);y<r.y+r.h;++y)for(int x=int(r.x);x<r.x+r.w;++x)bin[y]|=64>>x;
+        });
+        assert(bin[0]==62 && bin[2]==127 && bin[4]==93 && bin[6]==127);
         for(auto i:glyph::tools)assert(i<glyph::Total);
         for(auto i:glyph::mainRows)assert(i<glyph::Total);
         for(auto i:glyph::category)assert(i<glyph::Total);
         for(auto i:ObjectPage::icons)assert(i<glyph::Total);
         for(auto c:ObjectPage::materialInks)assert(c && c<=0xffffff);
         for(auto a:AdvancedPage::fields)assert(AdvancedPage::numericIcon(a)!=glyph::NudgeX);
-        static_assert(glyph::tools[0]==glyph::CountChange && glyph::tools[3]==glyph::Fold &&
+        static_assert(glyph::tools[0]==glyph::CountChange && glyph::tools[3]==glyph::StorageBin &&
                       glyph::tools[5]==glyph::Funnel && glyph::tools[10]==glyph::Comparator &&
                       glyph::tools[18]==glyph::Trade && glyph::tools[23]==glyph::ChiefBed && glyph::tools[28]==glyph::HealthBar && glyph::tools[29]==glyph::OverheadBar && glyph::tools[34]==glyph::Bee);
         static_assert(ObjectPage::icons[peek::types::buttonIndex]==glyph::Button &&
                       ObjectPage::icons[peek::types::plateIndex]==glyph::Plate);
         std::cout<<"PASS: "<<int(glyph::Total)<<" glyph bounds, 13 main rows, 11 groups, "
-                 <<ObjectPage::icons.size()<<" objects, "<<ObjectPage::materialInks.size()<<" materials, 53 tools\n";
+                 <<ObjectPage::icons.size()<<" objects, "<<ObjectPage::materialInks.size()<<" materials, 57 tools\n";
+    }
+    {
+        auto text=tipFor("功能扩展")->get(Lang::Chinese);
+        assert(text.find("保存")!=std::string_view::npos && text.find("保存并完成")==std::string_view::npos);
+        std::string sample;
+        for(int i=0;i<25;++i)sample+="行";
+        sample+="」。";
+        auto bubble=fitHelp(sample,{12,4,86,19},638,333,1);
+        assert(bubble.count==2 && bubble.lines[1]=="行」。");
+    }
+    for(int i=0;i<5;++i){
+        auto inspect=tipFor("按住查看")->get(Lang(i));
+        auto route=tipFor("追踪漏斗路线")->get(Lang(i));
+        auto hint=tr::word("详情键 + Home 或单按 End",Lang(i));
+        for(auto text:{inspect,route,hint}){
+            assert(text.find("End")!=text.npos && text.find("Home")!=text.npos);
+        }
+        assert(inspect.find("PgUp")!=inspect.npos && inspect.find("PgDn")!=inspect.npos);
+        assert(route.find("31")!=route.npos && tr::width(hint)*.84f<167.f);
     }
     int bubbles=0;
     for(float w:{160.f,320.f,448.f,638.f,1152.f})for(float h:{96.f,180.f,247.f,333.f}){
@@ -222,6 +265,7 @@ int main(int argc,char** argv){
             assert(r.x>=0 && r.y>=0 && r.x+r.w<=w && r.y+r.h<=h && !overlaps(area,r));
             assert(b.count && b.count<=8 && b.lines[b.count-1].data()+b.lines[b.count-1].size()==s.data()+s.size());
             for(size_t j=0;j<b.count;++j)assert((uint8_t(b.lines[j][0])&0xc0)!=0x80 && tr::width(b.lines[j])*b.scale<r.w);
+            for(size_t j=1;j<b.count;++j)assert(!b.lines[j].starts_with("。") && !b.lines[j].starts_with("，") && !b.lines[j].starts_with("」"));
             ++bubbles;
         }
     }
@@ -250,6 +294,330 @@ int main(int argc,char** argv){
     };
     hit({1,1,1,1},false); assert(!test.opened);
     hit(test.geo.entry);assert(test.opened && test.draft.display.x==.4f);
+    assert(test.homePage==0);
+    assert(test.categoryCount==6);
+    {
+        auto saved=test.savedValues;auto keep=test.draft;
+        auto stayPath=std::filesystem::path("stay-fixture.json");
+        std::ofstream(stayPath)<<original;
+        test.reader.file=stayPath;
+        objectClick(test.categoryTile(1));objectClick(test.homeControl(2,2));objectClick(test.saveHere);
+        assert(test.opened && test.homePage==2 && !test.closeOnRelease && !test.unsaved() && test.savedHere && !test.failed);
+        auto disk=nlohmann::json::parse(std::ifstream(stayPath));
+        assert(disk["showHeader"]==test.draft.display.showHeader && disk["opaqueCustom"]==42);
+        objectClick(test.homeControl(2,0));assert(test.objects.active);
+        objectClick(test.detailStay);assert(test.opened && test.objects.active && !test.failed);
+        objectClick(ObjectPage::back);objectClick(test.homeBack);
+        objectClick(test.categoryTile(3));objectClick(test.homeControl(4,3));objectClick(AdvancedPage::censusUnit(0));
+        objectClick(test.detailStay);
+        assert(test.advanced.active && test.advanced.tab==AdvancedPage::censusTab && !test.failed && !test.unsaved());
+        assert(nlohmann::json::parse(std::ifstream(stayPath))["mobRateUnit"]==0);
+        objectClick(AdvancedPage::censusUnit(1));objectClick(AdvancedPage::back);
+        click(Cancel);assert(test.confirmingExit && test.unsaved());
+        assert(nlohmann::json::parse(std::ifstream(stayPath))["mobRateUnit"]==0);
+        test.exitChoice(2);objectClick(test.homeBack);
+        test.reader.file=path;test.savedValues=saved;test.draft=keep;test.savedHere=false;
+        test.nav.changes.clear();test.homeStatus.reset();test.advanced={};test.changedOnDisk.store(false);
+        std::cout<<"PASS: Save and stay in preview, objects and census with cancel after another edit\n";
+    }
+    {
+        auto keep=test.draft;auto& l=test.draft.display;using AP=AdvancedPage;
+        objectClick(test.categoryTile(0));
+        l.census.x=13;l.census.key='B';l.census.excluded.set(0);l.cameraHintX=31;l.viewMode=2;
+        objectClick(test.homeReset);
+        assert(l.census.x==98 && l.cameraHintX==50 && l.viewMode==0 && l.census.excluded[0] && l.census.key=='B');
+        objectClick(test.homeUndo);assert(l.census.x==13 && l.cameraHintX==31 && l.viewMode==2);
+        objectClick(test.homeBack);test.draft=keep;test.nav.changes.clear();
+        objectClick(test.categoryTile(1));
+        auto color=test.homeControl(2,5);auto rgb=l.background;
+        objectClick({color.x+color.w-18,color.y,18,color.h});assert(l.background==rgb && test.picker.active);
+        objectClick(ColorPicker::chip(4));objectClick(ColorPicker::apply);assert(!test.picker.active && l.background==ColorPicker::palette[4]+1);
+        objectClick(test.homeUndo);assert(l.background==rgb);
+        auto slider=test.geo.map(test.homeControl(2,7));auto oldOpacity=l.opacity;
+        test.dialogLeft({slider.x+3,slider.y+5},true);assert(l.opacity==.2f);
+        test.dialogLeft({slider.x+slider.w-3,slider.y+5},false);assert(l.opacity==1.f);
+        objectClick(test.homeUndo);assert(l.opacity==oldOpacity);
+        objectClick(test.homeControl(2,8));assert(test.advanced.tab==AP::mobInfoTab);objectClick(AP::back);objectClick(test.homeBack);
+        objectClick(test.categoryTile(2));assert(test.advanced.tab==AP::effectsTab);objectClick(AP::fxRules);
+        for(int col=0;col<3;++col){
+            auto r=test.geo.map(AP::ruleMaster(col));
+            test.dialogLeft({r.x+5,r.y+5},true);test.dialogLeft({r.x+r.w-5,r.y+5},false);
+            assert(test.advanced.columnState(l,col)==AP::Column::On);
+            test.dialogLeft({r.x+r.w-5,r.y+5},true);test.dialogLeft({r.x+5,r.y+5},false);
+            assert(test.advanced.columnState(l,col)==AP::Column::Off);
+        }
+        objectClick(AP::back);objectClick(AP::back);
+        objectClick(test.categoryTile(3));objectClick(test.homeControl(4,1));
+        assert(test.advanced.tab==AP::focusTab && l.focus.linkPreview);
+        objectClick(AP::focusCell(8));assert(!l.focus.linkPreview && l.focus.special);
+        objectClick(AP::back);objectClick(test.homeControl(4,2));assert(test.advanced.tab==AP::areaTab);
+        {
+            using namespace peek;
+            auto original=l.dropFilter;
+            assert(l.itemStatsKey==('I'|768) && l.mobStatsKey==('N'|768) && l.hsaKey==('H'|768));
+            assert(test.duplicateKey(19,Shortcut{'M',3})==15);
+            objectClick({12,156,187,16});assert(test.advanced.recording<0);
+            objectClick({12,174,187,16});assert(test.advanced.recording==17);test.cancelCapture();
+            objectClick({205,174,187,16});assert(test.advanced.recording==18);test.cancelCapture();
+            drops::catalog.label=[](std::string_view id,loc::Lang,bool){return id=="wheat"?std::string("小麦"):std::string(id);};
+            objectClick(AP::dropEntry);assert(test.advanced.tab==AP::dropTab);
+            auto& d=test.dropList;assert(d.rows.size()>=1600 && d.checked==d.rows.size());
+            objectClick(d.none);assert(!d.checked && !l.dropFilter.allows("apple"));
+            d.query="小麦";d.refresh(l.dropFilter);assert(d.hits.size()==1);
+            objectClick(d.row(0));assert(d.checked==1 && l.dropFilter.allows("minecraft:wheat"));
+            objectClick(d.clear);
+            for(char k:std::string("IRON"))test.dropKey(k,0);
+            test.dropKey(189,2);assert(d.query=="iron_" && d.hits.size()>1);
+            objectClick(d.include);assert(l.dropFilter.allows("iron_ingot") && !l.dropFilter.allows("diamond"));
+            objectClick(d.exclude);assert(!l.dropFilter.allows("minecraft:iron_ingot"));
+            objectClick(d.clear);objectClick(d.only);assert(d.hits.size()==1);
+            objectClick(d.all);assert(d.page==0 && d.checked==int(d.rows.size()));
+            objectClick(d.next);assert(d.page==1);objectClick(d.prev);assert(!d.page);
+            objectClick(AP::back);assert(test.advanced.tab==AP::areaTab);
+            drops::catalog.label=nullptr;
+            for(bool base:{true,false}){
+                drops::Filter filter;filter.all=base;
+                for(auto id:drops::dictionary)filter.set(id,!base);
+                filter.set("custom:honey_crystal",!base);
+                auto packed=filter.encode();assert(packed.size()<500);
+                assert(drops::Filter::decode(packed,validId)==filter);
+                l.dropFilter=filter;l.dropFilter.set("wheat",base);assert(filter.allows("wheat")==!base);
+                Settings copy;copy.apply(test.values());assert(copy.layout.dropFilter==l.dropFilter);
+            }
+            l.dropFilter=original;
+        }
+        objectClick(AP::surveyMode(2));objectClick(AP::focusCell(5));objectClick(AP::rateMode(0));
+        assert(l.focus.areaCorners && l.focus.areaBox && l.focus.areaLinked && !l.focus.dropUnit);
+        objectClick(AP::focusCell(9));assert(test.advanced.recording==16);
+        ll::event::KeyInputEvent e{false,'U'};test.keyboard(e);assert(l.resetStatsKey=='U');
+        peek::Settings roundTrip;roundTrip.apply(test.values());
+        assert(!roundTrip.layout.focus.linkPreview);
+        assert(roundTrip.layout.focus.areaCorners && roundTrip.layout.focus.areaLinked && !roundTrip.layout.focus.dropUnit && roundTrip.layout.resetStatsKey=='U');
+        objectClick(AP::back);objectClick(test.homeControl(4,3));assert(test.shortcutAt(16).key=='U');
+        objectClick(AP::focusCell(5));assert(test.advanced.recording==16);
+        ll::event::KeyInputEvent v{false,'V'};test.keyboard(v);assert(l.resetStatsKey=='V');
+        objectClick(AP::back);objectClick(test.homeBack);
+        objectClick(test.categoryTile(3));objectClick(test.homeControl(4,4));assert(test.advanced.tab==AP::hsaTab);
+        objectClick({205,30,187,21});assert(test.advanced.recording==19);
+        ll::event::KeyInputEvent hsaKey{false,'G'};test.keyboard(hsaKey);assert(l.hsaKey=='G');
+        objectClick(AP::back);objectClick(test.homeBack);
+        objectClick(test.categoryTile(4));assert(test.shortcutAt(16).key=='V');
+        assert(test.shortcutAt(19).key=='G');
+        objectClick(AP::keyClear(19));assert(!l.hsaKey);objectClick(AP::back);
+        test.draft=keep;test.nav.changes.clear();test.advanced={};test.homeStatus.reset();
+    }
+    for(int i=0;i<test.categoryCount;++i){
+        objectClick(test.categoryTile(i));
+        if(i==4){
+            assert(test.homePage==0 && test.advanced.tab==AdvancedPage::keyTab);
+            objectClick(AdvancedPage::back);assert(!test.advanced.active);continue;
+        }
+        if(i==2){
+            assert(test.homePage==0 && test.advanced.tab==AdvancedPage::effectsTab);
+            objectClick(AdvancedPage::back);assert(!test.advanced.active);continue;
+        }
+        assert(test.homePage==i+1);
+        if(i==0){
+            for(int m:{1,2,0}){objectClick(test.gridMode(m));assert(test.draft.display.viewMode==m);}
+            objectClick(test.placePreview);
+            objectClick(test.placePreset(8));assert(test.draft.display.x==1 && test.draft.display.dx==0);
+            objectClick(test.homeUndo);assert(test.draft.display.x==.4f);
+            objectClick(test.homeBack);assert(!test.editingPlacement());
+        }
+        if(i==1){
+            auto& l=test.draft.display;
+            for(int j=2;j<=4;++j){
+                bool& v=j==2?l.showHeader:j==3?l.showProgress:l.adaptiveColors;
+                bool old=v;objectClick(test.homeControl(2,j));assert(v!=old);
+                objectClick(test.homeControl(2,j));assert(v==old);
+            }
+            objectClick(test.homeControl(2,5));assert(test.picker.active);test.picker.active=false;
+        }
+        if(i==3){
+            objectClick(test.homeTile(3));assert(test.advanced.tab==AdvancedPage::censusTab);
+            objectClick(test.censusStep(0,true));assert(test.draft.display.census.radius==9);
+            objectClick(AdvancedPage::focusCell(5));assert(test.advanced.tab==AdvancedPage::censusTab);
+            objectClick(AdvancedPage::focusCell(2));assert(!test.draft.display.census.changes);
+            objectClick(AdvancedPage::back);assert(!test.advanced.active);
+            objectClick(test.homeUndo);objectClick(test.homeUndo);
+            assert(test.draft.display.census.radius==8 && test.draft.display.census.excluded.none());
+        }
+        objectClick(test.homeBack);assert(test.homePage==0);
+    }
+    {
+        using AP=AdvancedPage;
+        auto saved=test.draft;
+        auto& cfg=test.draft.display;
+        auto changedBadge=[&]{return test.homeModified();};
+        objectClick(test.homeToggle);assert(!cfg.enabled && test.unsaved() && changedBadge());
+        objectClick(test.homeToggle);assert(cfg.enabled && !test.unsaved());
+        assert(!changedBadge());
+        objectClick(test.categoryTile(0));assert(test.homePage==1);objectClick(test.placePreview);
+        for(int i=0;i<9;++i){
+            objectClick(test.placePreset(i));
+            assert(cfg.x==float(i%3)*.5f && cfg.y==float(i/3)*.5f && cfg.pivotX==cfg.x && cfg.pivotY==cfg.y && !cfg.dx && !cfg.dy);
+        }
+        objectClick(test.homeBack);objectClick(test.placeCamera);assert(test.placementRows()==5);
+        for(int i=0;i<9;++i){
+            objectClick(test.placePreset(i));
+            assert(cfg.cameraSeparate && cfg.cameraX==float(i%3)*.5f && cfg.cameraY==float(i/3)*.5f);
+        }
+        objectClick(test.homeBack);objectClick(test.placeCensus);assert(!test.advanced.active && test.placementRows()==2);
+        objectClick(test.placePreset(6));assert(cfg.census.x==0 && cfg.census.y==100 && cfg.x==1);
+        objectClick(test.homeReset);objectClick(test.placeSpecies);assert(test.advanced.tab==AP::speciesTab);
+        objectClick(AP::toolsButton);objectClick(AP::section(0));assert(test.advanced.tab==AP::speciesTab);
+        objectClick(AP::back);assert(!test.advanced.active && test.homePage==1 && test.editingPlacement());
+        objectClick(test.placePreset(8));
+        objectClick(test.placeSpecies);assert(test.advanced.tab==AP::speciesTab);
+        auto& ids=test.censusList();
+        auto& o=cfg.census;
+        for(int k=1;k<=3;++k){
+            objectClick(test.censusGroup(k));objectClick(test.censusFooter(4));
+            assert(o.other && o.excluded.count()==test.censusList(k).size());
+            for(auto id:ids)assert(o.excluded[id]==(ty::all[id].group==ty::Friendly+k-1));
+            objectClick(test.censusFooter(3));assert(o.excluded.none());
+        }
+        objectClick(test.censusGroup(0));
+        objectClick(test.censusFooter(4));
+        assert(o.excluded.count()==ids.size() && !o.other);
+        int last=0;
+        for(size_t i=0;i<ids.size();++i){
+            if(i && i%8==0){objectClick(test.censusFooter(2));++last;assert(test.advanced.speciesPage==last);}
+            objectClick(AP::focusCell(i%8+2));assert(!o.excluded[ids[i]] && o.excluded.count()==ids.size()-i-1);
+        }
+        objectClick(test.censusFooter(2));assert(!test.advanced.speciesPage);
+        objectClick(test.censusFooter(0));assert(test.advanced.speciesPage==last);
+        objectClick(test.censusFooter(3));assert(o.excluded.none() && o.other);
+        objectClick(test.censusFooter(4));assert(o.excluded.count()==ids.size() && !o.other);
+        objectClick(AP::back);assert(test.homePage==1 && !test.advanced.active);
+        objectClick(test.homeBack);objectClick(test.homeBack);
+        objectClick(test.categoryTile(3));objectClick(test.homeTile(3));
+        for(int i:{1,2,0}){objectClick(AP::censusMode(i));assert(test.advanced.tab==AP::censusTab && o.mode==i);}
+        for(int i:{0,2,1}){objectClick(AP::censusUnit(i));assert(o.unit==i);}
+        objectClick(test.censusStep(8,true));assert(o.rows==8);
+        objectClick(AP::focusCell(9));assert(test.advanced.tab==AP::speciesTab);
+        objectClick(AP::back);assert(test.advanced.active && test.advanced.tab==AP::censusTab);
+        for(int i=0;i<2;++i){
+            auto r=AP::focusCell(i);
+            for(int j=0;j<105;++j)test.clickCensus({r.x+21,r.y+10},1);
+        }
+        assert(o.x==100 && o.y==100 && o.radius==32 && o.vertical==16);
+        peek::Settings back;back.apply(test.values());assert(back.layout.census==o);
+        objectClick(AP::back);assert(!test.advanced.active && test.homePage==4);
+        objectClick(test.homeBack);assert(!test.homePage);
+        test.draft=saved;test.nav.changes.clear();
+        std::cout<<"PASS: "<<ids.size()<<" species, all pages, all presets, settings round-trip\n";
+        test.homeStatus.reset();test.advanced={};
+    }
+    {
+        using AP=AdvancedPage;
+        std::map<int,int> unique;
+        for(int page=2;page<=test.categoryCount;++page)for(int i=0;i<test.homeSlots;++i){
+            auto d=test.routeHome(page,i);
+            if(!d.name)continue;
+            assert(d.page!=AP::keyTab && unique.emplace(d.page,i).second);
+        }
+        assert(unique.count(AP::toolsTab)==1);
+        assert(test.routeHome(2,6).page==AP::appearanceTab);
+        assert(!test.routeHome(3,0).name && test.routeHome(4,1).page==AP::focusTab && test.routeHome(4,5).page==AP::villageTab);
+        assert(test.routeHome(2,8).page==AP::mobInfoTab);
+        for(int j=0;j<6;++j)assert(test.routeHome(4,j).name);
+        objectClick(test.categoryTile(1));objectClick(test.homeTile(1));
+        auto& a=test.advanced;assert(a.tab==AP::toolsTab && a.groupCount()==8);
+        a.turn(-1);assert(a.page==7);a.turn(1);assert(a.page==0);
+        auto& l=test.draft.display;auto old=l;
+        int listed=0;
+        a.visible([&](int idx,Rect){assert(a.listed(AP::toolIds[idx]));++listed;});
+        assert(listed==9);
+        for(int i=0;i<2;++i){
+            auto r=AP::option(7+i,0);objectClick(r);
+            assert(AP::toolOn(l,i+58)!=AP::toolOn(old,i+58));
+            objectClick(AP::undoButton);assert(AP::toolOn(l,i+58)==AP::toolOn(old,i+58));
+        }
+        objectClick(AP::back);objectClick(test.homeBack);
+        HudLayout e;e.selected=true;e.w=480;e.h=280;
+        auto point=[](Rect r){return peek::Pointer{r.x+r.w/2,r.y+r.h/2};};
+        for(int i:{1,2}){
+            auto box=e.panel(l,i);auto p=point(e.bounds(box));
+            assert(e.press(l,p) && e.target==i && e.moving());
+            e.follow(l,{p.x-78,p.y+29},true);e.key(l,27,false);
+            assert(e.panel(l).x==box.x && e.panel(l).y==box.y);
+            assert(e.press(l,p));e.release(l,{p.x-78,p.y+29},true);
+            assert(e.panel(l).x<box.x && l.x==old.x);
+        }
+        assert(l.census.x!=old.census.x && l.cameraHintY>=0);
+        for(int i:{3,4}){
+            auto g=e.panel(l,i);
+            auto p=peek::Pointer{g.x+12,g.y+9};
+            auto other=e.panel(l,7-i);
+            assert(e.press(l,p) && e.target==i && e.moving());
+            e.release(l,{p.x+96,p.y+45},true);
+            assert(e.panel(l,i).x>g.x && e.panel(l,i).y>g.y);
+            assert(e.panel(l,7-i).x==other.x && e.panel(l,7-i).y==other.y);
+        }
+        peek::Settings reload;reload.apply(test.values());
+        assert(reload.layout.cameraHintY==l.cameraHintY && reload.layout.census.x==l.census.x && reload.layout.lockBar==l.lockBar && reload.layout.surveyPanel==l.surveyPanel);
+        reload.apply({{"capacity",false}});assert(!reload.layout.highlightMatches);
+        l=old;test.nav.changes.clear();
+        test.viewportW=480;test.viewportH=280;
+        objectClick(test.categoryTile(0));
+        for(auto r:{test.placeSurvey,test.placeLock}){
+            objectClick(r);assert(test.editingPlacement());objectClick(test.placePreset(8));
+            auto& anchor=r.x==test.placeSurvey.x?l.surveyPanel:l.lockBar;
+            assert(anchor.x==100 && anchor.y==100);
+            objectClick(test.homeUndo);assert(anchor.y==-1);objectClick(test.homeBack);
+        }
+        objectClick(test.placeBoth);
+        assert(test.inEditor && test.beforeArrange && !test.editor.camera);
+        auto& hud=test.editor;
+        for(int i:{1,2,0}){
+            auto g=hud.panel(l,i);
+            auto p=i?point(hud.bounds(g)):peek::Pointer{g.x+5,g.y+8};
+            auto q=peek::Pointer{p.x-24,p.y+12};
+            test.dialogLeft(p,true);assert(hud.target==i && hud.moving());
+            test.dialogLeft(q,false);assert(!hud.moving() && hud.panel(l,i).x<g.x);
+        }
+        test.dialogLeft(point(hud.parts(l).done),true);assert(!test.inEditor);
+        assert(l.census.x!=old.census.x && l.cameraHintY>=0 && l.x!=old.x);
+        objectClick(test.homeUndo);assert(l.x==old.x && l.census.x==old.census.x && l.cameraHintY==old.cameraHintY);
+        objectClick(test.placeCamera);objectClick(test.placeDrag);
+        assert(test.inEditor && hud.camera);
+        auto g=hud.panel(l);auto p=peek::Pointer{g.x+4,g.y+9};
+        test.dialogLeft(p,true);hud.follow(l,{p.x+68,p.y+31},true);
+        assert(hud.key(l,27,false) && !l.cameraSeparate && l.cameraX==old.cameraX);
+        test.dialogLeft(p,true);test.dialogLeft({p.x+68,p.y+31},false);
+        assert(l.cameraSeparate && l.x==old.x && l.y==old.y && l.scale==old.scale);
+        assert(std::abs(hud.panel(l).x-g.x-68)<1);
+        assert(hud.wheel(l,point(hud.parts(l).tag),1) && l.cameraScale>old.scale && l.scale==old.scale);
+        auto projected=l;projected.useCameraPlacement();
+        assert(hud.panel(l).x==e.panel(projected,0).x && hud.panel(l).y==e.panel(projected,0).y);
+        test.dialogLeft(point(hud.parts(l).done),true);assert(!test.inEditor);
+        objectClick(test.homeUndo);assert(!l.cameraSeparate && l.cameraScale==old.cameraScale);
+        objectClick(test.homeBack);objectClick(test.homeBack);
+        assert(test.homePage==0);
+        auto searchFor=[&](const char* text){
+            objectClick(test.homeSearch);assert(test.advanced.active);
+            test.nav.query=text;test.nav.filter(l);
+            assert(!test.nav.hits.empty());
+            objectClick(Integration::Navigator::row(0));
+        };
+        searchFor("海底神殿");
+        assert(test.homePage==4 && test.advanced.tab==AP::hsaTab);
+        objectClick(AP::back);assert(test.homePage==4 && !test.advanced.active);
+        objectClick(test.homeBack);
+        searchFor("灵魂出窍距离提示");
+        assert(test.homePage==1 && !test.inEditor && test.placement==Integration::Placement::Camera);
+        auto hintX=test.editPosition(3);auto hintY=test.editPosition(4);
+        for(auto r:{hintX,hintY})objectClick({r.x+183,r.y,22,r.h});
+        assert(l.cameraHintX==old.cameraHintX+1 && l.cameraHintY==l.defaultHintPercent(test.viewportH)+1);
+        assert(l.cameraX==old.cameraX && l.cameraSeparate==old.cameraSeparate);
+        objectClick(test.homeUndo);objectClick(test.homeUndo);
+        assert(l.cameraHintX==old.cameraHintX && l.cameraHintY==old.cameraHintY);
+        objectClick(test.homeBack);objectClick(test.homeBack);assert(test.homePage==0);
+        test.nav={};
+    }
+    // Replay legacy control events below without exposing a second menu in the game.
+    test.homePage=-1;
     objectClick(ObjectPage::entry);
     assert(test.objects.active && test.objects.group==ty::Storage && test.draft.display.filters.disabled==ty::initialDisabled);
     assert(!test.draft.display.filters.needsTargetCheck());
@@ -436,10 +804,13 @@ int main(int argc,char** argv){
     objectClick(Adv::entry);
     assert(test.advanced.active && !test.inEditor && !test.objects.active);
     {
+#include "menu_nav_fixture.inc"
+#include "menu30_fixture.inc"
+#include "menu_shortcuts_fixture.inc"
         auto orig=prefs;
         objectClick(Adv::toolsButton);
         assert(test.advanced.tab==Adv::toolsTab);
-        static_assert(std::size(Adv::functions)==53);
+        static_assert(std::size(Adv::functions)==57);
         constexpr auto retired=peek::extra::bit(1)|peek::extra::bit(5);
         {
             auto t=prefs.tools;
@@ -451,28 +822,73 @@ int main(int argc,char** argv){
             assert(!(peek::Settings::toolkitValues(t)["flags"].get<uint64_t>()&retired));
         }
         static_assert(peek::extra::bit(53)==0);
-        static_assert(peek::extra::bit(54)==0 && Adv::toolIds[28]==54 && Adv::start[4]-Adv::start[3]==13);
+        static_assert(peek::extra::bit(54)==0 && Adv::toolIds[28]==54 && Adv::start[4]-Adv::start[3]==7 && Adv::start[8]==57);
         static_assert(peek::extra::bit(55)==0 && Adv::toolIds[29]==55);
+        {
+            using T=peek::extra::Tools;
+            auto fresh=T{};
+            assert(fresh.overheadHealth && fresh.preferPreviewHealth && fresh.barAvoid && !fresh.barInjuredOnly);
+            assert(fresh.barMode==1 && fresh.barRange==32 && fresh.barLimit==48 && fresh.barScale==60);
+            assert(fresh.barFeatures==T::Numbers && fresh.barTint==5 && fresh.barGroups==15);
+            peek::Settings check;
+            check.apply(nlohmann::json::parse(R"cfg(FACTORY_CONFIG_JSON)cfg"));
+            assert(check.layout.tools==fresh);
+            check.apply({{"enabled",true}});
+            assert(check.layout.tools==T::storageDefaults());
+            nlohmann::json encoded;
+            check.layout.tools=fresh;
+            peek::Settings::writeValues(encoded,check.layout,164,75,0);
+            check.apply(encoded);assert(check.layout.tools==fresh);
+            check.layout.tools=T::storageDefaults();
+            peek::Settings::writeValues(encoded,check.layout,164,75,0);
+            assert(!encoded.contains("toolkit"));
+            check.apply(encoded);assert(check.layout.tools==T::storageDefaults());
+        }
+        {
+            // Check every pair of visible extensions in all four states.
+            // Vary unrelated flags at the same time to catch bit collisions.
+            peek::Settings check;
+            unsigned cases=0;
+            for(int i=0;i<57;++i)for(int j=i+1;j<57;++j)for(int state=0;state<4;++state){
+                auto layout=prefs;
+                auto& t=layout.tools;
+                int a=Adv::toolIds[i],b=Adv::toolIds[j];
+                if(Adv::toolOn(layout,a)!=bool(state&1))Adv::flipTool(layout,a);
+                if(Adv::toolOn(layout,b)!=bool(state&2))Adv::flipTool(layout,b);
+                assert(Adv::toolOn(layout,a)==bool(state&1) && Adv::toolOn(layout,b)==bool(state&2));
+                for(int k=0;k<int(std::size(peek::FocusOptions::fields));++k)
+                    layout.focus.*peek::FocusOptions::fields[k]=bool((cases>>(k%12))&1);
+                nlohmann::json encoded;
+                peek::Settings::writeValues(encoded,layout,164,75,0);
+                check.apply(encoded);
+                assert(check.layout.tools==t && check.layout.focus==layout.focus);
+                assert(Adv::toolOn(check.layout,a)==bool(state&1) && Adv::toolOn(check.layout,b)==bool(state&2));
+                ++cases;
+            }
+            assert(cases==6384);
+            std::cout<<"PASS: 6384 extension-pair round trips, 4096 lock/area combinations and 1024 HSA combinations\n";
+        }
+        prefs.tools=peek::extra::Tools::storageDefaults();
         assert(!prefs.tools.on(53) && !prefs.tools.on(54) && !prefs.tools.on(55));
-        for(int i=0;i<53;++i){
+        for(int i=0;i<57;++i){
             int pg=test.advanced.page;
             if(i==Adv::start[pg+1]){objectClick(Adv::next);++pg;}
             auto mask=prefs.tools.flags;
             auto r=Adv::option(i-Adv::start[pg],pg);
             assert(r.y>=78 && r.y+r.h<=216);
             objectClick(r);
-            int id=i<3?i+2:i<23?i+3:i==23?53:i<28?i+2:i==28?54:i==29?55:i;
-            assert(Adv::toolIds[i]==id && prefs.tools.flags==(mask^peek::extra::bit(id)));
-            assert(prefs.tools.on(53)==(i>=23));
-            assert(prefs.tools.on(54)==(i>=28));
-            assert(prefs.tools.on(55)==(i>=29));
+            int k=Adv::order[i];int id=k>=53?k+3:k<3?k+2:k<23?k+3:k==23?53:k<28?k+2:k==28?54:k==29?55:k;
+            assert(Adv::toolIds[k]==id && prefs.tools.flags==(mask^peek::extra::bit(id)));
+            assert(prefs.tools.on(53)==(i>=27));
+            assert(prefs.tools.on(54)==(i>=55));
+            assert(prefs.tools.on(55)==(i>=56));
             for(int j=Adv::start[pg];j<i;++j){
                 auto other=Adv::option(j-Adv::start[pg],pg);
                 assert(r.x+r.w<=other.x || other.x+other.w<=r.x || r.y+r.h<=other.y || other.y+other.h<=r.y);
             }
         }
-        objectClick(Adv::next);
         assert(test.advanced.page==7);
+        objectClick(Adv::section(Adv::effectsTab));objectClick(Adv::tuneEntry);assert(test.advanced.tab==Adv::tuneTab);
         auto x=prefs.tools.places[0][0];objectClick(Adv::adjust(0));assert(prefs.tools.places[0][0]==x-1);
         auto fade=prefs.tools.times[0];objectClick(Adv::adjust(1));assert(prefs.tools.times[0]==fade-5);
         nlohmann::json saved;peek::Settings::writeValues(saved,prefs,164,75,0);
@@ -495,8 +911,23 @@ int main(int argc,char** argv){
         prefs=orig;objectClick(Adv::section(0));
         {
             auto& a=test.advanced;
+            auto previousTools=prefs.tools;
+            objectClick(Adv::mobInfoEntry);assert(a.tab==Adv::mobInfoTab);
+            for(int i=0;i<7;++i){
+                objectClick(Adv::barChoice(i));
+                if(i<5)assert(prefs.tools.mobInfo==(previousTools.mobInfo^(1<<i)));
+                if(i==5)assert(prefs.filters.allows("mob_retention",true)!=orig.filters.allows("mob_retention",true));
+                if(i==6)assert(prefs.tools.on(28)!=previousTools.on(28));
+
+                objectClick(Adv::barChoice(i));
+            }
+            assert(previousTools==prefs.tools);
+            objectClick(Adv::back);assert(a.tab==0);
             objectClick(Adv::barsEntry);assert(a.tab==Adv::barsTab);
-            objectClick(Adv::barsSwitch);objectClick(Adv::avoidSwitch);objectClick(Adv::displayMode(2));
+            objectClick(Adv::barStyleEntry);assert(a.tab==Adv::barStyleTab);objectClick(Adv::priorityEntry);assert(prefs.tools.on(54)!=previousTools.on(54));objectClick(Adv::priorityEntry);
+            typeRange(27);assert(a.tab==Adv::barsTab);
+            if(prefs.tools.overheadHealth){objectClick(Adv::barsSwitch);assert(!prefs.tools.overheadHealth);}
+            objectClick(Adv::barsSwitch);objectClick(Adv::injuredSwitch);assert(prefs.tools.barInjuredOnly);objectClick(Adv::injuredSwitch);assert(!prefs.tools.barInjuredOnly);objectClick(Adv::avoidSwitch);objectClick(Adv::displayMode(2));
             assert(prefs.tools.overheadHealth && !prefs.tools.barAvoid && prefs.tools.barMode==2);
             for(int i=0;i<4;++i){
                 if(i==3){
@@ -513,8 +944,17 @@ int main(int argc,char** argv){
                 a.nudge(prefs.tools,i,999);assert(value==Adv::high[i]);
             }
             peek::Settings cfg;cfg.apply(test.values());assert(cfg.layout.tools==prefs.tools);
-            objectClick(Adv::groupButton);objectClick(Adv::groupItem(3));assert(a.onGroup(3));
-            objectClick(Adv::barsShortcut);assert(a.tab==Adv::barsTab);typeRange(27);assert(a.onGroup(3));
+            objectClick(Adv::groupButton);objectClick(Adv::groupItem(7));assert(a.onGroup(7));
+            objectClick(Adv::barsShortcut);assert(a.tab==Adv::barsTab);typeRange(27);assert(a.onGroup(7));
+            objectClick(Adv::mobInfoShortcut);assert(a.tab==Adv::mobInfoTab);typeRange(27);assert(a.onGroup(7));
+            assert(Adv::canReset(prefs.tools,55));
+            auto barRow=Adv::option(56-Adv::start[7],7);
+            auto changed=prefs.tools;
+            objectClick(Adv::resetBox(barRow));assert(!Adv::canReset(prefs.tools,55));
+            assert(prefs.tools.fullPercent==changed.fullPercent && prefs.tools.mobInfo==changed.mobInfo);
+            objectClick(Adv::undoButton);assert(prefs.tools==changed);
+            objectClick(Adv::resetCategory);assert(!Adv::canReset(prefs.tools,55));
+            objectClick(Adv::undoButton);assert(prefs.tools==changed);
             mask=1;typeRange('F');mask=0;assert(a.typing);
             for(char c:std::string("XUETIAO"))typeRange(c);
             assert(a.matches==1 && Adv::toolIds[a.results[0]]==55);
@@ -524,7 +964,7 @@ int main(int argc,char** argv){
             typeRange(8);assert(a.query=="村");typeRange(46);assert(a.query.empty());
             a.search("HEALTH",Lang::Chinese);assert(a.matches>=2);
             objectClick(Adv::searchClear);assert(a.query.empty());
-            for(int n=0;n<5;++n)for(int i=0;i<53;++i){
+            for(int n=0;n<5;++n)for(int i=0;i<57;++i){
                 a.endSearch();
                 a.search(tr::word(Adv::functions[i],Lang(n)),Lang(n));
                 bool found=false;
@@ -539,7 +979,7 @@ int main(int argc,char** argv){
             prefs=orig;objectClick(Adv::section(0));
             std::cout<<"PASS: category jump, tool search in five languages, pinyin, HP modes, limits, capacity and persistence\n";
         }
-        std::cout<<"PASS: 53 switch hitboxes, 8 pages, placement, timings, legacy flags migration\n";
+        std::cout<<"PASS: 57 switch hitboxes, 10 groups, placement, timings, legacy flags migration\n";
     }
     for(int mode:{1,2,0,2}){
         objectClick(Adv::mode(mode));
@@ -548,7 +988,14 @@ int main(int argc,char** argv){
     objectClick(Adv::toggle(0));objectClick(Adv::toggle(1));objectClick(Adv::toggle(2));
     assert(!prefs.capacity && !prefs.machineDetails && prefs.diagnostics);
     objectClick(Adv::pin);typeRange('K');
-    assert(test.advanced.listenPin && !test.advanced.message.empty() && prefs.pinKey==119);
+    assert(test.advanced.listenPin && !test.advanced.message.empty() && prefs.pinKey=='Y');
+    auto menuCfg=std::filesystem::path{"modmenu-be-fixture.json"};
+    std::ofstream(menuCfg)<<R"({"hotkey":119})";
+    test.conflicts.connect({},menuCfg);
+    typeRange(119);
+    assert(test.advanced.listenPin && test.advanced.message.find("ModMenuBE")!=std::string::npos && prefs.pinKey=='Y');
+    assert(test.duplicateKey(2,{'Y'})<0);
+    test.conflicts.connect({});
     typeRange(27);assert(!test.advanced.listenPin && test.advanced.active);
     objectClick(Adv::unbind);assert(prefs.pinKey==0);
     objectClick(Adv::pin);typeRange('Z');
@@ -598,11 +1045,13 @@ int main(int argc,char** argv){
     }
     objectClick(Adv::back);assert(test.advanced.tab==Adv::effectsTab);
     assert(peek::linkWidthCount==4 && peek::firstLinkWidth==1 && peek::Preferences{}.villageWidth==2);
+    objectClick(Adv::sightEntry);assert(test.advanced.tab==Adv::sightTab);
     for(int i=0;i<peek::linkWidthCount;++i){
-        auto stroke=Adv::stroke(i);
-        assert(stroke.x+stroke.w<=397 && (i==0 || !overlaps(stroke,Adv::stroke(i-1))));
+        auto stroke=test.sightWidth(i);
+        assert(stroke.x+stroke.w<=397 && (i==0 || !overlaps(stroke,test.sightWidth(i-1))));
         objectClick(stroke);assert(prefs.villageWidth==i+1);
     }
+    objectClick(Adv::back);assert(test.advanced.tab==Adv::effectsTab);
     for(int i=1;i<=2;++i){objectClick(Adv::transition(i));assert(prefs.transition==i);
         objectClick(Adv::animations);assert(!prefs.transition);
         objectClick(Adv::transition(3-i));assert(!prefs.transition);
@@ -703,6 +1152,8 @@ int main(int argc,char** argv){
             prefs.tools.overheadHealth=i>=2;
             objectClick(card);
             assert(test.files.filled(i) && test.advanced.pendingSlot<0);
+            assert(test.files.summary(i).find("/57")!=std::string::npos);
+            for(int n=0;n<5;++n)assert(tr::text(test.files.summary(i),Lang(n)).find('%')!=std::string::npos);
         }
         prefs.flightSpeed=37;
         objectClick(Adv::pencil(0));
@@ -746,6 +1197,9 @@ int main(int argc,char** argv){
         for(int i=0;i<4;++i){
             typeRange('1'+i);assert(prefs.flightSpeed==(i?11+i:37));
         }
+        typeRange(162);typeRange('1');typeRange(0x62);
+        assert(prefs.flightSpeed==14); // No accidental slot load with a queued modifier.
+        ll::event::KeyInputEvent ctrlRelease{false,162,false};test.keyboard(ctrlRelease);
         prefs.tools.flip(44);assert(!prefs.tools.on(44));
         typeRange('1');assert(prefs.flightSpeed==14);
         single(0);assert(prefs.flightSpeed==37 && prefs.tools.on(44));
@@ -791,7 +1245,7 @@ int main(int argc,char** argv){
     prefs.flightKey=114;
     for(bool enabled:{true,false}){
         auto v=profile;
-        auto localTools=peek::extra::Tools{};
+        auto localTools=peek::extra::Tools::storageDefaults();
         v["toolkit"]=peek::Settings::toolkitValues(localTools);
         v["toolkit"]["preferPreviewHealth"]=enabled;
         std::ofstream(local)<<v.dump();
@@ -805,7 +1259,7 @@ int main(int argc,char** argv){
     }
     for(bool enabled:{true,false}){
         auto v=profile;
-        v["toolkit"]=peek::Settings::toolkitValues(peek::extra::Tools{});
+        v["toolkit"]=peek::Settings::toolkitValues(peek::extra::Tools::storageDefaults());
         v["toolkit"]["overheadHealth"]=enabled;
         std::ofstream(local)<<v.dump();
         assert(importProfile() && prefs.tools.on(55)==enabled && !prefs.tools.on(54) && exportProfile());
@@ -817,15 +1271,64 @@ int main(int argc,char** argv){
         assert(!importProfile() && prefs.tools.on(55)==enabled);
     }
     {
+        auto early=profile;
+        early.erase("playbackRecord");early.erase("playbackPreview");
+        early.erase("overlayRules");early.erase("overlayStyle");
+        for(bool on:{false,true}){
+            prefs.playbackRecord=on;prefs.playbackPreview=!on;
+            std::ofstream(local)<<early.dump();
+            assert(importProfile() && prefs.playbackRecord==on && prefs.playbackPreview!=on);
+            auto good=test.values();
+            for(auto name:{"playbackRecord","playbackPreview"}){
+                auto incomplete=early;incomplete[name]=true;
+                std::ofstream(local)<<incomplete.dump();assert(!importProfile() && test.values()==good);
+                auto invalid=profile;invalid[name]=1;
+                std::ofstream(local)<<invalid.dump();assert(!importProfile() && test.values()==good);
+            }
+        }
+        auto folder=sandbox/"previous-format";
+        std::filesystem::create_directories(folder);
+        auto slotFile=folder/"preview-slots.json";
+        auto cards=nlohmann::json::array({nlohmann::json{{"name",""},{"profile",early}},nullptr,nullptr,nullptr});
+        std::ofstream(slotFile)<<nlohmann::json{{"format","ContainerPeek.slots/1"},{"slots",cards}}.dump();
+        peek::menu::PresetFiles oldSlots;
+        assert(oldSlots.open(folder/"config.json") && oldSlots.filled(0) && !oldSlots.filled(1));
+        assert(oldSlots.load(0,test.draft,test.binding) && prefs.playbackRecord && !prefs.playbackPreview);
+        assert(nlohmann::json::parse(std::ifstream(slotFile))["slots"]==cards);
+        std::ofstream(local)<<profile.dump();assert(importProfile());
+        std::cout<<"PASS: cards before Playback retain both switches, invalid pairs rejected without rewriting files\n";
+    }
+    {
+        auto old=profile;
+        for(auto key:{"bedLink","jobLink","residentBox","villagePanel","villageBounds","villageIron",
+                      "villageStyle","villageFar","villagePins","villageNotes"})old.erase(key);
+        old.erase("appearance");
+        std::ofstream(local)<<old.dump();
+        assert(importProfile() && prefs.village.bedLink && prefs.village.stationLimit==16 && !prefs.appearance.starred);
+        old["bedLink"]=true;std::ofstream(local)<<old.dump();assert(!importProfile());
+        auto revised=profile;
+        prefs.appearance.starred=peek::MenuAppearance::star(55);
+        prefs.appearance.theme=2; prefs.appearance.surface=3; prefs.appearance.edge=5;
+        revised["appearance"]=test.values()["appearance"];
+        std::ofstream(local)<<revised.dump();assert(importProfile() && prefs.appearance.favorite(55));
+        auto safe=test.values();
+        for(auto key:{"scale","font","theme","surface","edge","crisp","guided","starred"}){
+            auto broken=revised;broken["appearance"][key]="invalid";
+            std::ofstream(local)<<broken.dump();assert(!importProfile() && test.values()==safe);
+        }
+        std::ofstream(local)<<profile.dump();assert(importProfile());
+        std::cout<<"PASS: 3.0 profile compatibility with pre-village cards, appearance type checks and atomic rejection\n";
+    }
+    {
         auto extended=profile;
         auto expected=peek::extra::Tools{};
         expected.barMode=2;expected.barScale=135;expected.barLimit=16;expected.barRange=48;
-        expected.barAvoid=false;expected.overheadHealth=true;expected.fullPercent=75;
+        expected.barInjuredOnly=true;expected.barAvoid=false;expected.overheadHealth=true;expected.fullPercent=75;
         extended["toolkit"]=peek::Settings::toolkitValues(expected);
         std::ofstream(local)<<extended.dump();
         assert(importProfile() && prefs.tools==expected && exportProfile());
         assert(nlohmann::json::parse(std::ifstream(local))["toolkit"]==extended["toolkit"]);
-        for(auto key:{"barMode","barRange","barScale","barLimit","barAvoid","fullPercent"}){
+        for(auto key:{"barMode","barRange","barScale","barLimit","barAvoid","barInjuredOnly","fullPercent"}){
             auto invalid=extended;
             invalid["toolkit"][key]=999;
             std::ofstream(local)<<invalid.dump();
@@ -835,7 +1338,7 @@ int main(int argc,char** argv){
     }
     for(bool custom:{false,true}){
         auto legacy=profile;
-        auto expected=peek::extra::Tools{};
+        auto expected=peek::extra::Tools::storageDefaults();
         if(custom)expected.flip(2);
         legacy["toolkit"]=peek::Settings::toolkitValues(expected);
         legacy["toolkit"]["flags"]=expected.flags|peek::extra::bit(1)|peek::extra::bit(5);
@@ -862,6 +1365,76 @@ int main(int argc,char** argv){
     auto bad=profile;bad["cameraX"]=999;
     std::ofstream(local)<<bad.dump();
     objectClick(Adv::importFile);test.files.testPick(local);test.pollFileDialog();assert(prefs.viewMode==1 && prefs.cameraX==.14f);
+    assert(test.advanced.message=="导入失败，设置值或按键无效");
+    {
+        // Both direct and asynchronous imports must leave the whole draft,
+        // including its shortcut, language and selected card, unchanged.
+        auto before=test.values();
+        auto previousSlot=test.advanced.selectedSlot;
+        auto reject=[&](std::string const& bytes,std::string_view why){
+            std::ofstream(local,std::ios::binary)<<bytes;
+            assert(!importProfile() && test.values()==before);
+            objectClick(Adv::importFile);test.files.testPick(local);test.pollFileDialog();
+            assert(!test.advanced.dialogPending && !test.files.busy());
+            assert(test.advanced.message==why && test.values()==before && test.advanced.selectedSlot==previousSlot);
+            assert(!std::filesystem::exists(test.reader.file));
+            assert(!exportProfile()); // malformed profiles cannot be replaced as known files
+            std::ifstream in(local,std::ios::binary);
+            assert(std::string(std::istreambuf_iterator<char>(in),{})==bytes);
+        };
+        objectClick(Adv::importFile);test.files.testPick(sandbox/"absent.json");test.pollFileDialog();
+        assert(test.advanced.message=="导入失败，请选择可读取的 JSON 文件" && test.values()==before);
+        auto const duplicate="导入失败，存在重复字段";
+        auto const syntax="导入失败，JSON 格式有误";
+        auto const type="导入失败，字段类型错误";
+        auto const fields="导入失败，字段缺失或不受支持";
+        auto const value="导入失败，设置值或按键无效";
+        auto valid=profile.dump();
+        reject(std::string(16385,' '),"导入失败，文件不能超过 16 KiB");
+        reject("",syntax);reject(valid+"{}",syntax);reject(valid+char(0)+"{}",syntax);
+        reject(std::string(35,'[')+"0"+std::string(35,']'),syntax);
+        reject(std::string(R"({"enabled":false,)")+valid.substr(1),duplicate);
+        reject(std::string(R"({"en\u0061bled":true,)")+valid.substr(1),duplicate);
+        auto withTools=profile;
+        withTools["toolkit"]=peek::Settings::toolkitValues(peek::extra::Tools{});
+        auto nested=withTools.dump();
+        auto pos=nested.find(R"("toolkit":{)");
+        assert(pos!=std::string::npos);
+        nested.insert(nested.find('{',pos)+1,R"("flags":0,)");
+        reject(nested,duplicate);
+        auto invalid=profile;
+        invalid["format"]="ContainerPeek.profile/99";
+        reject(invalid.dump(),"导入失败，设置格式或版本不支持");
+        invalid=profile;invalid.erase("enabled");reject(invalid.dump(),fields);
+        invalid=profile;invalid["operatorsOnly"]=false;reject(invalid.dump(),fields);
+        invalid=profile;invalid["inspectKey"]=164.0;reject(invalid.dump(),type);
+        invalid=profile;invalid["enabled"]=1;reject(invalid.dump(),type);
+        invalid=profile;invalid["favoritePreviews"]={false};reject(invalid.dump(),type);
+        invalid=profile;invalid["objectColors"]={{"chest",100.0}};reject(invalid.dump(),type);
+        invalid=profile;invalid["opacity"]=nullptr;reject(invalid.dump(),type);
+        invalid=profile;invalid["flightSpeed"]=99;reject(invalid.dump(),value);
+        invalid=withTools;invalid["toolkit"]["flags"]=withTools["toolkit"]["flags"].get<double>();
+        reject(invalid.dump(),type);
+        invalid=withTools;invalid["toolkit"]["durations"][0]=withTools["toolkit"]["durations"][0].get<double>();
+        reject(invalid.dump(),type);
+        invalid=withTools;invalid["toolkit"]["layouts"][0][1]=withTools["toolkit"]["layouts"][0][1].get<double>();
+        reject(invalid.dump(),type);
+        invalid=withTools;invalid["toolkit"]["barRange"]=32.0;reject(invalid.dump(),type);
+        invalid=withTools;invalid["toolkit"]["barAvoid"]=1;reject(invalid.dump(),type);
+        invalid=withTools;invalid["toolkit"]["search"]=false;reject(invalid.dump(),type);
+        // Accept integer syntax for a decimal field, UTF-8 BOM, explicit
+        // optional defaults, and a valid file at the exact byte limit.
+        withTools["scale"]=1;
+        withTools["toolkit"]["barRange"]=32;
+        withTools["toolkit"]["barAvoid"]=true;
+        std::string bounded=std::string("\xef\xbb\xbf")+withTools.dump();
+        bounded.resize(16384,' ');
+        std::ofstream(local,std::ios::binary)<<bounded;
+        auto trial=test.draft;auto key=test.binding;
+        assert(test.files.importFrom(local,trial,key) && trial.display.scale==1.f);
+        assert(test.values()==before);
+        std::cout<<"PASS: strict profile imports, escaped duplicate fields, types, size, atomic rejection and legacy compatibility\n";
+    }
     std::ofstream(local)<<"{}";
     assert(!exportProfile() && !importProfile()); // do not replace foreign files
     std::ofstream(local)<<profile.dump();
@@ -875,14 +1448,14 @@ int main(int argc,char** argv){
     worst.favorites.set();worst.collapsed.set();worst.filters.disabled.set();
     auto full=nlohmann::json::object();
     peek::Settings::writeValues(full,worst,164,'K',0);
-    assert(full.dump(4).size()+1<16384); // file limit used by both the reader and writer
+    assert(peek::configBackup::encode(full).size()<=16384); // file limit used by both the reader and writer
     worst.filters.setMaterial(0,false);worst.filters.setMaterial(peek::controls::plates,false);
     worst.backgrounds.fill(0x1000000);worst.background=1;
     for(int row=0;row<peek::Preferences::linkCount;++row)worst.linkColor(row)=0x215476+row;
     worst.transition=2;worst.toggleAnimation();
     peek::Settings::writeValues(full,worst,164,'K',0);
-    assert(full.dump(4).size()+1<16384 && full["objectColors"].size()==peek::types::count);
-    peek::Settings loaded;loaded.apply(full);
+    assert(peek::configBackup::encode(full).size()<=16384 && full["objectColors"].size()==peek::types::count);
+    peek::Settings loaded;loaded.apply(nlohmann::json::parse(peek::configBackup::encode(full)));
     assert(loaded.layout.filters.materialOff.count()==30);
     assert(loaded.layout.backgrounds==worst.backgrounds && loaded.layout.background==1);
     for(int row=0;row<peek::Preferences::linkCount;++row)assert(loaded.layout.linkColor(row)==worst.linkColor(row));
@@ -893,7 +1466,7 @@ int main(int argc,char** argv){
     full["objectColors"]["chest"]=0x1000000;
     full["objectColors"]["cow"]=-5;
     full["backgroundColor"]="bad";
-    loaded.apply(full);
+    loaded.apply(nlohmann::json::parse(peek::configBackup::encode(full)));
     assert(!loaded.layout.backgrounds[ty::lookup("cow")] && !loaded.layout.backgrounds[ty::lookup("chest")] && !loaded.layout.background);
     test.reader.file=live;
     objectClick(Adv::back);assert(test.opened && !test.advanced.active);
@@ -954,6 +1527,17 @@ int main(int argc,char** argv){
     ll::event::KeyInputEvent esc{};test.keyboard(esc);test.process();assert(!test.opened && esc.stopped);
     ll::event::KeyInputEvent f6{false,0x75},other{false,'W'};
     test.keyboard(other);test.process();assert(!other.stopped && !test.opened);
+    {
+        test.pending.push_back({{},Open,1});
+        for(int k:{int('K'),9,17,int('F'),27,122}){
+            ll::event::KeyInputEvent e{false,k};
+            test.keyboard(e);
+            assert(e.stopped==(k!=122) && !test.opened && test.pending.size()==1);
+        }
+        ll::event::KeyInputEvent release{false,'K',false};test.keyboard(release);
+        assert(!release.stopped);test.pending.clear();
+        std::cout<<"PASS: host entry gap consumes keys without swallowing F11 or key-up\n";
+    }
     test.keyboard(f6);test.process();assert(!f6.stopped && !test.opened);
     hit(test.geo.entry);assert(test.opened);
     test.keyboard(f6);test.process();assert(!f6.stopped && test.opened);
@@ -1026,6 +1610,19 @@ int main(int argc,char** argv){
     assert(send(done.x+3,done.y+4,1) && !editor.selected);
     assert(!editor.key(l,VK_F6,false) && !editor.selected);
     test.keyboard(f6);assert(!f6.stopped && !editor.selected && !test.opened);
+    // Native host autosave must only touch the dragged widget. Do not serialize
+    // an unsaved preference from another menu or capture the host's help box.
+    auto hostFile=nlohmann::json::parse(std::ifstream(path));auto hostPreview=editor.panel(l,0);
+    for(int which:{1,2}){
+        auto g=editor.panel(l,which);
+        int x=int(g.x+g.w*.5f),y=int(g.y+g.h*.5f);
+        assert(send(x,y,1) && editor.target==which && editor.moving());
+        send(x-65,y+40,0);
+        assert(!editor.moving() && !test.failed && editor.panel(l,0).x==hostPreview.x);
+        if(which==1){hostFile["mobPanelX"]=l.census.x;hostFile["mobPanelY"]=l.census.y;}
+        else{hostFile["cameraHintX"]=l.cameraHintX;hostFile["cameraHintY"]=l.cameraHintY;}
+        assert(hostFile==nlohmann::json::parse(std::ifstream(path)));
+    }
     test.until={};test.enterEditor(*idle,641,343);
     assert(!editor.selected && l.scale==scale && editor.panel(l).x==before.x+1);
     assert(!send(tag.x+8,tag.y+4,1));
@@ -1056,7 +1653,7 @@ int main(int argc,char** argv){
             nlohmann::json config={{"information",{{"target",true},{"targetHealth",style},{"hud",false},{"targetStates",false}}}};
             expect(config.dump(),"未绑定");
             assert(read.showsHealth() && read.showsHealth(6.) && !read.showsHealth(6.01));
-            peek::extra::Tools tools;
+            auto tools=peek::extra::Tools::storageDefaults();
             auto oldFlags=tools.flags;
             for(bool priority:{false,true}){
                 assert(tools.previewHealth(true,read.showsHealth(6.))==priority);
@@ -1094,6 +1691,20 @@ int main(int argc,char** argv){
         assert(tipFor("Lamium 开关键") && tipFor("内置速度"));
         std::cout<<"PASS: Lamium camera read-only, device names, rebinding, modifiers, unbound, malformed and disconnect\n";
     }
+    {
+        LamiumKeys poll;
+        std::ofstream(lam)<<R"({"bindings":{"zoom":[{"device":"key","code":75}]}})";
+        auto stamp=std::filesystem::last_write_time(lam);
+        poll.connect(lam);
+        assert(poll.check({'K',0},164).blocked && !poll.check({'J',0},164).blocked);
+        std::ofstream(lam)<<R"({"bindings":{"zoom":[{"device":"key","code":74}]}})";
+        std::filesystem::last_write_time(lam,stamp);
+        std::this_thread::sleep_for(std::chrono::milliseconds(510));
+        assert(poll.refresh() && !poll.check({'K',0},164).blocked && poll.check({'J',0},164).blocked);
+        std::this_thread::sleep_for(std::chrono::milliseconds(510));
+        assert(!poll.refresh());
+        std::cout<<"PASS: Lamium same-time equal-size binding replacement and stable confirmation\n";
+    }
     std::ofstream(lam)<<R"({"bindings":{"nightvision":[{"device":"key","code":78}],"zoom":[{"device":"mouse","code":4}],"row.toggle":[{"device":"key","code":162},{"device":"key","code":81}],"openworldmap":[],"settings":[]}})";
     test.conflicts.connect(lam);
     assert(test.flightStatus(5).blocked && !test.flightStatus(6).blocked);
@@ -1110,11 +1721,24 @@ int main(int argc,char** argv){
     assert(check('N',1).blocked && !check('Q',2).blocked);
     assert(test.conflicts.check({'V',0},86).blocked);
     hit(test.geo.entry);assert(test.opened);
+    {
+        auto before=test.draft.key;
+        test.advanced.recording=1;
+        for(int vk:{int('N'),int('L'),9,122}){
+            test.changeShortcut(1,vk,0);
+            assert(test.advanced.recording==1 && !test.advanced.message.empty() && test.draft.key==before);
+        }
+        test.changeShortcut(1,162,0);
+        assert(test.advanced.recording==-1 && test.advanced.message.empty() && test.draft.key==162);
+        test.draft.key=before;
+        std::cout<<"PASS: detail hold key uses Lamium conflicts with explicit modifier support\n";
+    }
     click(Bind);assert(test.listening);
     auto keypress=[&](int k){ll::event::KeyInputEvent e{false,k};test.keyboard(e);assert(e.stopped);};
     keypress('N');assert(test.listening && !test.rejected.empty() && test.binding.key=='K');
     keypress(27);assert(!test.listening && test.opened && test.binding.key=='K');
-    click(Bind);mask=1;keypress(17);keypress('K');mask=0;
+    click(Bind);keypress(17);keypress('K');
+    ll::event::KeyInputEvent chordUp{false,17,false};test.keyboard(chordUp);
     assert(!test.listening && test.binding.name()=="Ctrl+K");
     click(Save);assert(!test.opened);
     hit(test.geo.entry);assert(test.binding.name()=="Ctrl+K");
@@ -1159,27 +1783,41 @@ int main(int argc,char** argv){
     // production settings and editor against a recording UI context.
     ll::event::AfterUIRenderEvent ev;
     auto& ctx=ev.ctx;
-    // Only the pause launcher's late overlay is hidden. The actual menu must
-    // always render through the native view, including while unfocused.
-    int launches=0;
 """
-layer=Path("src/PauseDialogLayer.h").read_text("utf8")
-assert "UIScene::$render" not in layer and "MinecraftUIRenderContext ui{" not in layer
-assert "dialog->beforePause" not in layer and "OreUI::Scene::$render" in layer
-page+=layer[layer.index("inline bool hidePauseLauncher"):layer.index("LL_TYPE_INSTANCE_HOOK(")].replace("inline bool hidePauseLauncher(","auto hidePauseLauncher=[](").strip()+";\\n".replace("\\n","\n")
+# A late OreUI overlay has its own frame queue, independent of ScreenView.
+# Never suppress its render pass, even if the modal owns pause input.
+for source in Path("src").rglob("*"):
+    if source.suffix in {".h", ".cpp", ".hpp", ".inl"}:
+        text=source.read_text("utf8")
+        assert "OreUI::Scene::$render" not in text and "PauseDialogLayer" not in text, source
 page+=r"""
-    assert(hidePauseLauncher("/hbui/lholo-pause-launcher.html"));
-    assert(!hidePauseLauncher("/hbui/settings.html") && !hidePauseLauncher("ui://./hbui/lholo.html"));
+    size_t nativePasses=0;
     auto renderPause=[&]{
         ctx.text.clear();ctx.rects=ctx.panels=0;ctx.glyphs.clear();ev.stopped=false;
         if(test.standalone)test.beforePause(ev,"pause_screen");
-        if(!Integration::pauseOwner.load() || !hidePauseLauncher("ui://./hbui/lholo-pause-launcher.html"))++launches;
-        assert(bool(Integration::pauseOwner.load())==ev.stopped);
-        // A closing dialog must not leave a half-painted layer for the
-        // game to draw over. The entry belongs to the after pass only.
-        if(!ev.stopped) assert(ctx.text.empty() && !ctx.rects && !ctx.panels && ctx.glyphs.empty());
+        assert(bool(Integration::pauseOwner.load())==(test.standalone && test.opened));
+        assert(ev.stopped==(test.standalone && test.opened && test.inEditor));
+        // The normal native render may consume its own queues on every
+        // non-editor frame. It must never paint over an already drawn modal.
+        if(!ev.stopped){
+            assert(ctx.text.empty() && !ctx.rects && !ctx.panels && ctx.glyphs.empty());
+            ++nativePasses;
+        }
+        bool modalAfter=test.standalone && test.opened && !test.inEditor;
+        if(modalAfter)assert(test.pausePass==Integration::PausePass::Overlay);
         test.pause(ev,"pause_screen");
-        assert(ev.stopped==(test.opened && test.standalone));
+        if(modalAfter){
+            assert(!ctx.text.empty() && !test.still.fills.empty());
+            auto const& cover=test.still.fills.front();
+            assert(cover.alpha==1.f && cover.box.x==0 && cover.box.y==0 &&
+                   cover.box.w==ev.mSize.x && cover.box.h==ev.mSize.y);
+        }
+        // An extra after callback must not draw, click or queue a second time.
+        auto counters=[&]{return std::tuple{ctx.text.size(),ctx.glyphs.size(),ctx.rects,
+                                             ctx.batches,ctx.mClient.clicks,test.pending.size()};};
+        auto before=counters();
+        test.pause(ev,"pause_screen");
+        assert(counters()==before);
     };
     auto contains=[&](std::string_view word){
         for(auto const& s:ctx.text) if(s.find(word)!=std::string::npos)return true;
@@ -1208,6 +1846,130 @@ page+=r"""
     test.selectHost({});
     assert(test.standalone && !test.conflicts.connected() && !check('C').blocked);
     ctx.mClient.mInvGuiScale=.25f;
+    {
+        auto snapshot=nlohmann::json::parse(std::ifstream(path));
+        test.homePage=0;
+        for(float w:{256.f,320.f,426.f,512.f,638.f,853.f,960.f,1280.f})
+        for(float h:{144.f,180.f,240.f,333.f,480.f,720.f}){
+            ev.mSize={w,h};renderPause();
+            hit(test.geo.entry);renderPause();
+            assert(test.opened && contains("位置与布局") && contains("预览内容") && contains("高级内容"));
+            assert(contains("统一按键设置") && !contains("紧凑面板") && !contains("外观与动画"));
+            assert(contains("连线与动画") && contains("兼容其他") && contains("恢复默认"));
+            assert(ctx.glyphs.size()==2 && ctx.glyphs.front()=="textures/ui/settings_glyph_color_2x");
+            auto pick=[&](Rect r){objectClick(r);renderPause();};
+            assert(contains("保存") && contains("保存并退出"));
+            pick(test.categoryTile(1));assert(contains("外观") && contains("背景颜色") && ctx.glyphs.size()>=2);
+            assert(contains("功能扩展") && !contains("收起空箱"));
+            for(auto const& text:ctx.text)assert(text!="+" && text!="-");
+            pick(test.homeControl(2,6));assert(test.advanced.active && test.advanced.tab==Adv::appearanceTab);
+            assert(contains("保存") && contains("保存并退出"));
+            assert(test.geo.map(test.detailExit).y+test.geo.map(test.detailExit).h<=h);
+            pick(Adv::back);assert(test.homePage==2 && !test.advanced.active);pick(test.homeBack);
+            pick(test.categoryTile(2));assert(contains("连线与动画") && !contains("功能扩展"));
+            assert(test.advanced.tab==Adv::effectsTab);
+            auto oldWidth=test.draft.display.villageWidth;
+            auto oldTint=test.draft.display.linkColor(0);
+            for(int i=0;i<4;++i){pick(Adv::fxStroke(i));assert(test.draft.display.villageWidth==i+1);}
+            pick(Adv::fxStroke(oldWidth-1));
+            pick(Adv::fxColors);assert(test.advanced.tab==Adv::colorTab);
+            pick(Adv::swatch(0,4));assert(test.draft.display.linkColor(0)==Adv::links[4]);
+            pick(Adv::colorGroupTab(2));assert(contains("成熟作物"));
+            pick(Adv::colorRow(2));assert(test.picker.active && test.picker.frame==Preferences::RipeFrame);
+            pick(ColorPicker::chip(3));pick(ColorPicker::apply);
+            assert(!test.picker.active && test.draft.display.frameColor(Preferences::RipeFrame)==ColorPicker::palette[3]);
+            peek::Settings colorRoundTrip;colorRoundTrip.apply(test.values());
+            assert(colorRoundTrip.layout.frameColor(Preferences::RipeFrame)==ColorPicker::palette[3]);
+            auto& frameStyle=test.draft.display;
+            assert(!frameStyle.customCrops() && frameStyle.frameColor(Preferences::WheatFrame)==ColorPicker::palette[3]);
+            pick(Adv::colorGroupTab(4));assert(contains("小麦") && contains("胡萝卜"));
+            pick(Adv::colorRow(0));assert(test.picker.frame==Preferences::WheatFrame);
+            assert(contains("边框与标记颜色") && !contains("预览背景颜色"));
+            test.picker.paste("#000000");pick(ColorPicker::apply);
+            assert(frameStyle.customCrops() && frameStyle.frameColor(Preferences::WheatFrame)==0);
+            assert(frameStyle.frameColor(Preferences::CarrotFrame)==ColorPicker::palette[3]);
+            peek::Settings savedWheat;savedWheat.apply(test.values());
+            assert(savedWheat.layout.frameColor(Preferences::WheatFrame)==0);
+            pick(Adv::resetColors);assert(!frameStyle.customCrops() && frameStyle.frameColor(Preferences::WheatFrame)==ColorPicker::palette[3]);
+            pick(Adv::colorGroupTab(2));pick(Adv::resetColors);
+            assert(frameStyle.frameColor(Preferences::RipeFrame)==0x7cff68);
+            if(w==426 && h==333){
+                auto original=frameStyle;
+                int n=0;
+                for(int g=0;g<int(std::size(Preferences::frameGroups));++g){
+                    auto group=Preferences::frameGroups[g];assert(n==group.begin && group.end-group.begin<=7);
+                    if(g)assert(!overlaps(Adv::colorGroupTab(g-1),Adv::colorGroupTab(g)));
+                    pick(Adv::colorGroupTab(g));
+                    for(;n<group.end;++n){
+                        auto row=n-group.begin;
+                        pick(Adv::swatch(row,2));assert(frameStyle.frameColor(n)==Adv::links[2]);
+                        pick(Adv::colorRow(row));assert(test.picker.active && test.picker.frame==n);
+                        test.picker.paste(ColorPicker::hex(0x201000+n));pick(ColorPicker::apply);
+                        assert(frameStyle.frameColor(n)==0x201000u+n);
+                    }
+                }
+                assert(n==Preferences::FrameCount);
+                std::cout<<"PASS: "<<n<<" colors, all tabs, swatches, RGB, inheritance and per-group reset\n";
+                peek::Settings allSaved;allSaved.apply(test.values());
+                for(int j=0;j<n;j++)assert(allSaved.layout.frameColor(j)==0x201000u+j);
+                frameStyle=original;
+            }
+            pick(Adv::colorGroupTab(0));test.draft.display.linkColor(0)=oldTint;pick(Adv::back);
+            pick(Adv::fxSample);assert(test.advanced.tab==Adv::colorTab);pick(Adv::back);
+            pick(Adv::back);
+            pick(test.categoryTile(3));assert(!contains("已固定村民") && contains("框选与锁定") && contains("生物检测") && contains("HSA"));
+            assert(contains("边框设置"));pick(test.homeControl(4,5));assert(test.advanced.tab==Adv::villageTab);pick(Adv::back);
+            if(w==426 && h==333){
+                test.consumedButtons=0;
+                auto hover=[&](Rect area,const char* key){
+                    auto r=test.geo.map(area);
+                    test.dialogCursor=peek::Pointer{r.x+5,r.y+r.h*.5f};renderPause();
+                    assert(test.help.tip && test.help.tip==tipFor(key));
+                };
+                hover(test.homeControl(4,2),"范围统计");pick(test.homeControl(4,2));
+                hover(Adv::focusCell(3),"地面掉落物");hover(Adv::rateMode(2),"统计速率单位");pick(Adv::back);
+                hover(test.homeControl(4,3),"生物检测");pick(test.homeControl(4,3));hover(Adv::focusCell(2),"记录数量变化");
+                hover(Adv::censusMode(0),"站位中心");hover(Adv::censusUnit(1),"到访速率");hover(Adv::focusCell(9),"选择生物");pick(Adv::back);
+                hover(test.homeControl(4,4),"结构生成点 HSA");pick(test.homeControl(4,4));hover(Adv::focusCell(8),"@hsa8");pick(Adv::back);
+                test.dialogCursor=peek::Pointer{1,1};
+            }
+            pick(test.homeBack);pick(test.categoryTile(0));assert(contains("调整布局") && contains("物品统计"));
+            // Editor links must behave like the other navigation rows, including on cached frames.
+            auto checkLayoutLink=[&](Rect local){
+                auto r=test.geo.map(local);
+                auto old=test.dialogCursor;
+                for(bool hover:{false,true,false}){
+                    test.dialogCursor=hover?peek::Pointer{r.x+.5f*r.w,r.y+.5f*r.h}:peek::Pointer{1,1};
+                    renderPause();
+                    bool found=false;
+                    for(auto const& fill:test.still.fills){
+                        auto b=fill.box;
+                        if(b.x==r.x && b.y==r.y && b.w==r.w && b.h==r.h){
+                            assert(fill.color==(hover?0x49565fu:0x36383du));
+                            found=true;
+                        }
+                    }
+                    assert(found && !test.inEditor && !test.unsaved());
+                }
+                test.dialogCursor=old;
+            };
+            checkLayoutLink(test.placeBoth);
+            pick(test.placeBoth);
+            assert(test.inEditor && contains("生物检测") && contains(".0 m") && contains("容器预览") && contains("范围统计") && contains("特殊锁定提示条"));
+            auto done=test.editor.parts(l).done;
+            assert(done.x>0 && done.x+done.w<=w && done.y+done.h<=h);
+            hit(done);renderPause();assert(!test.inEditor && test.homePage==1);
+            pick(test.placeCamera);assert(contains("拖动预览框") && contains("独立位置"));
+            checkLayoutLink(test.placeDrag);
+            pick(test.placeDrag);assert(test.editor.camera && contains("自由镜头预览"));
+            hit(test.editor.parts(l).done);renderPause();assert(!test.inEditor);
+            pick(test.homeBack);pick(test.homeBack);
+            assert(!test.unsaved());click(Cancel);renderPause();assert(!test.opened);
+        }
+        assert(nlohmann::json::parse(std::ifstream(path))==snapshot);
+        std::cout<<"PASS: unified menu and simultaneous HUD samples at 48 viewport sizes; free camera entry and exit\n";
+        test.homePage=-1;
+    }
     for(float w:{256.f,320.f,426.f,512.f,638.f,853.f,960.f,1280.f})
         for(float h:{144.f,180.f,240.f,333.f,480.f,720.f}) {
             ev.mSize={w,h};renderPause();
@@ -1217,14 +1979,17 @@ page+=r"""
             assert(g.left>=0 && g.top>=0 && g.left+404*g.scale<=w && g.top+247*g.scale<=h);
             ll::event::MouseInputEvent entry{1,1,int(4*(g.entry.x+g.entry.w/2)),int(4*(g.entry.y+g.entry.h/2))};
             test.mouse(entry);renderPause();
-            assert(entry.stopped && test.opened && contains("调整布局") && ev.stopped);
+            assert(entry.stopped && test.opened && contains("调整布局") && !ev.stopped);
             assert(ctx.glyphs.size()==5 && ctx.glyphs[0]=="textures/ui/settings_glyph_color_2x");
             assert(!contains("Lamium") && !contains("F6") && !contains("ContainerPeek"));
             assert(contains("预览对象") && contains("进阶设置"));
             objectClick(Adv::entry);renderPause();
             assert(test.advanced.active && contains("容量和红石信号条") && contains("左上角性能信息") && !contains("调整布局"));
+            assert(contains("生物信息"));
+            objectClick(Adv::mobInfoEntry);renderPause();assert(contains("驯服信息"));
+            objectClick(Adv::back);renderPause();assert(test.advanced.tab==0);
             objectClick(Adv::barsEntry);renderPause();
-            assert(contains("血条防重叠") && contains("预览示例"));
+            assert(contains("血条防重叠") && contains("预览示例") && contains("分类与外观") && !contains("生物信息"));
             objectClick(Adv::barsSwitch);renderPause();objectClick(Adv::displayMode(2));renderPause();
             objectClick(Adv::barsSwitch);objectClick(Adv::displayMode(0));
             objectClick(Adv::back);renderPause();
@@ -1235,7 +2000,7 @@ page+=r"""
             objectClick(Adv::back);renderPause();assert(!test.advanced.active && contains("调整布局"));
             auto prior=test.draft.display.filters.disabled;
             objectClick(ObjectPage::entry);renderPause();
-            assert(test.objects.active && ev.stopped && contains("本类全开") && contains("大箱子") && !contains("调整布局"));
+            assert(test.objects.active && !ev.stopped && contains("本类全开") && contains("大箱子") && !contains("调整布局"));
             objectClick(ObjectPage::tab(ty::Status));renderPause();
             assert(test.objects.total==5 && !contains("音符盒") && !contains("信标") && !contains("大箱子"));
             objectClick(ObjectPage::tab(ty::Displays));renderPause();
@@ -1275,12 +2040,13 @@ page+=r"""
         assert(target.w>0);clickPause(target);
     };
     clickPause({200,100,10,10},false);
+#include "menu_return_fixture.inc"
     f6.stopped=false;test.keyboard(f6);renderPause();assert(!f6.stopped && !test.opened);
     clickPause(box);assert(test.opened);
     {
         auto original=test.draft.display;
         renderPause();auto baseText=ctx.text.size();auto baseRects=ctx.rects;
-        int baseline=launches;
+        auto baseline=nativePasses;
         auto begin=Clock::now();
         for(int pass=0;pass<5000;++pass){
             if(pass%50==0){
@@ -1288,7 +2054,7 @@ page+=r"""
                 test.polledPress=true;
                 for(int i=0;i<12;++i){
                     renderPause();
-                    assert(ev.stopped && test.outOfFocus && !test.polledPress);
+                    assert(!ev.stopped && test.outOfFocus && !test.polledPress);
                     assert(ctx.text.size()==baseText && ctx.rects==baseRects);
                     ll::event::MouseInputEvent wheel{4,120,480,360};
                     test.mouse(wheel);assert(wheel.stopped);
@@ -1301,7 +2067,7 @@ page+=r"""
             renderPause();
             assert(test.opened && ctx.text.size()==baseText && ctx.rects==baseRects && test.pending.empty());
         }
-        assert(launches==baseline);
+        assert(nativePasses==baseline+6200);
         assert(original.scale==test.draft.display.scale && original.x==test.draft.display.x);
         std::cout<<"PASS: 5000 foreground + 1200 background frames, 100 focus returns, constant controls, "<<
             std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-begin).count()<<" ms simulated\n";
@@ -1315,6 +2081,34 @@ page+=r"""
         };
         assert(!motion() && test.pointer.x==11 && test.pointer.y==20);
         assert(motion(7) && motion(0,1));
+        {
+            using namespace std::chrono;
+            auto& cadence=test.cadence;
+            cadence={};
+            auto stamp=Clock::now();
+            auto advance=[&](int ms){return cadence.frame(stamp+=milliseconds(ms));};
+            for(int i=0;i<30;++i)advance(109);
+            assert(!cadence.slow); // no preceding normal pace
+            for(int i=0;i<12;++i)advance(16);
+            advance(111);advance(16);
+            for(int i=0;i<3;++i)advance(109);
+            assert(!cadence.slow && motion(7));
+            advance(108);
+            assert(cadence.slow && !motion(7) && motion(7,1));
+            test.leftWasDown=true;assert(motion(7));test.leftWasDown=false;
+            test.standalone=false;assert(motion(7));test.standalone=true;
+            simulatedForeground=false;assert(motion(7));simulatedForeground=true;
+            auto restored=timing::events[timing::CadenceRestored].load();
+            assert(!advance(17) && cadence.slow);
+            assert(advance(14) && !cadence.slow && motion(7));
+            assert(timing::events[timing::CadenceRestored].load()==restored+1);
+            for(int i=0;i<12;++i)advance(16);
+            for(int i=0;i<5;++i)advance(110);
+            assert(cadence.slow && !advance(850) && !cadence.slow);
+            assert(timing::events[timing::CadenceRestored].load()==restored+1);
+            cadence={};
+            std::cout<<"PASS: foreground idle transition, real relative wake motion, capture guards and recovery\n";
+        }
         for(int key:{1,2,4,5,6}){mouseHeld=key;assert(motion());mouseHeld=0;}
         for(auto block:{&test.listening,&test.advanced.listenPin,&test.advanced.listenFlight,&test.advanced.listenLink,
                         &test.objects.searching,&test.picker.active,&test.confirmingExit,&test.choosingLanguage,
@@ -1347,7 +2141,10 @@ page+=r"""
     auto checkMouseCapture=[&]() {
         for(int b:{0,1,2,3,4,5,6,7}) for(int data:{1,0}) {
             ll::event::MouseInputEvent e{b,data,4,4};
-            test.mouse(e);assert(e.stopped);
+            // A missing OS cursor no longer invents a held left button.
+            // Only an unmodified idle move may reach the pause screen.
+            bool hover=b==0 && !data && test.standalone && !test.inEditor;
+            test.mouse(e);assert(e.stopped==!hover);
         }
     };
     checkMouseCapture();
@@ -1386,8 +2183,8 @@ page+=r"""
     test.keyboard(esc);renderPause();assert(!test.inEditor && test.opened);
     assert(nlohmann::json::parse(std::ifstream(path))["scale"]>baseline["scale"]);
     held=true;control(Save);
-    assert(test.opened && test.closeOnRelease && contains("保存并完成") && contains("返回") && ev.stopped);
-    renderPause();assert(test.opened && ev.stopped && ctx.mClient.name=="pause_screen");
+    assert(test.opened && test.closeOnRelease && contains("保存并完成") && contains("返回") && !ev.stopped);
+    renderPause();assert(test.opened && !ev.stopped && ctx.mClient.name=="pause_screen");
     ll::event::MouseInputEvent up{1,0,100,100},outsideMove{0,0,32,10};
     held=false; test.mouse(up);renderPause();assert(up.stopped);
     auto stayedPaused=[&] {
@@ -1403,6 +2200,29 @@ page+=r"""
     stayedPaused();
     auto updated=nlohmann::json::parse(std::ifstream(path));
     assert(!test.opened && updated["scale"]>baseline["scale"] && updated["opaqueCustom"]==42);
+    // A native pause screen can throttle before the standalone dialog opens.
+    {
+        auto& tap=test.cancelPress;
+        auto point=Pointer{box.x+4,box.y+4};
+        auto fast=timing::events[timing::FastTap].load();
+        std::this_thread::sleep_for(std::chrono::milliseconds(101));
+        tap.record(point);tap.released(point);
+        renderPause();
+        assert(test.opened && !test.cadence.slow && timing::events[timing::FastTap].load()==fast+1);
+        auto downs=timing::events[timing::Down].load();
+        ll::event::MouseInputEvent delayed{1,1,8,8};
+        test.mouse(delayed);
+        assert(delayed.stopped && timing::events[timing::Down].load()==downs);
+        keypress(27);renderPause();stayedPaused();
+        std::cout<<"PASS: already slow native pause entry opens first frame and rejects delayed duplicate\n";
+    }
+    test.cancelPress.record({1,1});
+    renderPause();assert(!test.opened);
+    test.cancelPress.record({box.x+4,box.y+4});
+    std::this_thread::sleep_for(std::chrono::milliseconds(42));
+    renderPause();assert(test.opened && !ev.stopped);
+    renderPause();assert(test.opened && test.pending.empty());
+    keypress(27);renderPause();stayedPaused();
     // No game button events after opening. Simulate Windows down, motion,
     // release, completion, closing the dialog and reloading the configuration.
     clickPause(box);
@@ -1413,6 +2233,75 @@ page+=r"""
         Pointer mid{rect.x+rect.w/2,rect.y+rect.h/2};
         physical(mid,false);physical(mid,true);physical(mid,false);
     };
+    // A short press can finish before the next foreground render.
+    physical({1,1},false);
+    auto quick=test.geo.map(Adv::entry);
+    {
+        auto& tap=test.cancelPress;
+        auto p=Pointer{quick.x+5,quick.y+5};
+        Rect surface{0,0,test.viewportW,test.viewportH};
+        Pointer point{};
+        auto recover=[&](bool slow){return tap.take(surface,surface.w,surface.h,&point,true,slow);};
+        tap.record(p);
+        assert(!recover(true)); // no release
+        tap.released({p.x+10,p.y});assert(!recover(true)); // dragged away
+        tap.record(p);tap.released(p);
+        assert(!recover(false) && recover(true) && !recover(true));
+        assert(tap.duplicateTap() && !tap.duplicateTap());
+        tap.record(p);tap.released(p);assert(recover(true));
+        tap.record(p);assert(!tap.duplicateTap()); // a new down supersedes the old pair
+        tap.clear();renderPause();test.cadence={};
+        auto fast=timing::events[timing::FastTap].load();
+        std::this_thread::sleep_for(std::chrono::milliseconds(101));
+        tap.record(p);
+        assert(!recover(false)); // a long frame still needs a real up
+        tap.released(p);
+        physical({1,1},false);
+        assert(test.advanced.active && !test.cadence.slow && timing::events[timing::FastTap].load()==fast+1);
+        auto edges=timing::events[timing::Down].load();
+        ll::event::MouseInputEvent delayed{1,1,8,8};
+        test.mouse(delayed);
+        assert(delayed.stopped && timing::events[timing::Down].load()==edges);
+        test.cadence={};
+        tapPhysical(test.geo.map(Adv::back));assert(!test.advanced.active);
+        std::cout<<"PASS: first slow frame consumes completed tap once, skips drag and delayed duplicate\n";
+    }
+    {
+        auto& tap=test.cancelPress;
+        Pointer p{quick.x+5,quick.y+5};
+        simulatedCursor.reset();
+        renderPause();assert(!test.leftWasDown);
+        tap.record(p,false);held=true;renderPause();
+        assert(tap.waitingForRelease() && !test.advanced.active);
+        held=false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(42));
+        renderPause();assert(!test.advanced.active); // hidden down alone
+        tap.released({p.x+12,p.y});renderPause();
+        assert(!test.advanced.active && !tap.waitingForRelease());
+        tap.record(p,false);tap.released(p);
+        std::this_thread::sleep_for(std::chrono::milliseconds(42));
+        renderPause();assert(test.advanced.active);
+        auto count=timing::events[timing::Down].load();
+        ll::event::MouseInputEvent duplicate{1,1,8,8};
+        test.mouse(duplicate);renderPause();
+        assert(duplicate.stopped && timing::events[timing::Down].load()==count);
+        tapPhysical(test.geo.map(Adv::back));assert(!test.advanced.active);
+        tap.record(p,false);tap.released(p);
+        simulatedForeground=false;renderPause();
+        simulatedForeground=true;renderPause();assert(!test.advanced.active);
+        LamiumCancel host;
+        Rect r{0,0,100,100};host.arm(r,100,100);
+        host.record({5,5},false);host.released({5,5});
+        assert(!host.take(r,100,100));
+        std::cout<<"PASS: hidden cursor first click, split messages, no down-only, drag, late duplicate, blur or host leak\n";
+    }
+    test.cancelPress.record({quick.x+5,quick.y+5});
+    std::this_thread::sleep_for(std::chrono::milliseconds(42));
+    physical({1,1},false);
+    assert(test.advanced.active);
+    renderPause();assert(test.advanced.active);
+    tapPhysical(test.geo.map(Adv::back));
+    assert(!test.advanced.active);
     auto hoverTest=[&](Rect area,std::string_view key,bool camera=false){
         auto r=test.geo.map(area);
         physical({r.x+5,r.y+r.h/2},false);
@@ -1455,6 +2344,7 @@ page+=r"""
         auto start=peek::Clock::now();
         auto fills=test.still.fills.capacity(),lines=test.still.lines.capacity(),layers=test.still.layers.capacity();
         auto retained=ctx.text;
+        auto passes=nativePasses;
         for(int i=0;i<30000;++i){
             if(i%37==0)test.still.invalidate();
             ctx.batches=0;renderPause();
@@ -1463,11 +2353,65 @@ page+=r"""
             assert(test.opened && ctx.rects==count && ctx.text.size()==size && ctx.text.capacity()==capacity && ctx.batches>0 && ctx.batches<=7);
             assert(test.pending.empty() && test.pending.capacity()==queue && !test.help.tip);
         }
-        assert(test.values()==values);
+        assert(test.values()==values && nativePasses-passes==30000);
         std::cout<<"STRESS "<<page<<" 30000 frames, rects "<<count<<" flushes/frame "<<ctx.batches<<" mocked CPU us/frame "
                  <<std::chrono::duration<double,std::micro>(peek::Clock::now()-start).count()/30000<<"\n";
     };
+    // Optional accelerated soak. This checks the number of frame calls,
+    // not wall time, real GPU presentation or native input latency.
+    auto longFrames=[]{
+        char* value=nullptr;size_t len=0;
+        bool on=_dupenv_s(&value,&len,"PEEK_MENU_LONG_FRAMES")==0 && len>1;
+        std::free(value);return on;
+    }();
+    auto soak=[&](char const* page,auto draw){
+        if(!longFrames)return;
+        auto pass=[&]{
+            ctx.glyphs.clear();ctx.batches=ctx.rects=0;
+            draw();
+        };
+        pass();
+        auto values=test.values();
+        auto capacities=[&]{
+            return std::array{test.still.fills.capacity(),test.still.lines.capacity(),
+                test.still.layers.capacity(),test.pending.capacity(),ctx.glyphs.capacity(),
+                ctx.text.capacity(),ctx.queued.capacity()};
+        };
+        auto cap=capacities();
+        auto names=ctx.text;
+        auto icons=ctx.glyphs;
+        auto passes=nativePasses;
+        for(int i=1;i<=216000;++i){
+            pass();
+            if(test.standalone)assert(nativePasses-passes==size_t(i));
+            assert(test.opened && test.pending.empty() && ctx.queued.empty());
+            assert(cap==capacities() && names==ctx.text && icons==ctx.glyphs);
+            if(i%108000==0){
+                assert(test.values()==values);
+                std::cout<<"SOAK "<<page<<" "<<i<<" simulated frames, stable buffers and draft\n";
+            }
+        }
+    };
     stress("settings");
+    soak("settings",renderPause);
+    if(longFrames){
+        tapPhysical(test.geo.map(Adv::entry));
+        tapPhysical(test.geo.map(Adv::section(Adv::filesTab)));
+        physical({1,1},false);assert(test.advanced.tab==Adv::filesTab);
+        soak("presets",renderPause);
+        tapPhysical(test.geo.map(Adv::back));
+        assert(!test.advanced.active && !test.unsaved());
+    }
+    test.listening=true;
+    renderPause();assert(contains(tr::word("请按新键",l.language)));
+    stress("waiting-for-key");
+    assert(test.still.expires==Clock::time_point::max());
+    {
+        ll::event::KeyInputEvent escape{};
+        test.keyboard(escape);renderPause();
+        assert(escape.stopped && !test.listening && test.opened && !test.confirmingExit);
+        assert(!contains(tr::word("请按新键",l.language)));
+    }
     auto checkOverlay=[&]{
         auto previous=test.values();
         auto colorsAt=[&](Pointer p){
@@ -1515,6 +2459,10 @@ page+=r"""
     assert(!test.picker.active && l.backgrounds[rid] && test.objects.active);
     tapPhysical(test.geo.map(ObjectPage::back));keypress(27);renderPause();
     assert(test.confirmingExit && contains("更改还没保存") && test.opened);checkOverlay();stress("unsaved");
+    auto initialExit=test.exitIndex;
+    keypress(9);assert(test.exitIndex==(initialExit+1)%3);
+    mask=2;keypress(9);mask=0;assert(test.exitIndex==initialExit);
+    keypress(39);keypress(37);assert(test.exitIndex==initialExit);
     auto oldScale=l.scale;
     ll::event::MouseInputEvent overModal{4,1,10,10};test.mouse(overModal);renderPause();assert(overModal.stopped && l.scale==oldScale);
     tapPhysical(test.geo.map(timingBox));assert(test.confirmingExit && l.diagnostics==priorTiming);
@@ -1548,8 +2496,37 @@ page+=r"""
         int sounds=ctx.mClient.clicks;
         tapPhysical(test.geo.map(Adv::entry));
         assert(ctx.mClient.clicks==sounds+1);
+        tapPhysical(test.geo.map(Adv::appearanceEntry));
+        assert(contains(tr::word("预览字号",lang)) && contains(tr::word("使用引导",lang)));
+        if(i==0)stress("appearance");
+        tapPhysical(test.geo.map(Adv::guideButton));
+        assert(contains(tr::word("知道了",lang)));
+        if(i==0)stress("guide");
+        tapPhysical(test.geo.map(Adv::back));tapPhysical(test.geo.map(Adv::conflictsButton));
+        assert(test.advanced.tab==Adv::appearanceTab);
+        test.homeOpen(Adv::keyTab);test.still.invalidate();renderPause();
+        assert(contains(tr::word("预览开关",lang)));
+        if(i==0)stress("conflicts");
+        tapPhysical(test.geo.map(Adv::section(0)));
+        sounds=ctx.mClient.clicks-1;
         if(i==0){
             stress("advanced");
+            auto visit=[&](auto entry,int tab,char const* name){
+                tapPhysical(test.geo.map(entry));assert(test.advanced.tab==tab);
+                stress(name);soak(name,renderPause);
+            };
+            visit(Adv::focusEntry,Adv::focusTab,"lock");tapPhysical(test.geo.map(Adv::back));
+            visit(Adv::areaEntry,Adv::areaTab,"area");
+            tapPhysical(test.geo.map(Adv::back));
+            visit(Adv::hsaEntry,Adv::hsaTab,"hsa");
+            tapPhysical(test.geo.map(Adv::back));
+            tapPhysical(test.geo.map(Adv::keysEntry));assert(test.advanced.tab==0);
+            test.homeOpen(Adv::keyTab);renderPause();stress("key-bindings");
+            tapPhysical(test.geo.map(Adv::back));
+            visit(Adv::villageEntry,Adv::villageTab,"village");
+            visit(Adv::villageRules,Adv::rulesTab,"visibility");
+            visit(Adv::diagnosticsEntry,Adv::diagnosticsTab,"diagnostics");
+            tapPhysical(test.geo.map(Adv::section(0)));
             auto original=l.tools;
             bool before=l.tools.on(51);
             if(!before)l.tools.flip(51);
@@ -1557,6 +2534,7 @@ page+=r"""
             tapPhysical(test.geo.map(Adv::section(0)));
             tapPhysical(test.geo.map(Adv::barsEntry));assert(test.advanced.tab==Adv::barsTab);
             stress("bar-settings");
+            soak("bar-settings",renderPause);
             assert(peek::perf209::buckets[peek::perf209::Menu].count.load()>=count+30000);
             l.tools=original;
             tapPhysical(test.geo.map(Adv::back));
@@ -1568,9 +2546,20 @@ page+=r"""
         assert(ctx.mClient.clicks==sounds+2);
         if(i==0){
             stress("tools");
+            // A render may split the modifier and digit events while the
+            // physical keys are already up. Check the resulting visible label.
+            for(int n:{8,9,10,6,3,5,7,2,4,1}){
+                typeRange(162);renderPause();
+                typeRange((n%2?48:96)+n%10);
+                ll::event::KeyInputEvent up{false,162,false};test.keyboard(up);
+                renderPause();
+                assert(test.advanced.page==n-1 && contains(std::to_string(n)+"/10"));
+            }
+            std::cout<<"PASS: all ten visible category labels after delayed Ctrl shortcuts across render frames\n";
             tapPhysical(test.geo.map(Adv::groupButton));stress("categories");
             tapPhysical(test.geo.map(Adv::groupItem(0)));
-            tapPhysical(test.geo.map(Adv::searchBox));typeRange('H');stress("tool-search");typeRange(27);
+            tapPhysical(test.geo.map(Adv::searchBox));typeRange('H');stress("tool-search");
+            soak("tool-search",renderPause);typeRange(27);
             renderPause();
             sounds=ctx.mClient.clicks-2;
             assert(test.still.expires==Clock::time_point::max());
@@ -1581,13 +2570,13 @@ page+=r"""
             physical({1,1},false);
         }
         auto flags=l.tools.flags;
-        for(int page=0;page<8;++page){
+        for(int page=0;page<10;++page){
             assert(test.advanced.page==page);
             hoverTest(Adv::prev,"@toolPrev");hoverTest(Adv::next,"@toolNext");
-            if(page<7){
+            if(page<8){
                 for(int x=Adv::start[page];x<Adv::start[page+1];++x){
                     auto r=Adv::option(x-Adv::start[page],page);
-                    auto name=Adv::functions[x];
+                    auto name=Adv::functions[Adv::order[x]];
                     assert(tipFor(name));
                     hoverTest(r,name);
                     auto box=test.geo.map(r);
@@ -1599,19 +2588,21 @@ page+=r"""
                     }
                     physical({1,1},false);
                 }
-            }else{
+            }else if(page==8){
+                test.advanced.tab=Adv::tuneTab;test.still.invalidate();renderPause();
                 for(int a=0;a<4;++a)hoverTest(Adv::toolCategory(a),"@toolGroup");
                 char const* labels[]={"@toolX","@toolEnter","@toolY","@toolResize","@toolSize","@toolHold"};
                 for(int a=0;a<6;++a)hoverTest(Adv::adjust(a),labels[a]);
+                test.advanced.tab=Adv::toolsTab;test.still.invalidate();renderPause();
             }
             assert(flags==l.tools.flags && ctx.mClient.clicks==sounds+2+page);
             tapPhysical(test.geo.map(Adv::next));
         }
-        assert(ctx.mClient.clicks==sounds+10 && test.advanced.page==0);
+        assert(ctx.mClient.clicks==sounds+12 && test.advanced.page==0);
         test.lastClick=peek::Clock::now();test.requestClick(true);renderPause();
-        assert(ctx.mClient.clicks==sounds+10);
+        assert(ctx.mClient.clicks==sounds+12);
         test.lastClick-=std::chrono::seconds(1);test.requestClick(true);test.requestClick(true);renderPause();
-        assert(ctx.mClient.clicks==sounds+11);
+        assert(ctx.mClient.clicks==sounds+13);
         tapPhysical(test.geo.map(Adv::section(Adv::flightTab)));tapPhysical(test.geo.map(Adv::cameraHUD));
         assert(contains(tr::word("镜头独立布局",lang)) && contains(tr::word("仅已开启的预览对象",lang)));
         hoverTest({18,61,143,20},"镜头独立布局",true);
@@ -1626,6 +2617,7 @@ page+=r"""
         tapPhysical(test.geo.map(Adv::back));
         assert(contains(tr::word("嘎枝与嘎枝之心连线",lang)));
         assert(test.advanced.tab==Adv::effectsTab && contains(tr::word("村民连线",lang)) && contains(tr::word("连线开关键",lang)));
+        if(lang==Lang::Chinese)assert(contains("连接键") && !contains("村民连线键"));
         tapPhysical(test.geo.map(Adv::section(Adv::flightTab)));
         assert(test.advanced.tab==Adv::flightTab && contains(tr::word("内置摄像机",lang)));
         assert(contains(tr::word("飞行速度",lang)) && contains(tr::word("内置开关键",lang)));
@@ -1690,7 +2682,7 @@ page+=r"""
         assert(l.collapsed==beforeBrowsing);
         assert(l.enabled==oldPreview && l.scale==priorScale);
     }
-    std::cout<<"PASS: 5 languages x 53 tools + all page 8 controls, silent hover, native clicks, independent heart links, no object hints\n";
+    std::cout<<"PASS: 5 languages x 57 tools + all page 8 controls, silent hover, native clicks, independent heart links, no object hints\n";
     tapPhysical(test.geo.map(langButton));keypress(40);keypress(13);renderPause();
     assert(l.language==Lang::English && !test.choosingLanguage);
     tapPhysical(test.geo.map(langButton));keypress(27);assert(!test.choosingLanguage && test.opened);
@@ -1701,6 +2693,8 @@ page+=r"""
     std::cout<<"PASS: real menu hover delay, leave, modal isolation, five language switches, search and keyboard\n";
     tapPhysical(test.geo.map(arrangeButton));
     assert(test.inEditor && editor.selected);
+    {auto initial=editor.sample;keypress(34);assert(editor.sample!=initial);
+     keypress(33);assert(editor.sample==initial);}
     auto oldPos=editor.panel(l);
     Pointer origin{oldPos.x+10,oldPos.y+10};
     Pointer finish{origin.x+42,origin.y+14};
@@ -1728,9 +2722,18 @@ page+=r"""
     std::cout<<"PASS: OS-only drag, late event, release autosave, Done, reload and resize; unsaved shortcut not committed\n";
     clickPause(box);
     test.until=Clock::now()-std::chrono::seconds(1);
-    renderPause();assert(test.opened && ev.stopped && contains("调整布局"));
+    renderPause();assert(test.opened && !ev.stopped && contains("调整布局"));
     Rect saveButton{};
     buttons([&](Button b){if(b.action==Save)saveButton=test.geo.map(b.box);});
+    {
+        for(bool closing : {false,true}){
+            test.closeOnRelease=closing;
+            ll::event::KeyInputEvent f11{false,0x7a},releaseF11{false,0x7a,false};
+            test.keyboard(f11);test.keyboard(releaseF11);
+            assert(test.opened && test.closeOnRelease==closing && !f11.stopped && !releaseF11.stopped);
+        }
+        test.closeOnRelease=false;
+    }
     tapPhysical(saveButton);assert(!test.opened && !ev.stopped);
     simulatedCursor.reset();
     stayedPaused();
@@ -1791,11 +2794,43 @@ page+=r"""
         test.paint(ctx,*place(641,343,14,12,14),&font,std::nullopt,scene);
     };
     renderLinked();assert(ctx.text.size()==1 && ctx.text.front()=="容器预览" && ctx.glyphs.empty());
+    {
+        test.homePage=0;
+        hit(test.geo.entry);renderLinked();assert(contains("预览内容") && !contains("紧凑面板"));
+        objectClick(test.categoryTile(0));renderLinked();
+        objectClick(test.placeBoth);renderLinked();
+        assert(test.opened && test.inEditor && contains(".0 m") && contains("生物检测"));
+        hit(test.editor.parts(l).done);renderLinked();assert(!test.inEditor && test.opened);
+        click(Cancel);renderLinked();assert(!test.opened);
+        test.homePage=-1;
+    }
     f6.stopped=false;test.keyboard(f6);renderLinked();
     assert(!test.opened && !f6.stopped && !contains("F6"));
     hit(test.geo.entry);renderLinked();
     assert(test.opened && !contains("调整布局") && contains("开关键") && !contains("F6"));
     assert(test.watchesHostKeys() && ctx.queued.empty() && ctx.borrowed>0);
+    {
+        auto saved=l;
+        Frame small{&ctx,1284,858,{1,1},false};
+        auto placement=place(1284,858,328,245,14);assert(placement);
+        for(int i=0;i<5;++i){
+            l.language=Lang(i);l.appearance.scale=75;l.scale=.75f;
+            test.still.invalidate();ctx.text.clear();
+            test.paint(ctx,*placement,&font,std::nullopt,small);
+            for(auto a:{Header,Bind}){
+                auto name=tr::word(a==Header?"图标和名称":"开关键",l.language);
+                auto line=std::find_if(test.still.lines.begin(),test.still.lines.end(),[&](auto& v){return v.value==name;});
+                assert(line!=test.still.lines.end() && line->size>=.85f*test.geo.scale);
+                Rect target{};
+                buttons([&](Button b){if(b.action==a)target=test.geo.map(b.box);},l.language);
+                assert(line->box.x+line->box.w<target.x && target.w>=60*test.geo.scale);
+                assert(std::abs(target.x+target.w-test.geo.map({a==Header?197.f:167.f,0,0,0}).x)<.01f);
+                std::cout<<"home "<<name<<" size="<<line->size/test.geo.scale<<"\n";
+            }
+        }
+        l=saved;test.still.invalidate();renderLinked();
+        std::cout<<"PASS: Lamium 1284x858 at 75%, header and toggle labels in five languages, aligned controls\n";
+    }
     auto linkedText=ctx.text;
     for(int i=0;i<256;++i){
         ctx.borrowed=0;renderLinked();
@@ -1833,6 +2868,73 @@ page+=r"""
             assert(test.opened && !test.unsaved() && !test.leftWasDown && test.cancelVisible());
         };
         reopen();
+        // The first foreground key can be dispatched before the first
+        // foreground paint. Only Escape may cancel an existing capture.
+        {
+            auto original=test.binding;
+            test.draft.display.showHeader=!test.draft.display.showHeader;
+            auto draft=test.values();
+            for(int kind=0;kind<4;++kind){
+                test.listening=kind==0;
+                auto& page=test.advanced;
+                page.active=kind!=0;
+                page.tab=kind==2?Adv::flightTab:kind==3?Adv::effectsTab:0;
+                page.listenPin=kind==1;page.listenFlight=kind==2;page.listenLink=kind==3;
+                auto capturing=[&]{return test.listening || page.capturing();};
+                renderLinked();
+                if(!kind)assert(contains(tr::word("请按新键",l.language)));
+                simulatedForeground=false;renderLinked();
+                assert(test.outOfFocus && capturing());
+                auto dispatch=[&](int key){
+                    ll::event::KeyInputEvent e{false,key};test.keyboard(e);
+                    assert(e.stopped && test.outOfFocus && test.pending.empty() && test.opened);
+                };
+                dispatch(27);assert(capturing());
+                simulatedForeground=true;
+                dispatch('P');assert(capturing());
+                mask=2;dispatch(27);mask=0;assert(capturing());
+                test.until=Clock::now()-std::chrono::seconds(1);
+                dispatch(27);assert(capturing());
+                test.until=Clock::now()+std::chrono::milliseconds(220);
+                dispatch(27);assert(!capturing());
+                dispatch(27);renderLinked();
+                assert(!test.outOfFocus && test.opened && !test.confirmingExit && !capturing());
+                assert(test.binding==original && test.values()==draft && test.unsaved());
+                if(!kind)assert(!contains(tr::word("请按新键",l.language)));
+                page={};test.still.invalidate();
+            }
+            test.draft.display.showHeader=!test.draft.display.showHeader;
+            renderLinked();
+            assert(test.cancelVisible() && !test.unsaved() && nlohmann::json::parse(std::ifstream(path))==before);
+            std::cout<<"PASS: first foreground Escape before paint cancels only active key capture, preserving draft and bindings\n";
+        }
+        // The short grace period must not extend to combinations or
+        // temporary prompts that have their own Escape handling.
+        auto ignoreLateEscape=[&]{
+            test.until=Clock::now()-std::chrono::milliseconds(240);
+            ll::event::KeyInputEvent e{};
+            test.keyboard(e);assert(!e.stopped && test.pending.empty() && test.opened);
+        };
+        mask=2;ignoreLateEscape();mask=0;
+        test.listening=true;ignoreLateEscape();assert(test.listening);test.listening=false;
+        test.choosingLanguage=true;ignoreLateEscape();assert(test.choosingLanguage);test.choosingLanguage=false;
+        // Escape in a delayed frame must go through Cancel exactly once.
+        test.draft.display.showHeader=!test.draft.display.showHeader;
+        test.until=Clock::now()-std::chrono::milliseconds(240);
+        for(int i=0;i<2;++i){
+            ll::event::KeyInputEvent lateEscape{};
+            test.keyboard(lateEscape);
+            assert(lateEscape.stopped && test.pending.size()==1 && test.pending.front().action==Cancel);
+        }
+        renderLinked();assert(test.opened && test.confirmingExit && test.unsaved());
+        test.exitChoice(1);renderLinked();
+        assert(!test.opened && nlohmann::json::parse(std::ifstream(path))==before);
+        reopen();
+        test.until=Clock::now()-std::chrono::seconds(1);
+        ll::event::KeyInputEvent expired{};
+        test.keyboard(expired);assert(!expired.stopped && test.pending.empty());
+        renderLinked();
+        std::cout<<"PASS: delayed Lamium Escape, duplicate suppression, modal, capture, modifier, unsaved draft, timeout\n";
         // Hover and an unmatched release never constitute a click, even
         // during a 220–720 ms frame stall.
         for(int j=0;j<6;++j){
@@ -1958,6 +3060,20 @@ page+=r"""
         }
         if(inv==1.f && layoutScale==1.f)std::cout<<"MESH Lamium settings fills "<<expected.size()<<" -> 1 mesh, 12 scales checked\n";
         view.reset();view.recording=false;
+        if(inv==.25f && layoutScale==1.f)soak("Lamium",draw);
+        // Exercise the actual language picker and return path at every GUI scale.
+        // Expected labels are independent of the translation lookup under test.
+        constexpr const char* advancedTitles[]={"进阶设置","Advanced","詳細設定","고급 설정","Nâng cao"};
+        constexpr const char* fixedLabels[]={"固定预览","Pin preview","表示を固定","미리보기 고정","Ghim xem trước"};
+        for(int lang:{2,3,4,1,0}){
+            objectClick(langButton);draw();assert(test.choosingLanguage);
+            objectClick(langRow(lang));draw();
+            assert(!test.choosingLanguage && contains(advancedTitles[lang]));
+            objectClick(Adv::entry);draw();
+            assert(test.advanced.active && contains(fixedLabels[lang]));
+            objectClick(Adv::back);draw();
+            assert(!test.advanced.active && contains(advancedTitles[lang]));
+        }
         objectClick(langButton);draw();assert(test.choosingLanguage && contains("Tiếng Việt"));
         objectClick(langRow(1));draw();assert(contains("Advanced") && !test.choosingLanguage);
         auto rowBox=layout.map({207,37,83,17});
@@ -2021,23 +3137,41 @@ page+=r"""
     std::cout<<"PASS: Lamium missed press, delayed press, stale coordinates, save, reload and cancel at 12 scale combinations\n";
     ctx.text.clear();test.paint(ctx,{},&font,idle,scene);
     assert(test.inEditor && !test.editor.selected && contains("容器预览") && !contains("F6"));
+    test.editor.selected=true;
+    ctx.text.clear();test.paint(ctx,{},&font,idle,scene);
+    assert(contains("生物检测") && contains(".0 m") && contains("容器预览"));
+    test.editor.selected=false;
     test.keyboard(f6);assert(!f6.stopped && !test.editor.selected);
     test.selectHost({});renderLinked();assert(!test.opened && ctx.text.empty());
     HostTest host{test};auto& registry=Registry::getInstance();
+    auto* modMenu=registry.getMod("ModMenuBE");
+    std::filesystem::create_directories(modMenu->getConfigDir());
+    std::ofstream(modMenu->getConfigDir()/"config.json")<<R"({"hotkey":119})";
+    {
+        peek::Settings settings;
+        settings.apply(nlohmann::json::object());assert(settings.layout.pinKey=='Y');
+        settings.apply({{"villageKey",89}});assert(settings.layout.pinKey==0 && settings.layout.villageKey=='Y');
+        settings.apply({{"pinKey",119}});assert(settings.layout.pinKey==119);
+        settings.apply({{"pinKey",0}});assert(settings.layout.pinKey==0);
+    }
     auto verifyHost=[&](bool standalone,bool connected) {
         host.syncHost();renderPause();
         assert(test.standalone==standalone && bool(active.load())!=standalone);
-        assert(host.lamiumKeys.connected()==connected && host.lastInspect==-1);
+        assert(host.lamiumKeys.connected()==connected && host.lastInspect==-1 && !host.activeInspect);
         assert(contains("容器预览")==standalone);
         assert(host.lamiumKeys.check({'C',0},164).blocked==connected);
+        assert(host.lamiumKeys.check({119},164).blocked==modMenu->enabled);
+        assert(test.conflicts.check({119},164).blocked==modMenu->enabled);
         renderLinked();assert(contains("容器预览")!=standalone && !contains("F6"));
     };
     verifyHost(true,false);
+    modMenu->enabled=true;verifyHost(true,false);
     registry.present=true;
     verifyHost(true,false);assert(MenuText::attempts==0);
     registry.enabled=true;MenuText::result=1;
     verifyHost(true,true);
     MenuText::result=0;verifyHost(false,true);
+    modMenu->enabled=false;verifyHost(false,true);
     registry.enabled=false;verifyHost(true,false);
     registry.enabled=true;verifyHost(false,true);
     assert(MenuText::attempts==2);
@@ -2057,6 +3191,7 @@ page+=r"""
     std::cout<<"PASS: no F6 label or automatic action, scaled clicks, cancel, wheel, save, reload, unknown key preservation, Escape, timeout\n";
 }
 """
+page=page.replace('FACTORY_CONFIG_JSON',Path('client/config/config.json').read_text(encoding="utf8"))
 (b/"menu-fixture.cpp").write_text(page,encoding="utf8")
 build.toolchain()
 subprocess.run(["clang-cl.exe","/nologo","/std:c++20","/EHsc","/MD","/utf-8",f"/I{headers.resolve()}", "/I"+str(Path('src').resolve()),"/I"+str(Path('tests').resolve()),"menu-fixture.cpp","/Fe:menu-fixture.exe"],cwd=b,check=True)

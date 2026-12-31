@@ -14,6 +14,7 @@ code=r"""
 #include <memory>
 #include <map>
 #include <unordered_set>
+#include <unordered_map>
 using namespace peek;
 
 namespace mce {using UUID=int;}
@@ -33,7 +34,7 @@ struct Village {
     Field<std::map<ActorUniqueID,std::array<std::weak_ptr<POIInstance>,3>>> mClaimedPOIs;
     Field<std::array<std::vector<std::weak_ptr<POIInstance>>,3>> mUnclaimedPOIStacks;
     Field<std::vector<std::pair<ActorUniqueID,Tick>>> mVillagerWorkTimestamps;
-    struct Bounds{BlockPos center()const{return {0,70,0};}};
+    struct Bounds{BlockPos min{-32,58,-32},max{32,82,32};BlockPos center()const{return {0,70,0};}};
     Field<Bounds> mBounds;
 };
 struct Manager {
@@ -61,7 +62,10 @@ struct DwellerComponent {
     Field<int> mDwellingUniqueID;
 };
 enum class ActorFlags{Sleeping};
+struct AgeableComponent {int mAge=-601;bool mGrowthPaused=false;};
 struct Actor {
+    AgeableComponent age;
+    bool young=false;
     DwellerComponent dw;
     ActorUniqueID id{1};
     struct Runtime{uint64_t rawID;};
@@ -72,9 +76,12 @@ struct Actor {
     Runtime getRuntimeID()const{return {uint64_t(id.rawID)+1000};}
     BlockPos getFeetBlockPos()const{return {20,80,30};}
     auto& getEntityContext(){return *this;}
-    template<class T> T* tryGetComponent(){return &dw;}
+    template<class T> T* tryGetComponent(){
+        if constexpr(std::is_same_v<T,AgeableComponent>)return &age;
+        else return &dw;
+    }
     bool hasUniqueID()const{return true;}
-    bool isBaby()const{return false;}
+    bool isBaby()const{return young;}
     bool getStatusFlag(ActorFlags)const{return false;}
     ActorUniqueID getOrCreateUniqueID()const{return id;}
 };
@@ -169,6 +176,24 @@ int main(){
         assert(lines[2].text=="上次工作 3 s" && inspect(nullptr)==lines);
         town->mVillagerWorkTimestamps.get().clear();
         assert(inspect(&checked).size()==2);
+        a.young=true;
+        assert(inspect(&checked).front().text=="幼年 · 距成年 31 s");
+        a.age.mGrowthPaused=true;
+        assert(inspect(&checked).front().text=="幼年 · 成长暂停");
+        a.young=false;
+        ExtraData survey;
+        townInfo(a,region,survey,bit(23),false,&checked);
+        assert(survey.marks.size()==3 && validBounds(survey.marks[0],survey.marks[1]));
+        auto villageArea=areaOf(survey);
+        assert(villageArea.valid() && villageArea.town>0 && survey.marks[2].rgb==townMark);
+        ExtraData nextSurvey;townInfo(a,region,nextSurvey,bit(23),false,&checked);
+        assert(areaOf(nextSurvey).same(villageArea));
+        ExtraData justId;townInfo(a,region,justId,bit(22),false,&checked);
+        assert(justId.marks.size()==1 && areaOf(justId).town==villageArea.town);
+        for(auto const& entry:justId.lines)assert(entry.id!=23);
+        ExtraData withJobs;townInfo(a,region,withJobs,bit(20),false,&checked);
+        assert(areaOf(withJobs).town==villageArea.town);
+        assert(survey.lines.back().text=="刷铁参考 · 请检查人数和床位");
         for(int i=0;i<3;++i){
             auto sites=reverse();
             assert(sites.bed && sites.bed->x==10 && sites.job && sites.job->x==8);
@@ -207,7 +232,7 @@ int main(){
         index[bedPos]=std::make_shared<POIInstance>(*bedSite);assert(!atCentre());
         assert(forward(bedPos)->state==State::Unavailable && !reverse().bed);
         checked=reverse();
-        assert(inspect(&checked).front().text=="床 未认领" && inspect(&checked)==inspect(nullptr));
+        assert(inspect(&checked).front().text=="床 认领失效" && inspect(&checked)==inspect(nullptr));
         index[bedPos]->mOwnerCount=0;
         assert(forward(bedPos)->state==State::Vacant);
         index[bedPos]=bedSite;

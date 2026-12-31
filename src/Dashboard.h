@@ -1,9 +1,52 @@
 #pragma once
 #include "SignalLabels.h"
+#include "Production30.h"
+#include "PulseSample.h"
 #include "EquipmentLabels.h"
 #include "DetailMarks.h"
+#include "VillageSurvey.h"
 #include <cstdio>
 namespace peek::extra {
+// Only the client translates the ID. Keep counts and unknown identifiers intact.
+inline std::string recipeItem(std::string_view raw,loc::Lang lang){
+    auto id=types::base(raw);
+    if(id.find(':')!=id.npos)return std::string(raw);
+    auto name=gear::item(raw,lang,true);
+    if(name!=raw)return name;
+    auto i=types::lookup(id);
+    if(i<types::count){
+        auto group=types::all[i].group;
+        if(group==types::Storage || group==types::Devices || group==types::Machinery)
+            return loc::text(types::all[i].label,lang);
+    }
+    static constexpr loc::Phrase fallback[]={
+#include "RecipeNames.inc"
+    };
+    for(auto const& entry:fallback)if(entry.key==id)return std::string(entry.get(lang));
+    return name;
+}
+inline std::string signalRow(int id,std::string_view raw,loc::Lang lang){
+    if(id==16 && (raw.starts_with("配方 ") || raw.starts_with("上次配方 ") || raw.starts_with("缺少 "))){
+        auto split=raw.find(' ')+1;
+        auto key=raw.substr(split);
+        auto end=key.find(' ');
+        auto label=recipeItem(key.substr(0,end),lang);
+        return translateSignals(raw.substr(0,split),lang)+label+(end==key.npos?"":std::string(key.substr(end)));
+    }
+    constexpr std::string_view prefix="设备 ";
+    if(id==11 && raw.starts_with(prefix)){
+        auto rest=raw.substr(prefix.size());
+        auto end=rest.find(' ');
+        if(end!=std::string_view::npos){
+            auto key=rest.substr(0,end);
+            auto i=types::lookup(key);
+            if(i<types::count && (key=="hopper" || key=="dispenser" || key=="dropper" ||
+               key=="observer" || key=="unpowered_repeater" || key=="unpowered_comparator"))
+                return translateSignals(prefix,lang)+loc::text(types::all[i].label,lang)+std::string(rest.substr(end));
+        }
+    }
+    return translateSignals(raw,lang);
+}
 inline int millis(Clock::time_point t,Clock::time_point since){
     auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(t-since).count();
     return int(std::clamp<int64_t>(ms,0,1000000));
@@ -11,18 +54,74 @@ inline int millis(Clock::time_point t,Clock::time_point since){
 struct Trace {
     std::array<unsigned char,40> samples{};
     int pos=0,count=0,last=-1,high=-1,period=-1;
-    Clock::time_point sampled{},rise{};
+    Clock::time_point sampled{},seen{},rise{};
     bool rising=false;
-    void push(int v,Clock::time_point t){
-        if(v<0 || v>15 || (count && (t<sampled || millis(t,sampled)>350)))*this={};
-        if(v<0 || v>15)return;
-        if(v && !last){
-            if(rising)period=millis(t,rise);
-            rise=t;rising=true;
+    uint64_t edges=0;
+    // Rendering can replay a single packet many times. Report the interval
+    // between distinct readings, not frame time or the 50 ms chart grid.
+    std::optional<Clock::time_point> reading;
+    std::optional<PulseStamp> owner;
+    uint32_t baseline=0;
+    int interval=-1;
+    bool missed=false;
+    void push(int v,Clock::time_point t,bool pulses=true,bool sameDevice=false,
+              std::optional<Clock::time_point> readingAt={},std::optional<PulseStamp> stamp={}){
+        // A missing wire value is not a low edge. Keep the observed total
+        // across a short gap, but never time or count a transition across it.
+        // Use the last real reading, not the chart's quantized 50 ms tick.
+        auto source=readingAt.value_or(t);
+        auto timeout=sameDevice?resumeDeviceWithin:std::chrono::seconds(1);
+        bool expired=reading && (source<*reading || source-*reading>timeout ||
+                                 (source==*reading && t-*reading>timeout));
+        if(expired || ((count || edges || reading) && (t<seen || t-seen>timeout)))*this={};
+        // Stable remote devices send a heartbeat only every 600 ms. Allow four
+        // normal server ticks of jitter; a longer silence breaks continuity.
+        constexpr auto stale=std::chrono::milliseconds(800);
+        bool valid=v>=0 && v<=15 && t-source<=stale;
+        bool continuous=stamp && owner && stamp->session==owner->session;
+        bool broken=count && (t-seen>(continuous?stale:std::chrono::milliseconds(350)) ||
+                              (readingAt && reading && source-*reading>stale));
+        if(!valid || broken){
+            missed|=count>0;
+            owner.reset();
+            interval=-1;
+            pos=count=0;
+            last=high=period=-1;rising=false;
         }
-        if(!v && last>0 && rising)high=millis(t,rise);
-        if(rising && millis(t,rise)>10000){rising=false;period=high=-1;}
-        last=v;
+        if(!pulses){edges=0;last=high=period=-1;rising=false;missed=false;interval=-1;owner.reset();stamp.reset();}
+        if(!valid)return;
+        if(pulses && reading && source>*reading && count)
+            interval=std::max(1,millis(source,*reading));
+        reading=source;
+        seen=t;
+        if(stamp){
+            // The owner observes every tick; the HUD may display only the
+            // final low snapshot. Never mix local and owner edge counters.
+            // Bound catch-up to eight rises (800 ms at 20 ticks per second).
+            auto delta=owner?stamp->edges-owner->edges:0u;
+            if(!owner || owner->session!=stamp->session || delta>8 || stamp->edges<owner->edges){
+                missed|=owner.has_value();
+                baseline=stamp->edges;
+                high=period=-1;
+            }else{
+                edges+=delta;
+                auto n=stamp->edges-baseline;
+                high=n && !v && stamp->high?stamp->high:-1;
+                period=n>=2 && stamp->period?stamp->period:-1;
+            }
+            owner=stamp;last=-1;rising=false;
+            interval=stamp->interval?stamp->interval:-1;
+        }else{
+            if(owner){owner.reset();high=period=-1;missed=true;}
+            if(rising && millis(source,rise)>10000){rising=false;period=high=-1;}
+            if(v && last==0){
+                ++edges;
+                if(rising)period=millis(source,rise);
+                rise=source;rising=true;
+            }
+            if(!v && last>0 && rising)high=millis(source,rise);
+            last=pulses?v:-1;
+        }
         int steps=count?millis(t,sampled)/50:1;
         if(!steps)return;
         sampled=count?sampled+std::chrono::milliseconds(steps*50):t;
@@ -31,12 +130,28 @@ struct Trace {
             count=std::min(count+1,40);
         }
     }
-    std::string label(loc::Lang lang)const{
-        auto time=[](int m){return m>0?std::to_string(m)+" ms":std::string("—");};
+    std::string label(loc::Lang lang,int units=0)const{
+        auto time=[units](int m){
+            if(m<=0)return std::string("—");
+            if(!units)return std::to_string(m)+" ms";
+            char tmp[40];std::snprintf(tmp,sizeof tmp,"%.1f %s",double(m)/(units==1?50:100),units==1?"GT":"RT");
+            return std::string(tmp);
+        };
         auto s=loc::text("脉宽",lang)+" "+time(high)+"   "+loc::text("周期",lang)+" "+time(period);
         if(period>0){
             char b[32];std::snprintf(b,sizeof b,"   ~%.2f Hz",1000./period);s+=b;
         }
+        return s;
+    }
+    std::string observed(loc::Lang lang)const{
+        constexpr loc::Phrase title{"","已观察","Seen","観測","관측","Đã thấy"};
+        constexpr loc::Phrase spacing{"","间隔","Gap","間隔","간격","Cách"};
+        constexpr loc::Phrase lost{"","断样","Missed","欠測","누락","Gián đoạn"};
+        std::string s(title.get(lang));
+        s+=" ↑"+(edges || interval>=0?std::to_string(edges):std::string("—"));
+        s+="  ";s+=spacing.get(lang);
+        s+=interval<0?" —":" "+std::to_string(interval)+" ms";
+        if(missed){s+="  ";s+=lost.get(lang);}
         return s;
     }
 };
@@ -91,9 +206,10 @@ struct HopperLedger {
     uint64_t incoming=0,outgoing=0;
     bool active=false,estimated=false;
     int cooldown=-1;
-    void sample(Preview const& p,Clock::time_point now){
-        if(active && (now<seen || now-seen>std::chrono::milliseconds(650)))*this={};
-        bool same=active;
+    void sample(Preview const& p,Clock::time_point now,bool sameDevice=false){
+        if(active && (now<seen || now-seen>resumeDeviceWithin))*this={};
+        bool gap=active && flowInterrupted(now-seen,sameDevice);
+        bool same=active && !gap;
         for(int i=0;i<5 && same;++i){
             auto const& a=last[i];auto const& b=p.slots[i];
             same=a.count==b.count && (!a.count || (a.aux==b.aux && a.id==b.id));
@@ -103,7 +219,7 @@ struct HopperLedger {
         // A repeated HUD frame, the first sample and unlocking are baselines.
         auto const& r=p.machine.readout;
         int next=r.values[0]==0?r.values[1]:-1;
-        bool cycle=cooldown>=0 && next>cooldown;
+        bool cycle=!gap && cooldown>=0 && next>cooldown;
         cooldown=next;
         seen=now;
         if(same){
@@ -113,7 +229,13 @@ struct HopperLedger {
             return;
         }
         if(!active){start=now;active=true;}
-        else{
+        else if(gap){
+            if(sameDevice){
+                int delta=0;
+                for(int i=0;i<5;++i)delta+=int(p.slots[i].count)-last[i].count;
+                if(countNet(delta,incoming,outgoing))estimated=true;
+            }
+        }else{
             for(auto const& stack:p.slots){
                 int remaining=stack.count;
                 for(auto& a:last){
@@ -161,14 +283,34 @@ struct Dashboard {
     };
     std::array<Delta,maxSlots> slots{};
     std::optional<Target> target,mate;
+    std::string inventoryType;
+    size_t inventorySize=0;
+    bool verifiedDevice=false;
+    Clock::time_point measured{};
     Trace trace;
+    std::string idleType;
     HopperLedger ledger;
+    Production production;
+    // Keep only totals, never inventory contents, pointers or the old signal.
+    // A mob may pass in front of the device while the next grid is in flight.
+    struct DeviceTotals {
+        Target target;
+        std::string type;
+        size_t size;
+        Clock::time_point captured,begin,changed,start;
+        uint64_t edges,in,out,incoming,outgoing;
+        bool estimated,productionEstimated;
+    };
+    std::optional<DeviceTotals> interrupted;
+    int units=0,farmRange=0;
     Ease fill,power,plant,deviceSignal,life,conversion;
     village::State conversionState{};
     uint64_t changes=0;
     std::vector<std::string> lines;
     std::vector<uint8_t> icons,sections;
     bool villageCard=false,needsRestock=false;
+    village::Options villagePrefs;
+    std::vector<unsigned char> villageWarnings;
     float columnWidth=152.f,footerWidth=0.f;
     int columns=1,wantedPage=0;
     bool fullFood=false;
@@ -180,17 +322,60 @@ struct Dashboard {
     uint64_t flags=0;
     loc::Lang lang{};
     int page=0;
+    bool pagingActive=true;
     bool plot=false,pulse=false,rate=false,detail=true,compact=false,changed=true,mature=false;
     bool same(Preview const& p)const{
-        return target && (*target==p.target || (mate && *mate==p.target && p.mate==target));
+        return target && ((*target==p.target && mate==p.mate) || (mate && *mate==p.target && p.mate==target));
     }
-    void clear(){if(target)*this={};}
+    void clear(){if(target || interrupted)*this={};}
+    void watchDevice(Preview const& p,std::string_view type,Clock::time_point t,bool live){
+        if(!live){interrupted.reset();return;}
+        bool mob=entityTarget(p.target) && types::all[types::index(type,true)].group>=types::Friendly;
+        if(!interrupted && target && !mate && !entityTarget(*target) && !p.mate &&
+           (mob || (p.target==*target && p.slots.empty() && type==inventoryType)) &&
+           ((verifiedDevice && !inventorySize && inventoryType=="redstone_wire" && mob) ||
+            (inventorySize==5 && inventoryType=="hopper") ||
+            (inventorySize==9 && (inventoryType=="dropper" || inventoryType=="dispenser"))) &&
+           (trace.count || trace.edges || production.visible() || ledger.incoming || ledger.outgoing)){
+            interrupted.emplace(DeviceTotals{*target,inventoryType,inventorySize,measured,production.begin,
+                production.changed,ledger.start,trace.edges,production.in,production.out,
+                ledger.incoming,ledger.outgoing,ledger.estimated,production.estimated});
+        }
+        if(!interrupted)return;
+        auto& prior=*interrupted;
+        if(t<prior.captured || t-prior.captured>resumeDeviceWithin || p.target.dim!=prior.target.dim ||
+           (!mob && (p.target!=prior.target || p.mate || type!=prior.type ||
+                      (!p.slots.empty() && p.slots.size()!=prior.size))))interrupted.reset();
+    }
     void update(Preview const& p,Layout const& l,Clock::time_point t,bool expanded,int& requested,
                 bool frozen=false,bool isCompact=false,std::optional<gear::State> actor={},
-                bool clientOnly=false){
-        bool isNew=!same(p);
-        if(isNew){clear();target=p.target;mate=p.mate;requested=0;}
+                bool clientOnly=false,std::string_view blockType={},
+                std::optional<Clock::time_point> readingAt={}){
+        // A position can acquire a different container between two HUD frames.
+        // Rebase the whole card before sampling, including per-slot deltas and
+        // the 150 ms production throttle. A status-only packet has no grid size.
+        auto base=types::base(blockType);
+        if(base.starts_with("lit_"))base.remove_prefix(4);
+        bool inventory=!entityTarget(p.target) && !p.slots.empty();
+        bool isNew=!same(p) || (inventoryType=="redstone_wire" && base!=inventoryType) || (inventorySize && (
+            (inventory && inventorySize!=p.slots.size()) ||
+            (!base.empty() && !inventoryType.empty() && base!=inventoryType)));
         auto const& tools=l.tools;
+        bool live=l.machineDetails && !frozen && !p.pendingLoot && (expanded || !tools.on(41));
+        bool wire=!entityTarget(p.target) && base=="redstone_wire" && p.slots.empty();
+        if(interrupted || (inventorySize && (isNew || p.slots.empty())) ||
+           (verifiedDevice && inventoryType=="redstone_wire" && isNew))
+            watchDevice(p,base,t,live && !((flags^tools.flags)&(bit(10)|bit(12))));
+        if(isNew){
+            auto keep=std::move(interrupted);
+            clear();target=p.target;mate=p.mate;requested=0;
+            interrupted=std::move(keep);
+        }
+        if(inventory){
+            inventorySize=p.slots.size();
+            if(inventoryType.empty() && !base.empty())inventoryType=base;
+        }
+        if(wire)inventoryType="redstone_wire";
         now=t;
         detail=expanded || !tools.on(41);
         mature=tools.on(30) && p.info && harvest(*p.info);
@@ -198,10 +383,12 @@ struct Dashboard {
         bool listAll=expanded && actor && actor->diet;
         bool resident=p.resident && p.resident->state==village::State::Resident;
         bool checkRestock=resident && clientOnly && p.resident->job>=1 && p.resident->job<=13 && tools.on(20);
-        if(isNew || flags!=tools.flags || lang!=l.language || prev!=p.extra || actor!=actorState ||
-           fullFood!=listAll || villageCard!=resident || needsRestock!=checkRestock){
+        units=tools.signalUnits;
+        if(isNew || farmRange!=tools.farmRange || flags!=tools.flags || lang!=l.language || prev!=p.extra || actor!=actorState ||
+           fullFood!=listAll || villageCard!=resident || needsRestock!=checkRestock || villagePrefs!=l.village){
+            villagePrefs=l.village;villageWarnings.clear();
             villageCard=resident;needsRestock=checkRestock;sections.clear();
-            actorState=actor;fullFood=listAll;
+            actorState=actor;fullFood=listAll;farmRange=tools.farmRange;
             lang=l.language;flags=tools.flags;prev=p.extra;lines.clear();marks.fill(Mark::Plain);
             if(actor){
                 auto add=[&](Mark m,std::string_view label){
@@ -235,18 +422,35 @@ struct Dashboard {
                 }
             }
             icons.assign(lines.size(),0);
+            if(actor && !villageCard)livestock::detailRows(actor->details,lang,
+                [&](std::string_view slot){return translateNature(slot,lang);},
+                [&](int icon,std::string value){lines.emplace_back(std::move(value));icons.push_back(uint8_t(icon));});
             if(tools.on(26) && (actor || !p.extra.lines.empty())){
                 gear::foodRows(lines,p.extra,lang,actor,listAll);
                 icons.resize(lines.size(),26);
             }
             auto append=[&](ExtraLine const& line,uint8_t section){
-                if(line.id==26 || !tools.on(line.id))return;
+                if(line.id==35 && ((line.text.starts_with("5×5 ") && !farmRange) ||
+                    ((line.text.starts_with("9×9 ") || line.text.starts_with("同层 9×9")) && farmRange)))return;
+                if(line.id==2 || line.id==26)return;
+                if(line.id==23){
+                    if(!village::showStat(line.text,l.village,tools.on(23)))return;
+                }else if(!tools.on(line.id))return;
                 // Older hosts can still send rail spans and directions on #18.
                 // Keep only detector rail strength. Never reserve space for a span.
                 if(line.id==18 && (p.machine.readout.kind==Meter::Rail || p.machine.icon=="minecraft:detector_rail" ||
                    (!line.text.starts_with("信号 ") && line.text!="未同步")))return;
-                if(line.id<=19)lines.push_back(translateSignals(line.text,lang));
+                size_t before=lines.size();
+                if(line.id<=19)lines.push_back(signalRow(line.id,line.text,lang));
                 else gear::append(lines,line,lang,actor);
+                if(lines.size()>before && line.id>=20 && line.id<=25){
+                    bool distant=line.id==25 && village::farStation(line.text,l.village.stationLimit);
+                    if(distant)lines.back()+=translateNature(" · 距离偏远",lang);
+                    if(distant || village::warning(line)){
+                        villageWarnings.resize(lines.size());
+                        villageWarnings.back()=1;
+                    }
+                }
                 icons.resize(lines.size(),uint8_t(detailIcon(line.id,line.text)));
                 if(villageCard)sections.resize(lines.size(),section);
             };
@@ -266,7 +470,7 @@ struct Dashboard {
                 bool hasWork=false;
                 for(int section=1;section<=5;++section){
                     for(auto const& line:p.extra.lines)if(group(line)==section){
-                        hasWork|=line.id==20;append(line,uint8_t(section));
+                        hasWork|=line.id==20 && detailIcon(20,line.text)==38;append(line,uint8_t(section));
                     }
                     if(section==3 && needsRestock && !hasWork)append({20,"补货状态未同步"},3);
                 }
@@ -287,29 +491,82 @@ struct Dashboard {
             else if(r.kind==Meter::Rail)v=r.values[2];
             else if(p.machine.power.value>=0)v=p.machine.power.value;
         }
-        if(frozen || !l.machineDetails || !(tools.on(11) || tools.on(12)) || v>15)v=-1;
-        if(v>=0 || trace.count)trace.push(v,t);
+        bool waiting=interrupted && !entityTarget(p.target) && ((interrupted->size?p.slots.empty():v<0) ||
+            (interrupted->size==5 && (interrupted->incoming || interrupted->outgoing) &&
+             p.machine.readout.kind!=Meter::Transfer));
+        bool resume=interrupted && (inventory || wire) && !waiting;
+        // Require two adjacent live grids for the same verified block. A mob,
+        // status packet or missing type breaks continuity, even at the same XYZ.
+        bool drop=base=="dropper" || base=="dispenser";
+        bool verified=live && !waiting && !p.mate &&
+            ((wire && v>=0 && v<=15 && tools.on(12)) ||
+             (inventory && ((base=="hopper" && p.slots.size()==5 && p.machine.readout.kind==Meter::Transfer) ||
+              (drop && p.slots.size()==9))));
+        bool sameDevice=verifiedDevice && verified && !isNew && !resume;
+        verifiedDevice=verified;
+        if(resume){
+            trace={};trace.seen=t;trace.edges=interrupted->edges;trace.missed=true;
+            ledger={};production={};
+        }
+        if(waiting || !l.machineDetails || !(tools.on(11) || tools.on(12))){
+            if(trace.count || trace.edges || trace.reading || trace.missed)trace={};
+            idleType.clear();
+            v=-1;
+        }else{
+            if(frozen || v>15)v=-1;
+            if(v>=0){
+                auto id=idleDevice(p,base);
+                if(id!=idleType){
+                    if(!idleType.empty() && !id.empty())trace={};
+                    idleType=id;
+                }
+            }
+            if(v>=0 || trace.count || trace.edges || trace.reading)
+                trace.push(v,t,tools.on(12),sameDevice,readingAt,p.pulses);
+            if(clientOnly && !readingAt)trace.interval=-1;
+        }
         // Optional charts keep their size while analog strength is in flight.
         bool rail=!frozen && detail && l.machineDetails && p.machine.readout.kind==Meter::Rail;
         bool detector=!frozen && detail && l.machineDetails && p.machine.readout.kind==Meter::Idle &&
                       (p.machine.icon=="minecraft:detector_rail" || (!p.extra.lines.empty() && p.extra.lines.front().id==18));
-        bool chart=detail && (v>=0 || rail || detector);
+        bool chart=detail && (v>=0 || rail || detector || (!frozen && !waiting && trace.missed));
         plot=chart && tools.on(11);pulse=chart && tools.on(12);
         rate=detail && !frozen && tools.on(10) && l.machineDetails &&
              (p.machine.readout.kind==Meter::Transfer || p.machine.readout.kind==Meter::Cart);
+        // Repainted snapshots must not bridge a network interruption.
+        measured=verified?readingAt.value_or(t):t;
         if(rate && p.machine.readout.kind==Meter::Transfer && !p.pendingLoot && p.slots.size()==5)
-            ledger.sample(p,t);
+            ledger.sample(p,measured,sameDevice);
         else if(ledger.active)ledger={};
+        if(live && !waiting && tools.on(10) &&
+           !entityTarget(p.target) && (drop || p.slots.size()==5 || p.slots.size()==27 || p.slots.size()==54))
+            production.sample(p,measured,drop,sameDevice);
+        else if(production.active)production={};
+        if(resume){
+            // The first fresh inventory and power value are the new baselines.
+            // Never infer a transfer, a rising edge or a period through a blind interval.
+            auto const& prior=*interrupted;
+            if(production.active && (prior.in || prior.out)){
+                production.begin=prior.begin;production.changed=prior.changed;
+                production.in=prior.in;production.out=prior.out;
+                production.estimated=prior.productionEstimated;
+            }
+            if(ledger.active && (prior.incoming || prior.outgoing)){
+                ledger.start=prior.start;ledger.estimated=prior.estimated;
+                ledger.incoming=prior.incoming;ledger.outgoing=prior.outgoing;
+            }
+            interrupted.reset();
+        }
         // A conservative fallback also works in the settings preview which has
         // no viewport yet. fitDetails sizes live cards after the header is known.
         columns=1;wantedPage=requested;footerWidth=detail?columnWidth:0.f;
-        pageSize=std::clamp(9-int(plot)-int(pulse)-int(rate)-int(compact)-(ledger.active?2:0),4,8);
+        pageSize=std::clamp(9-fixedRows(),4,8);
         page=requested=std::clamp(requested,0,std::max(0,(int(lines.size())-1)/pageSize));
     }
     int pageSize=8;
     int shown()const{return detail?std::clamp(int(lines.size())-page*pageSize,0,pageSize):0;}
     int textRows()const{return (shown()+columns-1)/columns;}
-    int fixedRows()const{return compact+plot+pulse+rate+(ledger.active?2:0);}
+    int fixedRows()const{return compact+plot+2*pulse+rate+production.visible()+(ledger.active?2:0);}
     int rows()const{return fixedRows()+textRows()+(detail && int(lines.size())>pageSize);}
     void fitDetails(float w,float h,Layout const& l,Card const& base,int& requested){
         if(!detail || lines.empty() || !(base.frame.k>0))return;
@@ -351,7 +608,7 @@ struct Dashboard {
         }
     }
     template<class Canvas,class Rate>
-    void footer(Canvas& c,Grid const& g,float height,float k,Rate const& flow)const{
+    void footer(Canvas& c,Grid const& g,float height,float k,Rate const& flow,double fullness=-1)const{
         if(height<=0)return;
         float x=g.x+7*k,y=g.y+g.h+3*k,w=g.w-14*k;
         c.box(x,y,w,k,0x797e83);y+=3*k;c.flushFill();
@@ -360,6 +617,7 @@ struct Dashboard {
         };
 
         if(compact)add(loc::text("空",lang));
+        if(production.visible())add(production.summary(fullness,lang),0x154953);
         if(ledger.active){ledger.draw(c,x,y,w,k,lang);y+=24*k;}
         if(rate){
             auto r=flow.tenths;
@@ -398,6 +656,7 @@ struct Dashboard {
                     else if(sections[idx]==3)ink=0x613617;
                     else if(sections[idx]==4)ink=0x155437;
                 }
+                if(idx<villageWarnings.size() && villageWarnings[idx])ink=0x9b2015;
                 add(lines[idx],ink);continue;
             }
             auto col=mark==Mark::Spawn?0x155d33u:mark==Mark::Despawn?0x843922u:
@@ -416,8 +675,15 @@ struct Dashboard {
             c.line(x+pad,y,w-pad,.9f*k,lines[idx],col);y+=12*k;
         }
         x=left;y=top+depth*12*k;w=fullWidth;
-        if(detail && int(lines.size())>pageSize)add(std::to_string(page+1)+" / "+std::to_string((lines.size()+pageSize-1)/pageSize),0x274879);
-        if(pulse)add(trace.label(lang));
+        if(detail && int(lines.size())>pageSize){
+            constexpr loc::Phrase preview{"","预览","Preview","プレビュー","미리 보기","Xem trước"};
+            add(std::string(pagingActive?"> ":"")+std::string(preview.get(lang))+"  "+
+                std::to_string(page+1)+" / "+std::to_string((lines.size()+pageSize-1)/pageSize),0x274879);
+        }
+        if(pulse){
+            add(trace.label(lang,units));
+            add(trace.observed(lang),trace.missed?0x873918:0x154953);
+        }
         if(plot){
             c.box(x,y,w,10*k,0x393539);
             float dx=w/40;
@@ -428,6 +694,59 @@ struct Dashboard {
         }
     }
 };
+// A filtered mob has no card and may never receive an owner snapshot. Clear
+// the entire HUD as usual, retaining only the same bounded device totals as
+// a visible mob. Repeated hidden frames do not renew the capture timestamp.
+template<class View>
+inline bool filteredBlocker(View& hud,Target actor,std::string_view type,Layout const& l,
+                            Clock::time_point now,bool expanded,bool unavailable=false){
+    if(!entityTarget(actor) || (!unavailable && l.filters.allows(type,true)))return false;
+    auto& d=hud.dashboard;
+    bool live=l.machineDetails && (expanded || !l.tools.on(41)) &&
+              !((d.flags^l.tools.flags)&(bit(10)|bit(12)));
+    d.watchDevice(Preview{actor},type,now,live);
+    auto totals=std::move(d.interrupted);
+    hud.clear();
+    if(totals){
+        d.flags=l.tools.flags;
+        d.interrupted=std::move(totals);
+    }
+    return true;
+}
+// Prefer the saved position. If another visible panel covers it, try the
+// nearest free edge. No repeated feedback from the previous preview frame.
+inline void avoidPanels(Card& c,float w,float h,std::array<std::array<float,4>,6> const& cards){
+    auto& g=c.frame;
+    if(g.w<=0 || g.h<=0 || g.w+4>w || g.h+4>h)return;
+    constexpr float gap=3;
+    auto score=[&](float x,float y){
+        float area=0;
+        auto add=[&](float l,float r,float top,float bottom){
+            area+=std::max(0.f,std::min(x+g.w,r)-std::max(x,l))*std::max(0.f,std::min(y+g.h,bottom)-std::max(y,top));
+        };
+        for(auto const& b:cards)if(b[1]>b[0] && b[3]>b[2])add(b[0]-gap,b[1]+gap,b[2]-gap,b[3]+gap);
+        add(w*.5f-101,w*.5f+101,h-32,h);
+        return area;
+    };
+    float overlap=score(g.x,g.y);
+    if(!overlap)return;
+    float bestX=g.x,bestY=g.y,cost=0;
+    auto consider=[&](float x,float y){
+        x=std::clamp(x,2.f,w-g.w-2);y=std::clamp(y,2.f,h-g.h-2);
+        float test=score(x,y),move=(x-g.x)*(x-g.x)+(y-g.y)*(y-g.y);
+        if(test<overlap || (test==overlap && move<cost)){
+            overlap=test;cost=move;bestX=x;bestY=y;
+        }
+    };
+    for(auto const& b:cards)if(b[1]>b[0] && b[3]>b[2]){
+        consider(b[1]+gap,g.y);consider(b[0]-gap-g.w,g.y);
+        consider(g.x,b[3]+gap);consider(g.x,b[2]-gap-g.h);
+        consider(b[1]+gap,h-g.h-32);consider(b[1]+gap,2);
+    }
+    float dx=bestX-g.x,dy=bestY-g.y;
+    g.x=bestX;g.y=bestY;c.content.x+=dx;c.content.y+=dy;
+    c.detailTop+=dy;c.meterTop+=dy;c.healthTop+=dy;c.villageTop+=dy;
+}
 inline void placeAboveHud(Card& c,float w,float h,bool reserve){
     if(!reserve || h<135 || w<190)return;
     auto& f=c.frame;float old=f.y;

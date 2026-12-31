@@ -9,7 +9,7 @@ inline int detailIcon(int tool,std::string_view raw){
     if(tool<8 || tool>35)return 0;
     if(tool==9){
         if(raw=="红石锁定")return 42;
-        if(raw=="出口畅通")return 43;
+        if(raw=="出口畅通" || raw=="下方可抽取")return 43;
         if(raw=="未同步" || raw=="暂无物品" || raw=="出口未加载" || raw=="出口未同步")return 44;
     }
     if(tool==21)return 39;

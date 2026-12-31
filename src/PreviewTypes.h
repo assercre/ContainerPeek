@@ -208,6 +208,7 @@ inline const auto initialDisabled=[](){std::bitset<count> mask;mask.set(spawnSet
 inline constexpr size_t buttonIndex=lookup("button"),plateIndex=lookup("pressure_plate");
 inline constexpr bool family(size_t i){return i==buttonIndex || i==plateIndex;}
 struct Filter {
+    bool operator==(Filter const&)const=default;
     std::bitset<count> disabled=initialDisabled;
     std::bitset<controls::count> materialOff{};
     static constexpr size_t parent(size_t v){return v<controls::plates?buttonIndex:plateIndex;}

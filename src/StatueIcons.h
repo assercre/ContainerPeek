@@ -19,13 +19,18 @@ struct Label {float right,bottom;int count;};
 struct Slot {std::string id; int count=0;};
 struct Box {
     std::array<Slot,27> slots;
-    bool copper=false;
-    void clear() {
+    bool copper=false,occupied=false;
+    bool clear() {
+        // Every UI layer calls beforeView. A non-container layer after the
+        // first reset should not touch all 27 item records again.
+        if(!occupied)return false;
         for(auto& s:slots) s.count=0;
-        copper=false;
+        occupied=copper=false;
+        return true;
     }
     void set(int index,std::string_view name,std::string_view block,int count) {
         if(index<0 || index>=27 || count<1 || count>255 || slots[index].count) return;
+        occupied=true; // A non-statue slot also has a count to clear.
         auto& s=slots[index];
         s.count=count;
         s.id=isStatue(name)?name:(isStatue(block)?block:std::string_view{});
@@ -107,11 +112,17 @@ inline int parseCount(std::string_view label) {
 #include <mc/client/gui/screens/ScreenController.h>
 #include <mc/client/gui/screens/controllers/ContainerScreenController.h>
 #include <mc/deps/core/string/HashedString.h>
-#include <ll/api/memory/Hook.h>
+#include "ClientStartup.h"
 #include <ll/api/mod/ModManagerRegistry.h>
 namespace peek::statues {
 inline std::atomic_bool active=false;
 inline std::atomic_uint stages=0;
+inline unsigned takeStages(){
+    // Diagnostic flags are independent of tooltip data. A concurrent first
+    // flag that misses the idle check remains queued for the next UI layer.
+    if(!stages.load(std::memory_order_relaxed))return 0;
+    return stages.exchange(0);
+}
 inline bool installed=false;
 struct Frame {
     Box box;
@@ -238,10 +249,7 @@ inline void finish(ll::event::AfterUIRenderEvent& ev) {
     pass.inventory=false;
 }
 inline bool install() {
-    if(HoveredItem::hook(true)!=0) return false;
-    if(GridText::hook(true)==0) return true;
-    HoveredItem::unhook(true);
-    return false;
+    return OptionalHooks<HoveredItem,GridText>::change(true);
 }
 inline bool connect(bool enabled) {
     active.store(false);
@@ -257,8 +265,7 @@ inline bool connect(bool enabled) {
 inline void stop() {
     active.store(false);
     if(installed) {
-        GridText::unhook(true);
-        HoveredItem::unhook(true);
+        OptionalHooks<HoveredItem,GridText>::change(false);
         installed=false;
     }
     stages.store(0);

@@ -48,7 +48,7 @@ def fetch(pair):
         run("tar.exe", "-xf", archive, "-C", dest)
         marker.touch()
     if name == "prelink-release.zip":
-        return name, next(dest.rglob("prelink.exe"))
+        return name, dest / "prelink.exe"
     with zipfile.ZipFile(archive) as z:
         directory = dest / z.namelist()[0].split("/")[0] / spec["include"]
     if name == "pcg-cpp.zip":
@@ -125,7 +125,7 @@ if __name__ == "__main__":
     (BUILD / "downloads").mkdir(parents=True, exist_ok=True)
     toolchain()
     if opts.target == "test":
-        for test in ("preview_test", "live_container_test", "block_motion_test", "camera_test", "work_budget_test", "status_test", "flight_test", "hopper_rate_test",
+        for test in ("hsa_test", "pulse30_test", "production30_test", "mob_details30_test", "config_backup_test", "preview_test", "live_container_test", "block_motion_test", "camera_test", "work_budget_test", "status_test", "flight_test", "hopper_rate_test",
                      "dashboard52_test", "detail_marks_test", "expanded_details_test", "signals52_test", "signals52_power", "signals52_routes", "nature52_test", "water_clock_test", "head_water_test", "saddle_chest_test", "mob_motion_test", "mob_bars_test", "transport52"):
             run("clang-cl.exe", "/nologo", "/std:c++20", "/EHsc", "/MD", "/O2", "/utf-8",
                 f"/Fe:{test}.exe", ROOT / "tests" / (test + ".cpp"))

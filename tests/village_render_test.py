@@ -3,16 +3,17 @@ from pathlib import Path
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import build
-guide=(build.ROOT/'src/VillageLine.h').read_text('utf8')
+bounds=(build.ROOT/'src/VillageBounds.h').read_text('utf8')
 claim=(build.ROOT/'src/ReadVillage.h').read_text('utf8')
 camera=(build.ROOT/'src/FreeCamera.h').read_text('utf8')
-code=r"""
+hud_fixture=r"""
 #include "CameraRay.h"
 #include <atomic>
 #include <cassert>
 #include <iostream>
 #include <mutex>
 #include <map>
+#include <set>
 #include <tuple>
 using namespace peek;
 struct Vec3 {float x{},y{},z{};Vec3 const& get()const{return *this;}};
@@ -34,6 +35,8 @@ struct Block {
 struct BlockSource{
     std::map<BlockPos,Block> blocks;
     mutable int reads=0,chunks=0;
+    int dim=0;
+    int getDimensionId()const{return dim;}
     bool getChunkAt(BlockPos pos)const{++chunks;return blocks.count(pos);}
     Block const& getBlock(BlockPos p)const{++reads;return blocks.at(p);}
 };
@@ -46,6 +49,8 @@ namespace village {
 struct ActorRuntimeID{uint64_t rawID;};
 struct Actor {
     bool alive=true;int dim=0;uint64_t runtime=109;
+    bool hidden=false;
+    bool isInvisible()const{return hidden;}
     bool isInWorld()const{return true;}bool isAlive()const{return alive;}
     int getDimensionId()const{return dim;}
     std::string type="minecraft:villager_v2";
@@ -73,14 +78,17 @@ struct Color{
 enum class PrimitiveMode {QuadList};
 struct RenderMaterialGroup {static int common(){return 0;}};
 struct MaterialPtr {
-    static inline bool available=false;
-    bool mRenderMaterialInfoPtr=available;
-    MaterialPtr(int,HashedString s){assert(s.text=="ui_fill_gradient");}
+    static inline bool available=false,solidAvailable=false;
+    bool flat=false,mRenderMaterialInfoPtr=false;
+    MaterialPtr(int,HashedString s):flat(s.text=="ui_fill_color"){
+        assert(flat || s.text=="ui_fill_gradient");
+        mRenderMaterialInfoPtr=flat?solidAvailable:available;
+    }
 };
 }
 #define PEEK_VILLAGE_BATCH_TEST
 struct Tessellator {
-    struct Vertex{float x,y,opacity;unsigned color;};
+    struct Vertex{float x,y,opacity;unsigned color;bool operator==(Vertex const&)const=default;};
     std::vector<Vertex> data;
     unsigned tint{},capacity{};float alpha{};
     int mBufferResourceService{};
@@ -111,12 +119,30 @@ struct ScreenContext{
     unsigned batches=0;
     std::vector<Tessellator::Vertex> data;
 };
-struct WhiteInk {int& state;explicit WhiteInk(int& i):state(i){assert(!i);i=1;}~WhiteInk(){state=0;}};
+struct WhiteInk {
+    static inline unsigned tint;
+    static inline float opacity;
+    int& state;
+    explicit WhiteInk(int& i,unsigned c=0xffffff,float a=1.f):state(i){
+        assert(!i);i=1;tint=c;opacity=a;
+    }
+    ~WhiteInk(){state=0;}
+};
 struct OffscreenCaptureDescription{};
 namespace MeshHelpers {
-    void renderMeshImmediately(ScreenContext& s,Tessellator& t,mce::MaterialPtr&,OffscreenCaptureDescription){
+    void renderMeshImmediately(ScreenContext& s,Tessellator& t,mce::MaterialPtr& mat,OffscreenCaptureDescription){
         assert(!t.data.empty() && t.data.size()%4==0 && s.currentShaderColor==1);
+        assert(mat.mRenderMaterialInfoPtr);
         ++s.batches;
+        if(mat.flat){
+            for(auto v:t.data){
+                assert(v.color==0 && v.opacity==0);
+                v.color=WhiteInk::tint;v.opacity=WhiteInk::opacity;
+                s.data.push_back(v);
+            }
+            t.data.clear();
+            return;
+        }
         s.data=std::move(t.data);
     }
 }
@@ -140,16 +166,27 @@ namespace peek::camera{
 Vec3 vector3(Point p){return {float(p[0]),float(p[1]),float(p[2])};}
 """ + camera[camera.index("struct Rendered {"):camera.index("inline std::mutex frameMutex")] + r"""
 }
-#include "VillageCanvas.h"
-""" + guide[guide.index("namespace peek::camera {"):] + r"""
+#include "VillageLine.h"
 namespace peek::camera{
 inline std::mutex frameMutex;
 inline Rendered frame;
 inline std::atomic_bool heartTracking=false;
 }
+"""
+code=hud_fixture+r"""
 #include "CreakingLink.h"
 #define PEEK_SIGNALS_TEST
 #include "RouteMarks.h"
+#include "VillagePins.h"
+using Level=Player;
+namespace peek::village {
+struct Watch {
+    static ResidentKey identity(Actor* a,int dim){
+        return a && a->isAlive() && a->dim==dim?ResidentKey{a->runtime,301}:ResidentKey{};
+    }
+};
+}
+""" + bounds[bounds.index("namespace peek::camera {"):] + r"""
 int main(){
     using namespace peek::camera;
     Layout style;IClientInstance client;MinecraftUIRenderContext ui{client};
@@ -158,6 +195,96 @@ int main(){
     Target pillow{0,head.x,0,head.z},station{0,job.x,0,job.z},actor=forEntity(0,109);
     auto ray=sightLine(0,actor,{0,1.7,0},{0,0,-1},6.);
     Rendered shot{};
+    {
+        auto& list=village::pinned;
+        list.clear();list.count=1;
+        auto& row=list.rows[0];row.key={109,301};row.loaded=true;row.rank=2;
+        row.area={{23,-10,-5,-27,village::minimumMark},{23,10,9,-7,village::maximumMark},1};
+        Layout profile;profile.village.iron=profile.village.bounds=true;
+        auto renderPinned=[&](bool valid,bool border){
+            draws.clear();VillageFrames zones;
+            zones.pins(ui,ray,ui.w,ui.h,.5f,client.p,profile);
+            assert(zones.managed(109)==valid && zones.count==int(valid));
+            assert(draws.contains(0x63dac5)==valid && draws.contains(0xffbd51)==valid);
+            assert(draws.contains(profile.residentColor)==border);
+            if(valid){
+                auto n=draws.at(0x63dac5).size();
+                zones.draw(ui,ray,ui.w,ui.h,.5f,row.area,profile);
+                assert(draws.at(0x63dac5).size()==n);
+            }
+        };
+        renderPinned(true,true);row.box=false;renderPinned(true,false);
+        row.box=true;profile.village.residentBox=false;renderPinned(true,false);
+        row.key.id=302;renderPinned(false,false);
+        row.key.id=301;client.p.a.hidden=true;renderPinned(false,false);
+        client.p.a.hidden=false;list.clear();draws.clear();fringe.clear();ui.flushes=0;
+        std::cout<<"PASS: pinned village and iron areas, per-villager and master visibility, deduplication, hidden and stale identities\n";
+    }
+    {
+        auto& screen=ui.mScreenContext;
+        Layout routeStyle;
+        routeStyle.villageLine=routeStyle.tools.showChiefBed=true;
+        routeStyle.tools.farmRange=false;
+        {
+            Target soil{0,0,0,-6};
+            ExtraData plants;
+            region.blocks[{0,1,-6}]={"minecraft:wheat"};
+            region.blocks[{1,1,-6}]={"minecraft:carrots"};
+            plants.mark(35,0,1,-6,0x7cff68);plants.mark(35,1,1,-6,0x7cff68);
+            plants.mark(35,30,1,-6,0x7cff68);
+            int initial=region.reads;
+            auto const& frames=cropFramesFor(plants,soil,region);
+            assert(frames[0]==Preferences::WheatFrame && frames[1]==Preferences::CarrotFrame && frames[2]==0);
+            cropFramesFor(plants,soil,region);assert(region.reads==initial+2);
+            region.blocks.erase({0,1,-6});region.blocks.erase({1,1,-6});
+        }
+        BlockPos foot{1,0,-7};
+        region.blocks[head]={"minecraft:red_bed",1,foot};
+        region.blocks[foot]={"minecraft:red_bed",0,head};
+        auto testRoute=[&](int path,int kind,int width,bool dedup=false){
+            Preview p{};
+            p.target=actor;
+            routeStyle.villageWidth=width;
+            unsigned rgb=0xff5147;
+            if(kind==22){
+                auto& r=p.resident.emplace();r.rank=2;r.state=village::State::Resident;
+                p.extra.marks.push_back({kind,0,0,-7,extra::centreOnChiefBed});
+                rgb=routeStyle.chiefBedColor;
+            }else{
+                for(int i=0;i<32;++i){
+                    int x=(i/8)%2?7-i%8:i%8;
+                    p.extra.marks.push_back({kind,x-4,0,-11+i/8,rgb});
+                }
+            }
+            draws.clear();fringe.clear();ui.flushes=0;screen.batches=0;screen.data.clear();
+            mce::MaterialPtr::available=path==1;mce::MaterialPtr::solidAvailable=path==2;
+            routeMarks(ui,ray,ui.w,ui.h,.5f,p,extra::bit(kind),routeStyle,region,
+                       dedup?std::optional<Target>{pillow}:std::nullopt,false);
+            assert(!screen.currentShaderColor);
+            if(dedup)assert(draws.empty() && !screen.batches && !ui.flushes);
+            else if(path==0)assert(!screen.batches && draws.contains(rgb) && ui.flushes==1);
+            else{
+                assert(draws.empty() && !ui.flushes && screen.batches && !screen.data.empty());
+                if(path==1)assert(screen.batches==1);
+                if(kind==35){
+                    assert(!screen.data.empty() && screen.data.size()<=32*HarvestOverlay::verticesPerPlant && screen.data.size()%HarvestOverlay::verticesPerPlant==0);
+                    auto split=screen.data.size()/2;
+                    for(size_t i=0;i<screen.data.size();++i){
+                        auto const& v=screen.data[i];
+                        assert(v.color==(i<split?0x10231e:rgb));
+                        assert(std::abs(v.opacity-1.f)<.001f);
+                    }
+                }else for(auto const& v:screen.data)assert(v.color==rgb);
+            }
+        };
+        for(int path:{0,1,2})for(int width:{1,2,3,4}){
+            for(int kind:{11,19,22,35})testRoute(path,kind,width);
+            testRoute(path,22,width,true);
+        }
+        mce::MaterialPtr::available=mce::MaterialPtr::solidAvailable=false;
+        region.blocks.clear();draws.clear();fringe.clear();ui.flushes=0;
+        std::cout<<"PASS: 60 ordinary HUD route, crop and V2 chief pillow draws on all three paths including deduplication\n";
+    }
     size_t rectangles=0,frames=0,worst=0,edges=0,peakTotal=0;
     VillageMotion animation;
     auto render=[&](float pixel=.5f,VillageMotion* motion=nullptr){
@@ -492,7 +619,10 @@ int main(){
             villageLine(canvas,f.current,region,roles==2?nullptr:&client.p.a);
             assert(canvas.marks==roles && canvas.batched==useMesh && !canvas.batch);
             assert(region.reads==roles-1 && region.chunks==roles-1);
-            assert(!screen.currentShaderColor && screen.batches==unsigned(useMesh));
+            bool plain=useMesh && !mce::MaterialPtr::available && mce::MaterialPtr::solidAvailable;
+            assert(canvas.solidBatch==plain && !screen.currentShaderColor);
+            if(plain)assert(screen.batches>0 && screen.batches<=18);
+            else assert(screen.batches==unsigned(useMesh));
             if(!useMesh){
                 assert(ui.flushes==1 && !draws.empty() && screen.data.empty());
                 return size()+fringe.size();
@@ -510,6 +640,13 @@ int main(){
         Layout custom;
         custom.chiefColor=0x43d6ff;custom.residentColor=0x3dff70;custom.chiefBedColor=0xff4f4f;
         custom.jobColor=0xee85ff;custom.villageColor=0x3897ff; // Default blue now belongs to a site.
+        for(int kind:{0,1,2})for(int width:{1,2,3,4})for(float scale:{1.f,.5f,1.f/3,.25f}){
+            custom.village.style=kind;custom.villageWidth=width;
+            mce::MaterialPtr::available=true;check(custom,true,3,scale);
+            mce::MaterialPtr::available=false;check(custom,false,3,scale);
+        }
+        custom.village.style=0;
+        std::cout<<"PASS: 96 V1 draws across 3 styles, 4 widths, 4 scales and both render paths\n";
         for(int level:{1,2,3,4}){
             custom.villageWidth=level;
             size_t fills=0,native=0,maximum=0;
@@ -528,6 +665,42 @@ int main(){
         }
         screen.projection.enabled=false;check(custom,false,3,.5f);screen.projection.enabled=true;
         screen.projection.matrix.values[2][3]=1;check(custom,false,3,.5f);screen.projection.matrix.values[2][3]=0;
+        mce::MaterialPtr::solidAvailable=true;
+        for(int kind:{0,1,2})for(int width:{1,2,3,4})for(float scale:{1.f,.5f,1.f/3,.25f}){
+            custom.village.style=kind;custom.villageWidth=width;
+            mce::MaterialPtr::available=true;
+            auto quads=check(custom,true,3,scale);
+            auto reference=screen.data;
+            mce::MaterialPtr::available=false;
+            assert(check(custom,true,3,scale)==quads);
+            // Same corners, RGB and integrated edge coverage as the gradient.
+            auto summarize=[](auto const& vertices,bool flat){
+                std::multiset<std::tuple<float,float,unsigned,float>> corners;
+                for(size_t i=0;i<vertices.size();i+=4){
+                    float mean=(vertices[i].opacity+vertices[i+1].opacity)*.5f;
+                    for(int j=0;j<4;++j){
+                        auto v=vertices[i+j];
+                        if(flat)assert(v.opacity==mean && (mean==1.f || mean==.5f));
+                        corners.emplace(v.x,v.y,v.color,mean);
+                    }
+                }
+                return corners;
+            };
+            assert(summarize(reference,false)==summarize(screen.data,true));
+        }
+        screen.projection.enabled=false;check(custom,false,3,.5f);screen.projection.enabled=true;
+        screen.projection.matrix.values[2][3]=1;check(custom,false,3,.5f);screen.projection.matrix.values[2][3]=0;
+        {
+            screen.batches=0;screen.data.clear();
+            VillageBatch many(ui);
+            for(int j=0;j<8192;++j)many.rectangle(1,2,2,3,0xcc7020);
+            many.flush();
+            assert(screen.batches>1 && screen.batches<128 && screen.data.size()==8192*4);
+            assert(!screen.currentShaderColor);
+        }
+        std::cout<<"PASS: 48 plain-fill comparisons, projection rejection, bounded groups and shader restore\n";
+        mce::MaterialPtr::solidAvailable=false;
+        mce::MaterialPtr::available=true;
         // Test the true mesh path independently of the rectangle fallback.
         for(float scale:{1.f,.5f,1.f/3,.25f})for(int level:{1,2,3,4})for(int i=0;i<48;++i){
             auto canvas=VillageCanvas::create(ui,ray,ui.w,ui.h,scale,{});
@@ -605,8 +778,8 @@ int main(){
         frame.zoom=zoom;frame.eye={x,1.7,0};frame.when=Clock::now();
         heartDraw();assert(draws.size()==2 && draws.count(amber) && draws.count(0xffcb70));
         float f=ui.h*.5f*zoom;
-        assert(hit(ui.w*.5f+(-2-x)*f/6,ui.h*.5f-(2-1.7f)*f/6));
-        assert(hit(ui.w*.5f+(3-x)*f/8,ui.h*.5f-(1.95f*.65f-1.7f)*f/8));
+        assert(hit(ui.w*.5f+(-2.034f-x)*f/6.034f,ui.h*.5f-(2.034f-1.7f)*f/6.034f));
+        assert(hit(ui.w*.5f+(3-x)*f/8,ui.h*.5f-(1.95f+.078f+.035f-1.7f)*f/8));
     }
     frame.when-=std::chrono::seconds(1);heartDraw();assert(draws.empty());
     frame.owner=nullptr;frame.when=Clock::now();heartDraw();assert(draws.empty());
@@ -626,6 +799,105 @@ int main(){
         selected={0,-2,1,-6};d={};peek::heart::send(d,{peek::heart::State::Linked,109});
     }
     std::cout<<"PASS: rank 1 crown only, custom heart and body colors in both directions and all widths\n";
+    {
+        // Compare the actual vertices (or fallback rectangles) for identical
+        // mob bounds and block shapes. Only the identity and source IDs differ.
+        auto saved=style;
+        Target tree{0,heartPos.x,heartPos.y,heartPos.z};
+        style.villageLine=true;style.creakingLine=true;style.transition=0;
+        style.residentColor=style.creakingColor;style.jobColor=style.heartColor;
+        frame.zoom=1.25f;frame.eye={0,1.7,0};
+        auto& screen=ui.mScreenContext;
+        auto reset=[&](){
+            draws.clear();fringe.clear();ui.flushes=0;screen.batches=0;screen.data.clear();
+            region.reads=region.chunks=0;
+        };
+        unsigned pairs=0;
+        for(bool batch:{false,true})for(bool reverse:{false,true})for(int line:{0,1,2})
+        for(int width:{1,2,3,4})for(float pixel:{.25f,1.f/3,.5f,1.f})
+        for(bool box:{false,true})for(bool reduced:{false,true}){
+            mce::MaterialPtr::available=batch;
+            style.village.style=line;style.village.residentBox=box;style.villageWidth=width;
+            selected=reverse?tree:actor;ray.direct=selected;
+            auto pair=[&](){
+                d={};
+                if(reverse)peek::heart::send(d,{peek::heart::State::Linked,109});
+                else d.mark(22,tree.x,tree.y,tree.z,amber);
+            };
+            pair();
+            region.blocks[heartPos]={"minecraft:lectern"};
+            client.p.a.type="minecraft:villager_v2";
+            reset();frame.when=Clock::now();
+            {
+                SiteFrame f;f.show(client,selected,109,style,{tree,{}});
+                assert(f.selected);
+                auto canvas=VillageCanvas::create(ui,ray,ui.w,ui.h,pixel,frame);
+                canvas.lightFrames=reduced;
+                villageLine(canvas,f.current,region,&client.p.a);
+                assert(canvas.marks==(box?3u:2u));
+            }
+            auto boxes=draws;auto glow=fringe;auto vertices=screen.data;
+            assert(batch?!vertices.empty():!boxes.empty());
+            clearSite();reset();
+            region.blocks[heartPos]={"minecraft:creaking_heart"};
+            client.p.a.type="minecraft:creaking";
+            style.villageLine=false; // J must not disable the separate heart switch.
+            {
+                frame.when=Clock::now();
+                CreakingFrame heart;
+                heart.draw(ui,ray,ui.w,ui.h,pixel,region,selected,client.p.a,d,style,reduced);
+            }
+            assert(region.reads==1 && region.chunks==1);
+            assert(screen.batches==unsigned(batch) && ui.flushes==unsigned(!batch));
+            assert(vertices==screen.data && boxes==draws && glow==fringe);
+            assert(markedHeart(client,region,heartPos)==reverse);
+            style.villageLine=true;
+            ++pairs;
+        }
+        assert(pairs==768);
+        mce::MaterialPtr::available=false;
+        assert(markedHeart(client,region,heartPos));
+        assert(!markedHeart(client,region,{heartPos.x+1,heartPos.y,heartPos.z}));
+        IClientInstance otherClient;
+        assert(!markedHeart(otherClient,region,heartPos));
+        region.dim=1;assert(!markedHeart(client,region,heartPos));region.dim=0;
+        region.blocks[heartPos]={"minecraft:stone"};assert(!markedHeart(client,region,heartPos));
+        region.blocks[heartPos]={"minecraft:creaking_heart"};
+        heartHit.when-=std::chrono::seconds(1);assert(!markedHeart(client,region,heartPos));
+        frame.when=Clock::now();ray.direct.reset();heartDraw();
+        assert(!markedHeart(client,region,heartPos) && draws.size()==2);
+        // Heart animation is keyed by the actual target, live creature and direction.
+        for(int mode:{1,2}){
+            VillageMotion ticks;
+            style.transition=mode;
+            auto drawTick=[&](bool slow=false){
+                frame.when=Clock::now();
+                draws.clear();CreakingFrame heart{&ticks};
+                heart.draw(ui,ray,ui.w,ui.h,.5f,region,selected,client.p.a,d,style,slow);
+            };
+            drawTick();
+            assert(ticks.job.active && ticks.job.key==tree && !ticks.job.reverse && ticks.resident.active);
+            auto beginning=draws;
+            ticks.job.start-=std::chrono::seconds(1);ticks.resident.start-=std::chrono::seconds(1);
+            drawTick();assert(draws!=beginning);
+            auto stable=draws;drawTick();assert(stable==draws);
+            auto old=selected;auto savedData=d;
+            selected=actor;d={};d.mark(22,tree.x,tree.y,tree.z,amber);drawTick();
+            assert(ticks.job.reverse && ticks.job.key==tree && ticks.job.active);
+            drawTick(true);assert(!ticks.job.active && !ticks.resident.active);
+            drawTick();assert(ticks.job.active);
+            {CreakingFrame idle{&ticks};}
+            assert(!ticks.job.active && !ticks.resident.active && !heartTracking);
+            selected=old;d=savedData;heartDraw();assert(heartTracking && draws.empty());
+        }
+        style=saved;
+        ray.direct=tree;frame.when=Clock::now();heartDraw();
+        assert(markedHeart(client,region,heartPos));
+        style.creakingLine=false;heartDraw();
+        assert(draws.empty() && !heartTracking && !markedHeart(client,region,heartPos));
+        style.creakingLine=true;ray.direct.reset();heartDraw();
+        std::cout<<"PASS: "<<pairs<<" Creaking/villager geometry matches, both directions, heart outline ownership and transitions\n";
+    }
     client.p.a.dim=1;heartDraw();assert(draws.empty());client.p.a.dim=0;
     client.p.a.alive=false;heartDraw();assert(draws.empty());client.p.a.alive=true;
     d={};peek::heart::send(d,{peek::heart::State::Linked,110});
@@ -636,7 +908,8 @@ int main(){
     std::cout<<"PASS: 96 HUD draws, first frame, rotated bed pairs, pixel-identical V1 and regular outlines, reloads, missing claim, clipping, stale camera and RGB isolation\n";
 }
 """
-(build.BUILD/'village-render.cpp').write_text(code,encoding='utf8')
-build.toolchain()
-build.run('clang-cl.exe','/nologo','/std:c++20','/EHsc','/MD','/utf-8','/I'+str(build.ROOT/'src'),'village-render.cpp','/Fe:village-render.exe')
-build.run(build.BUILD/'village-render.exe')
+if __name__ == '__main__':
+    (build.BUILD/'village-render.cpp').write_text(code,encoding='utf8')
+    build.toolchain()
+    build.run('clang-cl.exe','/nologo','/std:c++20','/EHsc','/MD','/utf-8','/I'+str(build.ROOT/'src'),'village-render.cpp','/Fe:village-render.exe')
+    build.run(build.BUILD/'village-render.exe')

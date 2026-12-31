@@ -1,5 +1,4 @@
 #pragma once
-#include "WhiteOutline.h"
 #include "VillageCanvas.h"
 
 namespace peek::camera {
@@ -30,6 +29,8 @@ struct SiteSelection {
     bool chief=false;
     int transition=0;
     unsigned person=0x3897ff,station=0x3dff70,leaderBed=0xffab12;
+    int style=0;
+    bool outline=true;
     static constexpr unsigned green=0x3dff70,blue=0x3897ff,gold=0xffab12;
 };
 inline std::mutex siteMutex;
@@ -52,8 +53,12 @@ struct SiteFrame {
             if(!style.filters.allows("job_site"))sites.job.reset();
         }else if(isBed)sites.bed=target;
         else sites.job=target;
+        if(!style.village.bedLink)sites.bed.reset();
+        if(!style.village.jobLink)sites.job.reset();
+        if(!sites.bed && !sites.job && (!style.village.residentBox || !entityTarget(target)))return;
         current={&client,target,runtime,style.villageColor,storedLinkWidth(style.villageWidth),Clock::now(),sites,rank==1 && sites.bed.has_value(),style.transition,
-                 rank==1?style.chiefColor:style.residentColor,style.jobColor,style.chiefBedColor};
+                 rank==1?style.chiefColor:style.residentColor,style.jobColor,style.chiefBedColor,
+                 style.village.style,style.village.residentBox};
         std::lock_guard lock(siteMutex);
         selection=current;
         selected=true;tracking=true;
@@ -97,17 +102,19 @@ struct VillageMotion {
     };
     Track resident,bed,job;
 };
-inline void villageLine(VillageCanvas& canvas,SiteSelection const& sample,
-                        BlockSource& region,Actor const* a,VillageMotion* motion=nullptr,std::optional<Target>* drawnBed=nullptr){
-    if(drawnBed)drawnBed->reset();
+// Callers verify ownership and resolve each block once. The two link types
+// share the same interpolated body, anchors, outline widths and draw batch.
+struct LinkEnd {
+    Target key;
+    AABB bounds;
+};
+inline void paintLinks(VillageCanvas& canvas,SiteSelection const& sample,
+                       Actor const* a,VillageMotion* motion,
+                       std::optional<LinkEnd> const& station,std::optional<LinkEnd> const& pillow={},bool tree=false){
     auto const& t=sample.block;
-    if(a && (!a->isInWorld() || !a->isAlive() || a->getRuntimeID().rawID!=sample.runtime ||
-       int(a->getDimensionId())!=t.dim || !village::villager(types::base(a->getTypeName()))))a=nullptr;
-    if(!a && entityTarget(t)){if(motion)*motion={};return;}
-    if(motion && !a)motion->resident.active=false;
 #if defined(LL_PLAT_C) || defined(PEEK_VILLAGE_BATCH_TEST)
     VillageBatch batch(canvas.ui);
-    if(batch.vertices)canvas.batch=&batch;
+    if(batch.usable())canvas.batch=&batch;
 #endif
     auto& mesh=canvas.mesh;
     auto const& eye=canvas.eye;
@@ -132,45 +139,63 @@ inline void villageLine(VillageCanvas& canvas,SiteSelection const& sample,
     Vec3 crownLo{},crownHi{};
     bool drawCrown=false;
     bool reverse=entityTarget(t);
-    auto connect=[&](std::optional<Target> target,bool bed,unsigned color){
+    auto connect=[&](std::optional<LinkEnd> const& endpoint,bool bed,unsigned color){
         auto* track=motion?(bed?&motion->bed:&motion->job):nullptr;
-        auto hide=[&](){if(track)track->active=false;};
-        if(!target || target->dim!=t.dim || entityTarget(*target)){hide();return;}
+        if(!endpoint){if(track)track->active=false;return;}
+        Vec3 min=endpoint->bounds.min,max=endpoint->bounds.max;
+        Vec3 anchor{(min.x+max.x)*.5f,max.y+.04f,(min.z+max.z)*.5f};
+        // Key the effect by the actual pillow even when aiming at the foot.
+        // The box is always on the live outline. Only the stroke weight settles.
+        float progress=track?track->reveal(sample,endpoint->key):1.f;
+        float accent=1.f-progress;
+        auto kind=tree?OverlayKind::Heart:bed?OverlayKind::Bed:OverlayKind::Job;
+        auto line=tree?OverlayKind::HeartLink:bed?OverlayKind::BedLink:OverlayKind::JobLink;
+        if(OverlaySight::point(kind,eye,OverlaySight::middle(min,max),true)){
+            if(!OverlaySight::claimed(endpoint->key))mesh.box(min,max,weight.frame*(1.f+.18f*accent));
+            if(bed && sample.chief){crownLo=min;crownHi=max;drawCrown=true;}
+        }
+        auto boxVertices=mesh.count;
+        if(a)OverlaySight::trace(line,mesh,eye,reverse?head:anchor,reverse?anchor:head,weight.line,
+                          .12f+.88f*progress,sample.style);
+        canvas.submit(color,boxVertices);
+    };
+    connect(station,false,sample.station);
+    connect(pillow,true,sample.chief?sample.leaderBed:sample.tint);
+    if(a && sample.outline && !OverlaySight::claimed(forEntity(t.dim,sample.runtime)) && OverlaySight::body(tree?OverlayKind::Creaking:OverlayKind::Villager,eye,lo,hi)){
+        float progress=motion?motion->resident.reveal(sample,forEntity(t.dim,sample.runtime)):1.f;
+        mesh.box(lo,hi,weight.person*(1.f+.18f*(1.f-progress)));
+        canvas.submit(sample.person,mesh.count,VillageCanvas::residentMark);
+    }else if(motion)motion->resident.active=false;
+    if(drawCrown)canvas.crown(crownLo,crownHi);
+    canvas.flush();
+}
+inline void villageLine(VillageCanvas& canvas,SiteSelection const& sample,
+                        BlockSource& region,Actor const* a,VillageMotion* motion=nullptr,std::optional<Target>* drawnBed=nullptr){
+    if(drawnBed)drawnBed->reset();
+    auto const& t=sample.block;
+    if(a && (!a->isInWorld() || !a->isAlive() || a->getRuntimeID().rawID!=sample.runtime ||
+       int(a->getDimensionId())!=t.dim || !village::villager(types::base(a->getTypeName()))))a=nullptr;
+    if(!a && entityTarget(t)){if(motion)*motion={};return;}
+    auto resolve=[&](std::optional<Target> target,bool bed)->std::optional<LinkEnd>{
+        if(!target || target->dim!=t.dim || entityTarget(*target))return {};
         BlockPos pos{target->x,target->y,target->z};
         Block const* resolved=nullptr;
         if(bed){
             auto pillow=village::resolveBed(region,pos,resolved);
-            if(!pillow){hide();return;}
+            if(!pillow)return {};
             pos=*pillow;
         }else{
-            if(!region.getChunkAt(pos)){hide();return;}
+            if(!region.getChunkAt(pos))return {};
             resolved=&region.getBlock(pos);
-            if(!village::work(types::base(resolved->getTypeName()))){hide();return;}
+            if(!village::work(types::base(resolved->getTypeName())))return {};
         }
-        auto bounds=siteOutline(region,pos,*resolved,bed,eye);
-        Vec3 min=bounds.min,max=bounds.max;
-        if(bed && drawnBed)*drawnBed=Target{t.dim,pos.x,pos.y,pos.z};
-        Vec3 anchor{(min.x+max.x)*.5f,max.y+.04f,(min.z+max.z)*.5f};
-        // Key the effect by the actual pillow even when aiming at the foot.
-        // The box is always on the live outline. Only the stroke weight settles.
-        float progress=track?track->reveal(sample,{t.dim,pos.x,pos.y,pos.z}):1.f;
-        float accent=1.f-progress;
-        mesh.box(min,max,weight.frame*(1.f+.18f*accent));
-        auto boxVertices=mesh.count;
-        if(bed && sample.chief){crownLo=min;crownHi=max;drawCrown=true;}
-        if(a)mesh.segment(reverse?head:anchor,reverse?anchor:head,weight.line,true,
-                          .12f+.88f*progress);
-        canvas.submit(color,boxVertices);
+        Target key{t.dim,pos.x,pos.y,pos.z};
+        if(bed && drawnBed)*drawnBed=key;
+        return LinkEnd{key,siteOutline(region,pos,*resolved,bed,canvas.eye)};
     };
-    connect(sample.sites.job,false,sample.station);
-    connect(sample.sites.bed,true,sample.chief?sample.leaderBed:sample.tint);
-    if(a){
-        float progress=motion?motion->resident.reveal(sample,forEntity(t.dim,sample.runtime)):1.f;
-        mesh.box(lo,hi,weight.person*(1.f+.18f*(1.f-progress)));
-        canvas.submit(sample.person,mesh.count,VillageCanvas::residentMark);
-    }
-    if(drawCrown)canvas.crown(crownLo,crownHi);
-    canvas.flush();
+    auto station=resolve(sample.sites.job,false);
+    auto pillow=resolve(sample.sites.bed,true);
+    paintLinks(canvas,sample,a,motion,station,pillow);
 }
 // A centre on the selected pillow is already visible. When inspecting V2
 // or a workstation, use the same pillow geometry and user colour for a
@@ -187,9 +212,10 @@ inline bool centrePillow(VillageCanvas& canvas,ExtraMark const& m,int dim,BlockS
     Block const* block=nullptr;
     auto head=village::resolveBed(region,p,block);
     if(!head)return confirmed; // removed or unloaded since the last claim sample
-    if(same(*head))return true;
+    if(same(*head) || OverlaySight::claimed(Target{dim,head->x,head->y,head->z}))return true;
     if(!confirmed)return false;
     auto bounds=siteOutline(region,*head,*block,true,canvas.eye);
+    if(!OverlaySight::point(OverlayKind::Bed,canvas.eye,OverlaySight::middle(bounds.min,bounds.max),true))return false;
     canvas.mesh.box(bounds.min,bounds.max,linkWeight(style.villageWidth).frame);
     canvas.submit(style.chiefBedColor,canvas.mesh.count);
     return true;

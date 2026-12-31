@@ -7,13 +7,16 @@
 namespace peek::loc {
 inline constexpr Phrase phrases[]={
 #include "LocaleMenu.inc"
+#include "LocaleMenu30.inc"
 #include "LocaleTools.inc"
+#include "LocaleHud30.inc"
 #include "LocaleObjects.inc"
 #include "LocaleStatus.inc"
 #include "LocaleMobs.inc"
 #include "LocalePair.inc"
 #include "LocalePower.inc"
 #include "LocaleSpawn.inc"
+#include "LocaleHsa.inc"
 };
 // Phrase keys never come from the world or the network. The two small indices
 // are built once and refer only to static strings in ContainerPeek.

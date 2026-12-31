@@ -70,6 +70,7 @@ struct Slot {
     std::vector<Enchantment> enchants;
     std::vector<StoredItem> contents;
     uint16_t maxStack{}; // Client-local, classic payloads do not carry it.
+    int8_t outerUsage=-1; // Quick local shulker count without nested stack decoding.
     bool deferred=false; // Only local world reads can defer the nested item list.
     bool detailed() const {
         return maximum || repair || unbreakable || !title.empty() || !lore.empty()
@@ -117,6 +118,13 @@ struct Health {
     bool valid()const{return maximum>0 && maximum<=1000000 && current>=0 && current<=maximum;}
     float fraction()const{return valid()?float(current)/maximum:0.f;}
 };
+// Optional owner-tick measurements. A session spans consecutive samples of
+// one target only. Zero durations mean that no complete interval was seen.
+struct PulseStamp {
+    uint32_t session{},edges{};
+    uint16_t high{},period{},interval{};
+    bool operator==(PulseStamp const&)const=default;
+};
 struct Preview {
     Target target;
     bool pendingLoot{};
@@ -130,6 +138,7 @@ struct Preview {
     VillagerSites sites;
     std::optional<Health> health;
     ExtraData extra;
+    std::optional<PulseStamp> pulses;
     bool operator==(Preview const&) const = default;
 };
 namespace livestock {
@@ -162,7 +171,7 @@ inline Preview withoutCargo(Preview const& src,std::string_view type,std::option
 }
 constexpr size_t maxSlots = 54, maxName = 128;
 struct DetailRead {
-    static constexpr int all=-2, outer=-1;
+    static constexpr int counts=-3, all=-2, outer=-1;
     int slot=all;
     bool wants(int i)const{return slot==all || i==slot;}
     bool missing(Preview const& p)const{
@@ -180,10 +189,12 @@ struct DetailRead {
             if(!prior.deferred){
                 if(field!=prior)return false;
             }else{
+                if(prior.outerUsage>=0 && size_t(prior.outerUsage)!=field.contents.size())return false;
                 auto inner=std::move(field.contents);
-                field.contents.clear();field.deferred=true;
-                if(field!=prior)return false;
-                field.deferred=false;field.contents=std::move(inner);
+                field.contents.clear();field.deferred=true;field.outerUsage=prior.outerUsage;
+                bool matchesPrior=field==prior;
+                field.deferred=false;field.outerUsage=-1;field.contents=std::move(inner);
+                if(!matchesPrior)return false;
             }
         }
         full.resident=original.resident;full.machine=original.machine;full.extra=original.extra;
@@ -448,6 +459,11 @@ inline std::optional<Preview> fromText(std::string_view text,bool negotiated=fal
 
 inline constexpr int maxViewDistance=64;
 struct Layout : Preferences {
+    bool operator==(Layout const&)const=default;
+    void useCameraPlacement(){
+        x=cameraX;y=cameraY;scale=cameraScale;
+        pivotX=pivotY=.5f;dx=dy=0;
+    }
     bool enabled=true;
     float x=.5f, y=.5f, pivotX=.5f, pivotY=1.f, dx=0, dy=-10, scale=.72f, opacity=.95f;
     bool showHeader=true, showProgress=true, adaptiveColors=true;

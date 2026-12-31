@@ -56,11 +56,15 @@ struct Level {
 struct Block {};
 struct BlockSource {
     bool wall=false;
-    float blockedX=1000.f;
+    float blockedX=1000.f,blockedAbove=1000.f;
     int probes=0;
-    HitResult clip(Vec3,Vec3 head,bool,ShapeType,int,bool,bool,Actor*,std::function<bool(BlockSource const&,Block const&,bool)> const& check,bool){
+    using BlockTest=std::function<bool(BlockSource const&,Block const&,bool)>;
+    HitResult clip(Vec3,Vec3 head,bool,ShapeType shape,int,bool,bool,Actor*,BlockTest const& check,bool){
         ++probes;
-        if(!wall && head.x!=blockedX)return {HitResultType::Miss};
+        assert(shape==ShapeType::CollisionForCamera);
+        if(!wall && head.x!=blockedX && head.y<blockedAbove)return {HitResultType::Miss};
+        // Match the SDK. A default-constructed callback formerly passed all
+        // tests because the fake clip accepted nullptr and never called it.
         assert(check && check(*this,Block{},false) && check(*this,Block{},true));
         return {HitResultType::Tile};
     }
@@ -78,14 +82,28 @@ namespace mce {struct Color{
     Color(float,float,float,float){}
 };}
 struct RectangleArea {float left,right,top,bottom;};
+namespace ui {enum class TextAlignment{Center};}
+struct TextMeasureData {float size,extra;bool shadow,b,c;ui::TextAlignment alignment;};
+struct CaretMeasureData {int at;bool visible;};
 struct MinecraftUIRenderContext{
     IClientInstance mClient;
     std::vector<RectangleArea> life;
     int flushes=0;
-    void fillRectangle(RectangleArea r,mce::Color c,float){
+    int textBatches=0,trail=0;
+    unsigned tint=0;
+    float opacity=0,height=320.f;
+    std::vector<std::string> labels;
+    void drawDebugText(RectangleArea r,std::string value,mce::Color,float alpha,ui::TextAlignment,
+                       TextMeasureData style,CaretMeasureData){
+        assert(style.size>0 && r.top>=0 && r.left>=0 && r.right<=640 && alpha==opacity);
+        labels.emplace_back(value);
+    }
+    void flushText(float,std::nullopt_t){++textBatches;}
+    void fillRectangle(RectangleArea r,mce::Color c,float alpha){
         assert(r.left>=0 && r.right<=640 && r.left<r.right);
-        assert(r.top>=0 && r.bottom<=320 && r.top<r.bottom);
-        if(c.rgb==0xbe2835)life.push_back(r);
+        assert(r.top>=0 && r.bottom<=height && r.top<r.bottom);
+        if(c.rgb==0xffdf9a)++trail;
+        for(auto color:extra::Tools::barColors)if(c.rgb==color){life.push_back(r);tint=color;opacity=alpha;}
     }
     void flushImages(mce::Color,float,HashedString s){assert(s.text=="ui_fillColor");++flushes;}
 };
@@ -115,18 +133,26 @@ int main(){
     frame={&ui.mClient,ray.eye,ray.direction,t,{-1,0,0},{0,1,0},1.f,.5f};
     unsigned world=1;
     extra::Tools tools;
+    auto language=loc::Lang::Chinese;
+    float pixel=.25f;
+    MobBars::Cards cards{};
     auto step=[&](int ms,bool fresh=true){
         auto now=t+std::chrono::milliseconds(ms);
         if(fresh)frame.when=now;
         ui.life.clear();ui.flushes=0;p.region.probes=0;p.level.lookups=0;
-        bars.draw(ui,p,ray,640,320,.25f,now,world,tools);
+        ui.labels.clear();ui.textBatches=0;ui.trail=0;
+        bars.draw(ui,p,ray,640,ui.height,pixel,now,world,tools,language,cards);
+        assert(ui.textBatches==int(!ui.labels.empty()));
         assert(p.region.probes<=10 && ui.flushes==int(!ui.life.empty()));
         return ui.life.size();
     };
-    assert(!tools.overheadHealth);
+    assert(tools.overheadHealth && tools.barMode==1 && !tools.barInjuredOnly);
+    assert(tools.barTint==5 && tools.barScale==60 && tools.barLimit==48);
+    tools=extra::Tools::storageDefaults();
     for(bool active:{false,true})for(bool priority:{false,true})for(bool lamium:{false,true})
-    for(bool allowed:{false,true})for(bool shown:{false,true}){
+    for(bool allowed:{false,true})for(bool shown:{false,true})for(bool injuredOnly:{true,false}){
         tools.overheadHealth=active;tools.preferPreviewHealth=priority;
+        tools.barInjuredOnly=injuredOnly;
         for(int mode=0;mode<3;++mode){
             tools.barMode=mode;
             bool preview=!lamium || priority;
@@ -164,7 +190,7 @@ int main(){
     ++world;assert(!step(431) && !bars.shown(2));
     ray.dim=1;assert(!step(455));assert(step(462)==1 && bars.shown(8));
     bars.reset();assert(!barTracking && !bars.shown(8));
-    std::cout<<"PASS: unselected mobs, health changes, filtering, walls, stale camera, dimension, removal, fallback and 96 display combinations\n";
+    std::cout<<"PASS: unselected mobs, health changes, filtering, walls, stale camera, dimension, removal, fallback and 192 display combinations\n";
     ray.dim=0;p.level.byId.clear();mobs.assign(240,Actor{});
     for(size_t i=0;i<mobs.size();++i){
         auto& a=mobs[i];a.id=100+i;a.x=(int(i%20)-10)*.8f;a.z=-10.f-float(i/20);
@@ -212,4 +238,143 @@ int main(){
     p.region.blockedX=1000;
     assert(step(5700)==1 && bars.shown(100));
     std::cout<<"PASS: blocked overlapping mob cannot evict a visible neighbour during retries\n";
+    tools.barInjuredOnly=true;
+    ray.direct=forEntity(0,100);
+    mobs[0].hp=mobs[0].maxHp;
+    assert(step(5710)==1 && !bars.shown(100) && bars.shown(101));
+    mobs[1].hp=mobs[1].maxHp;
+    assert(!step(5720) && !bars.shown(101) && !p.region.probes);
+    mobs[0].hp-=1;
+    assert(step(5730)==1 && bars.shown(100));
+    mobs[0].hp+=1;
+    assert(!step(5740) && !bars.shown(100));
+    tools.barInjuredOnly=false;
+    assert(step(5750)==1 && bars.shown(100));
+    tools.barInjuredOnly=true;tools.barAvoid=false;tools.barLimit=4;
+    ray.direct.reset();p.level.byId.clear();
+    for(int i=0;i<12;++i){
+        mobs[i].maxHp=40;
+        mobs[i].hp=i<8?40:39;
+        p.level.byId[mobs[i].id]=&mobs[i];
+    }
+    assert(step(6000)==4 && p.region.probes==4);
+    for(int i=0;i<12;++i)assert(bars.shown(mobs[i].id)==(i>=8));
+    std::cout<<"PASS: injured-only toggle, immediate heal/damage, full-health focus, overlap, bar limit and ray budget\n";
+    using T=extra::Tools;
+    tools=T::storageDefaults();
+    p.level.byId.clear();mobs.assign(4,Actor{});
+    std::string_view types[]={"zombie","cow","villager_v2","wither"};
+    for(int i=0;i<4;++i){
+        auto& a=mobs[i];a.id=i+200;a.x=(i-2)*4.f;a.type=types[i];
+        p.level.byId[a.id]=&a;
+    }
+    for(int i=0;i<4;++i){
+        tools.barGroups=1<<i;
+        assert(step(6400+5*i)==1 && bars.shown(200+i) && ui.labels.empty());
+    }
+    auto regular=ui.life.front();
+    tools.barFeatures=T::LargeSpecial;
+    assert(step(6425)==1 && ui.life.front().right-ui.life.front().left>regular.right-regular.left);
+    // In a window with GUI scale 1 and a 110% bar, toggling special
+    // enlargement used to leave both versions at 64 physical pixels.
+    ui.height=726.f;pixel=1.f;tools.barScale=110;
+    tools.barFeatures=0;
+    assert(step(6426)==1);regular=ui.life.front();
+    tools.barFeatures=T::LargeSpecial;
+    assert(step(6427)==1 && ui.life.front().right-ui.life.front().left >
+           1.4f*(regular.right-regular.left));
+    ui.height=320.f;pixel=.25f;tools.barScale=100;
+    tools.barGroups=0;assert(!step(6430) && !p.level.lookups && !p.region.probes);
+    tools.barGroups=T::Other;
+    tools.barFeatures=T::Numbers|T::Species|T::Damage;
+    tools.barOpacity=45;tools.barTint=5;
+    assert(step(6440)==1 && ui.labels.front()=="牛 12/20" && ui.tint==T::barColors[1]);
+    assert(std::abs(ui.opacity-.45f)<.001f && !ui.trail);
+    language=loc::Lang::English;mobs[1].hp=9;
+    assert(step(6450)==1 && ui.labels.front()=="Cow 9/20" && ui.tint==T::barColors[4] && ui.trail==1);
+    mobs[1].hp=1;
+    assert(step(6460)==1 && ui.tint==T::barColors[0] && ui.trail==1);
+    assert(step(6880)==1 && !ui.trail);
+    tools.barGroups=15;
+    tools.barFeatures=T::Numbers;
+    tools.barAvoid=false;
+    assert(step(6890)==4 && ui.labels.size()==4 && ui.labels.front()=="12/20");
+    std::cout<<"PASS: all four groups, special size, adaptive colours, opacity, cached names, values, hurt trail, one text batch\n";
+    ++world;tools=T{};p.level.byId.clear();mobs.assign(2,Actor{});
+    mobs[0].id=400;mobs[1].id=401;mobs[1].x=1.25f;
+    for(auto& a:mobs)p.level.byId[a.id]=&a;
+    p.region.blockedAbove=1.55f;
+    assert(!step(6900));
+    assert(step(6901)==2 && ui.labels.size()==2 && p.region.probes==4);
+    assert(step(7002)==2 && p.region.probes==2);
+    p.region.wall=true;assert(!step(7103) && p.region.probes==4);
+    p.region.wall=false;p.region.blockedAbove=1000.f;
+    ++world;tools.barFeatures=0;tools.barScale=100;mobs[1].x=1.9f;
+    assert(!step(7110));assert(step(7111)==2);
+    assert(ui.life.front().left-ui.life.back().left>=32.f);
+    mobs[1].x=.1f;assert(step(7112)==1);
+    ++world;tools=T{};p.level.byId.erase(401);mobs[0].z=-2;frame.eye[1]=.05;
+    assert(!step(7120));assert(step(7121)==1 && ui.labels.size()==1 && ui.life.front().top<12);
+    cards.roster={280,350,0,12};assert(!step(7121));
+    cards={};cards.info={295,360,0,12};assert(!step(7121));
+    cards={};cards.diagnostics={290,360,0,12};assert(!step(7121));
+    for(auto* field:{&cards.survey,&cards.hsa,&cards.lockTitle}){
+        cards={};*field={290,360,0,12};
+        assert(!step(7121) && ui.labels.empty() && !p.region.probes && !p.level.lookups);
+        tools.barAvoid=false;assert(step(7121)==1 && ui.labels.size()==1);
+        tools.barAvoid=true;
+        *field={290,360,0,2}; // Panel only grazes the caption, not the health fill.
+        assert(!step(7121) && ui.labels.empty());
+        *field={5,245,0,120};assert(step(7121)==1);
+        *field={};assert(step(7121)==1 && ui.labels.size()==1);
+    }
+    std::cout<<"PASS: live survey, HSA and lock title reservations, caption clipping, no repeat probes, immediate release\n";
+    cards.diagnostics={290,360,0,12};
+    tools.barAvoid=false;assert(step(7121)==1);tools.barAvoid=true;
+    cards={};assert(step(7121)==1);
+    frame.eye[1]=-.25;assert(!step(7122));frame.eye=ray.eye;
+    tools.barAvoid=false;
+    std::cout<<"PASS: partial cover, full walls, slight overlap correction, upper edge, offscreen filtering\n";
+    p.level.byId.clear();mobs.assign(300,Actor{});
+    for(int i=0;i<300;++i){
+        auto& a=mobs[i];a.id=500+i;a.hp=20;p.level.byId[a.id]=&a;
+    }
+    tools.barInjuredOnly=true;
+    ++world;assert(!step(7199));
+    assert(!step(7200) && !p.region.probes);
+    assert(!step(7205) && !p.level.lookups);
+    mobs.back().hp=18;
+    ray.direct=forEntity(0,mobs.back().id);
+    assert(step(7210)==1 && p.level.lookups==1 && bars.shown(mobs.back().id));
+    mobs.front().hp=5;ray.direct.reset();
+    assert(step(7250)==2 && bars.shown(mobs.front().id));
+    std::cout<<"PASS: dense healthy crowd skips repeat lookups, focus sample remains live, 50 ms refresh\n";
+    // 2560x1440, four physical pixels per GUI point. The second villager's
+    // 160 px bar straddles a right-hand preview starting at physical x=1792.
+    ++world;tools=T{};tools.barScale=110;ui.height=360;pixel=.25f;
+    p.level.byId.clear();mobs.assign(2,Actor{});
+    for(int i=0;i<2;++i){
+        auto& a=mobs[i];a.id=810+i;a.type="villager_v2";a.hp=20;a.z=-8;
+        p.level.byId[a.id]=&a;
+    }
+    mobs[1].x=-117.25f*8.f/180.f;
+    ray.direct=forEntity(0,810);
+    assert(!step(7300));assert(step(7301)==2 && ui.labels.back()=="20/20");
+    auto bar=ui.life.back();
+    assert(bar.left*4-5==1669 && bar.right*4+5==1829);
+    cards.preview={1792.f/4,637,120,354};
+    tools.barMode=0;
+    for(int i=0;i<60;++i){
+        assert(step(7302+i)==1 && ui.labels.size()==1 && ui.labels.front()=="20/20");
+        assert(bars.shown(810) && !bars.shown(811) && !tools.previewHealth(true,false,bars.shown(810)));
+        assert(p.level.lookups==1 && !p.region.probes);
+    }
+    cards.preview[3]=bar.top-2; // Only the number touches the card.
+    assert(step(7362)==1 && !bars.shown(811) && ui.labels.size()==1);
+    tools.barAvoid=false;assert(step(7363)==2 && ui.labels.size()==2);
+    tools.barAvoid=true;cards.preview={458,637,120,354};
+    assert(step(7364)==2 && bars.shown(811));
+    cards.preview={448,637,120,354};assert(step(7365)==1);
+    cards.preview={};assert(step(7366)==2 && bars.shown(811) && ui.labels.size()==2);
+    std::cout<<"PASS: fullscreen preview hides intersecting health and number together, no focus flicker, release and opt-out\n";
 }

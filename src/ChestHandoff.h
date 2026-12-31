@@ -10,6 +10,7 @@ struct ChestLatency {
     Clock::time_point since{};
     Clock::time_point retryAt{};
     int estimate=175;
+    int recentDelay=0;
     // A first packet can already be obsolete. Ask for a fresh revision even
     // without a bound snapshot, but never once per frame on an unloaded chunk.
     bool retry(Clock::time_point now){
@@ -26,16 +27,27 @@ struct ChestLatency {
                now>since && now-since<std::chrono::seconds(2)){
                 int ms=int(std::chrono::duration_cast<std::chrono::milliseconds>(now-since).count());
                 estimate=std::clamp((3*estimate+ms)/4,50,325);
+                // A spike after a long run of fast replies can exceed twice
+                // the moving average. Remember one tick of headroom, then
+                // decay it only when another complete acquisition arrives.
+                recentDelay=std::clamp(std::max(ms+50,recentDelay-50),0,650);
             }
             pending.reset();
         }else if(t!=pending){pending=t;since=now;}
     }
-    int budget(bool server)const{return server?std::clamp(estimate*2,200,650):200;}
+    int budget(bool server)const{return server?std::clamp(std::max(estimate*2,recentDelay),200,650):200;}
+    // The first missing-inventory retry is due at 220 ms, often a frame
+    // later at 30 FPS. Keep only the verified, non-interactive shell alive
+    // for that round trip. No changes to item, receipt or pin deadlines.
+    int shellBudget(bool server,bool activeStream)const{
+        int normal=budget(server);
+        return server && activeStream?std::max(normal,400):normal;
+    }
 };
 struct ChestHandoff {
     enum class Step { Normal, Waiting, Retire };
     std::optional<Target> first,second;
-    Clock::time_point lastHit{};
+    Clock::time_point lastHit{},waitingSince{};
     template<class Lookup>
     Step update(Preview const* previous,PanelMotion const& motion,Clock::time_point now,
                 float w,float h,Sight const& sight,std::optional<Target> direct,Lookup&& lookup,int budgetMs=200){
@@ -61,6 +73,7 @@ struct ChestHandoff {
         // was rebuilt while waiting, not a seamless switch between boxes.
         if(first && ((first==hit || second==hit)!=(first==mate || second==mate)))return stop();
         if(direct || seamHit(sight,hit,*mate))lastHit=now;
+        if(first!=hit && second!=hit)waitingSince=now;
         first=hit;second=mate;
         return Step::Waiting;
     }

@@ -1,78 +1,100 @@
 #pragma once
 #include "HeartBond.h"
-#include "VillageCanvas.h"
+#include "VillageLine.h"
 
 namespace peek::camera {
+// The world pass may replace a block hit only after the HUD has actually
+// shown that heart. Never suppress a different target while a pair is pinned.
+struct HeartHit {
+    IClientInstance const* owner{};
+    Target block{};
+    Clock::time_point when{};
+};
+inline HeartHit heartHit; // guarded by frameMutex
+inline bool markedHeart(IClientInstance const& client,BlockSource& region,BlockPos const& pos){
+    if(!heartTracking.load(std::memory_order_relaxed))return false;
+    HeartHit hit;
+    {std::lock_guard lock(frameMutex);hit=heartHit;}
+    if(hit.owner!=&client || hit.block.x!=pos.x || hit.block.y!=pos.y || hit.block.z!=pos.z)return false;
+    auto age=Clock::now()-hit.when;
+    return age>=Clock::duration::zero() && age<=std::chrono::milliseconds(220) &&
+        hit.block.dim==int(region.getDimensionId()) && region.getChunkAt(pos) &&
+        types::base(region.getBlock(pos).getTypeName())=="creaking_heart";
+}
 inline void stopHeartTracking(){
-    if(heartTracking.load(std::memory_order_relaxed))heartTracking.store(false,std::memory_order_relaxed);
+    if(!heartTracking.load(std::memory_order_relaxed))return;
+    std::lock_guard lock(frameMutex);
+    heartHit={};
+    heartTracking.store(false,std::memory_order_relaxed);
 }
 
-// Pin the pair of world objects, never the ray or the observer's position.
-// In particular a Creaking must request projection data independently of POIs.
+// Use the live camera even when looking away from a pinned pair.
 struct CreakingFrame {
+    VillageMotion* motion=nullptr;
     bool requested=false;
-    ~CreakingFrame(){if(!requested)stopHeartTracking();}
+    ~CreakingFrame(){
+        if(!requested){
+            stopHeartTracking();
+            if(motion && (motion->resident.active || motion->job.active))*motion={};
+        }
+    }
     void draw(MinecraftUIRenderContext& ui,Sight const& sight,float w,float h,float pixel,
-              BlockSource& region,Target target,Actor const& actor,ExtraData const& data,Preferences const& style){
+              BlockSource& region,Target target,Actor const& actor,ExtraData const& data,
+              Layout const& style,bool reduced=false){
         bool reverse=!entityTarget(target);
         auto runtime=reverse?heart::read(data).runtime:runtimeId(target);
-        if(sight.dim!=target.dim || !(w>0 && h>0) || !heart::matches(&actor,target.dim,runtime))return;
+        if(!style.creakingLine || sight.dim!=target.dim || !(w>0 && h>0) ||
+           !heart::matches(&actor,target.dim,runtime))return;
         BlockPos at{target.x,target.y,target.z};
         bool linked=reverse;
-        if(!reverse){
+        if(!reverse && style.filters.allows("creaking_heart")){
             auto it=std::find_if(data.marks.begin(),data.marks.end(),[](auto const& m){return m.id==22;});
             if(it!=data.marks.end()){
                 at=BlockPos{it->x,it->y,it->z};linked=true;
             }
         }
-        if(linked && (!region.getChunkAt(at) || types::base(region.getBlock(at).getTypeName())!="creaking_heart")){
-            if(reverse)return;
-            linked=false;
-        }
+        Block const* block=linked && region.getChunkAt(at)?&region.getBlock(at):nullptr;
+        if(block && types::base(block->getTypeName())!="creaking_heart")block=nullptr;
+        if(!block && (reverse || !style.village.residentBox))return;
+
         requested=true;
-        if(!heartTracking.load(std::memory_order_relaxed)){
-            heartTracking.store(true,std::memory_order_relaxed);
-            return; // Wait one world pass. Never substitute the default FOV.
-        }
         Rendered shot;
-        {std::lock_guard guard(frameMutex);shot=frame;}
-        auto age=Clock::now()-shot.when;
+        {
+            std::lock_guard guard(frameMutex);
+            if(!heartTracking.load(std::memory_order_relaxed)){
+                heartHit={};
+                heartTracking.store(true,std::memory_order_relaxed);
+                return; // Wait one world pass. Never substitute the default FOV.
+            }
+            shot=frame;
+        }
+        auto now=Clock::now();
+        auto age=now-shot.when;
         if(shot.owner!=&ui.mClient || (shot.internal && shot.dimension!=target.dim) ||
            age<Clock::duration::zero() || age>=std::chrono::milliseconds(200) ||
            !(shot.zoom>.1f && shot.zoom<20.f) || !(distance(shot.eye,sight.eye)<12.) ||
            !(std::abs(length(shot.forward)-1.)<.001 && std::abs(length(shot.right)-1.)<.02 &&
-             std::abs(length(shot.up)-1.)<.02))return;
-        if(!(pixel>.01f && pixel<=1.f))pixel=1.f;
-        auto eye=vector3(shot.eye);
-        float focal=.5f*h*shot.zoom;
-        float alpha=std::isfinite(shot.alpha)?std::clamp(shot.alpha,0.f,1.f):1.f;
-        VillageCanvas canvas{ui,eye,{vector3(shot.right),vector3(shot.up),vector3(shot.forward),pixel/focal},
-                             w,h,focal,pixel,alpha};
-        auto const& bounds=actor.getAABB();
-        auto current=actor.getPosition(),smooth=actor.getInterpolatedPosition(alpha);
-        Vec3 shift{smooth.x-current.x,smooth.y-current.y,smooth.z-current.z};
-        if(!VillageStroke::finite(shift) || VillageStroke::dot(shift,shift)>4.f)shift=Vec3{0,0,0};
-        // The same interpolated bounds drive the body and both line directions.
-        auto moving=[&](Vec3 const& p,float gap){
-            return Vec3{p.x-eye.x+shift.x+gap,p.y-eye.y+shift.y+gap,p.z-eye.z+shift.z+gap};
-        };
-        Vec3 lo=moving(bounds.min,-.06f),hi=moving(bounds.max,.06f);
-        // Both directions use the local palette, even for a server-supplied mark.
-        auto heartColor=style.heartColor;
-        auto weight=linkWeight(style.villageWidth);
-        canvas.mesh.box(lo,hi,weight.person);
-        canvas.submit(style.creakingColor);
-        if(linked){
-            Vec3 trunk{(lo.x+hi.x)*.5f,lo.y+.06f+(hi.y-lo.y-.12f)*.65f,(lo.z+hi.z)*.5f};
-            Vec3 low{float(at.x)-eye.x,float(at.y)-eye.y,float(at.z)-eye.z};
-            Vec3 center{low.x+.5f,low.y+.5f,low.z+.5f};
-            canvas.mesh.box(low,{low.x+1.f,low.y+1.f,low.z+1.f},weight.frame);
-            canvas.submit(heartColor);
-            // A box and an arrow each get a fresh bounded vertex buffer.
-            canvas.mesh.segment(reverse?center:trunk,reverse?trunk:center,weight.line,true);
-            canvas.submit(heartColor);
+             std::abs(length(shot.up)-1.)<.02)){
+            std::lock_guard guard(frameMutex);heartHit={};
+            return;
         }
-        canvas.flush();
+        auto canvas=VillageCanvas::create(ui,sight,w,h,pixel,shot);
+        canvas.lightFrames=reduced;
+        SiteSelection sample{};
+        sample.block=target;sample.runtime=runtime;sample.sampled=now;
+        sample.width=storedLinkWidth(style.villageWidth);
+        sample.transition=reduced?0:style.transition;
+        sample.style=style.village.style;
+        sample.outline=style.village.residentBox;
+        sample.person=style.creakingColor;sample.station=style.heartColor;
+        std::optional<LinkEnd> endpoint;
+        if(block)endpoint=LinkEnd{{target.dim,at.x,at.y,at.z},siteOutline(region,at,*block,false,canvas.eye)};
+        paintLinks(canvas,sample,&actor,motion,endpoint,{},true);
+        HeartHit visible{};
+        if(endpoint && sight.direct==endpoint->key && (canvas.marks&VillageCanvas::siteMark))
+            visible={&ui.mClient,endpoint->key,now};
+        std::lock_guard guard(frameMutex);
+        heartHit=visible;
     }
 };
 } // namespace peek::camera

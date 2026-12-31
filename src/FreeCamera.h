@@ -30,16 +30,22 @@ inline std::mutex frameMutex;
 inline Rendered frame;
 inline std::atomic_bool listen=false;
 inline std::atomic_bool needView=false;
+inline std::atomic_bool focusTracking=false;
 // Creaking links also need the live view when no villager is selected.
 inline std::atomic_bool heartTracking=false;
 inline std::atomic_bool barTracking=false;
 inline std::atomic_uint64_t life=1;
 inline std::atomic<int> previewDistance=int(cameraReach);
-inline Sight worldPick(LocalPlayer& p,Pose const& pose,Clock::time_point when){
+inline Sight worldPick(LocalPlayer& p,Pose const& pose,Clock::time_point when,uint64_t ignoredRuntimeId=0){
     thread_local work::Ray sample;
+    thread_local uint64_t lastIgnored=0;
+    if(lastIgnored!=ignoredRuntimeId){
+        sample.pose.reset();
+        lastIgnored=ignoredRuntimeId;
+    }
     auto range=previewDistance.load(std::memory_order_relaxed);
     return sample.trace(life.load(std::memory_order_relaxed),p.getLevel().getCurrentTick().tickID,
-        when,pose,[&]{return pick(p,pose,range);},range);
+        when,pose,[&]{return pick(p,pose,range,ignoredRuntimeId);},range);
 }
 inline std::atomic<IClientInstance const*> guideOwner=nullptr;
 inline void forget(){
@@ -59,7 +65,7 @@ LL_TYPE_INSTANCE_HOOK(
 ) {
     origin(camera,alpha);
     bool requested=flight.active(&mClientInstance);
-    bool markers=tracking.load(std::memory_order_relaxed) || heartTracking.load(std::memory_order_relaxed)
+    bool markers=focusTracking.load(std::memory_order_relaxed) || tracking.load(std::memory_order_relaxed) || heartTracking.load(std::memory_order_relaxed)
                  || barTracking.load(std::memory_order_relaxed);
     bool needed=markers || needView.load(std::memory_order_relaxed);
     if((!requested && !needed) || camera.viewMatrixStack->stack->empty())return;

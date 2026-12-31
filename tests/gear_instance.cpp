@@ -1,10 +1,32 @@
 #include "../src/EquipmentLabels.h"
 #include <iostream>
+#include "../src/DropCatalog.h"
 #include <cassert>
 int main(int argc,char** argv){
     using namespace peek;
     assert(argc==2);
     extra::gear::load(std::filesystem::path(argv[1])/"data"/"resource_packs"/"vanilla"/"texts");
+    std::ifstream ids(std::filesystem::path(reinterpret_cast<char8_t const*>(__FILE__)).parent_path()/"vanilla_blocks_2660.txt");
+    std::string id;int blocks=0;
+    while(ids>>id){
+        auto name=extra::gear::item("minecraft:"+id,loc::Lang::Chinese);
+        bool han=false;
+        for(unsigned char c:name)if(c>=0xe4 && c<=0xe9)han=true;
+        if(!han){std::cerr<<"Missing Chinese label "<<id<<" -> "<<name<<std::endl;return 4;}
+        ++blocks;
+    }
+    assert(blocks==1352);
+    size_t named=0;
+    for(auto key:drops::dictionary){
+        auto name=extra::gear::item(key,loc::Lang::Chinese,true);
+        assert(name!=key && !name.empty());++named;
+    }
+    assert(extra::gear::item("bone_meal",loc::Lang::Chinese)=="骨粉");
+    assert(extra::gear::item("acacia_boat",loc::Lang::Chinese)=="金合欢木船");
+    assert(extra::gear::item("minecraft:red_dye",loc::Lang::Chinese)=="红色染料");
+    std::cout<<"PASS: "<<named<<" offline item and block search names"<<std::endl;
+    assert(extra::gear::item("minecraft:red_shulker_box",loc::Lang::Chinese)=="红色潜影盒");
+    std::cout<<"PASS: "<<blocks<<" Chinese block labels from the local vanilla packs"<<std::endl;
     int checked=0;
     for(int i=0;i<5;++i){
         auto lang=loc::Lang(i);

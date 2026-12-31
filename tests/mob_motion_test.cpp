@@ -15,6 +15,7 @@ int main(){
     for(bool priority:{false,true})for(bool enabled:{false,true})for(bool sameMob:{false,true})
     for(bool lamium:{false,true})for(bool progress:{false,true})for(bool known:{false,true}){
         auto layout=l;
+        layout.tools.overheadHealth=false;
         layout.tools.preferPreviewHealth=priority;
         layout.filters.disabled[types::lookup("mob_health")]=!enabled;
         layout.showProgress=progress;

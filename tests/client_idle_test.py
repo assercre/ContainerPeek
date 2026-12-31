@@ -23,8 +23,9 @@ def source():
         assert route.index('!readingPreviews()') < route.index('stream.consume(') < route.index('incoming.read(')
     assert '!readingPreviews()' in part('void localTick(Level& level)', '// This event only runs')
     assert 'inactiveHud.load' in part('mouse=bus.emplaceListener<MouseInputEvent>', 'if(int vk=flightMouseVk(id);')
-    frame = part('        if(playing){\n            if(inactiveHud.', '        if (!options.layout.enabled) return;')
+    frame = part('        if(playing){\n            if(inactiveHud.', '        if(textures.pending')
     return (CASE.replace('// GATE', part('    std::atomic_bool acceptPreviews=', '    void syncPreviewState()'))
+            .replace('// SHORTCUTS', part('    void clearShortcutInput()', '    void reconcileKeyboard()'))
             .replace('// HIDE', part('    void suspendHud()', '    void paint(ll::event::AfterUIRenderEvent'))
             .replace('// RELEASE', part('        if(stream.active() && !stream.paused && (aim ||', '        hud.clear();'))
             .replace('// RENEW', part('            if(stream.active() && !stream.paused && !pin.view && renewStream)',
@@ -34,6 +35,7 @@ def source():
 
 CASE = r"""
 #include "PreviewStream.h"
+#include <array>
 #include <atomic>
 #include <cassert>
 #include <optional>
@@ -41,9 +43,20 @@ CASE = r"""
 namespace camera {struct {bool enabled(){return false;}} flight;}
 struct Client {
     struct {bool engaged(){return false;}} rig;
-    struct {void clear(){}} flightPress;
+    struct Input {
+        bool pending=true;
+        int resets=0;
+        void clear(){pending=false;++resets;}
+    } gameMods,toolKeys,panelKeys,press,pinPress,censusPress,resetStatsPress,itemStatsPress,mobStatsPress,hsaPress,linkPress,flightPress;
+    struct {Input pin,write,erase,releaseTarget,releasePerson,releaseAll;} villageWatch;
+    bool pinNow=true;
+    auto inputs(){
+        return std::array{&gameMods,&toolKeys,&panelKeys,&press,&pinPress,&censusPress,&resetStatsPress,&itemStatsPress,&mobStatsPress,&hsaPress,&linkPress,&flightPress,
+                          &villageWatch.pin,&villageWatch.write,&villageWatch.erase,&villageWatch.releaseTarget,&villageWatch.releasePerson,&villageWatch.releaseAll};
+    }
     struct {bool view=false;} pin;
-    struct {int polls=0;void refresh(){++polls;}} options;
+    struct {int polls=0;struct {bool enabled=true;} layout;void refresh(){++polls;}} options;
+    struct {bool active=false;} census;
     struct {void leavePause(int*){}} settingsMenu;
     struct Size {int x=0,y=0;} size;
     struct {Size* mSize;} screen{&size};
@@ -56,6 +69,7 @@ struct Client {
     void toggleFrame(int,int,int,bool){++keys;}
     void syncPreviewState(){++syncs;}
     // GATE
+    // SHORTCUTS
     void clear(){
         ++clears;pin={};
         // RELEASE
@@ -67,6 +81,10 @@ struct Client {
     }
 };
 int main(){
+    {
+        Client off;off.options.layout.enabled=false;off.census.active=true;
+        off.render(true);assert(!off.census.active && !off.censusPress.pending);
+    }
     for(bool linked:{true,false})for(bool pinned:{true,false}){
         Client test;
         test.acceptPreviews=true;
@@ -80,18 +98,23 @@ int main(){
             assert(!test.readingPreviews());
         }
         assert(test.acceptPreviews && !test.latest && !test.aim);
+        assert(!test.pinNow);
+        for(auto input:test.inputs())assert(!input->pending && input->resets==1);
         assert(test.keys==14400 && !test.syncs && !test.options.polls && test.clears==1);
         assert(test.stream.revision==before && test.renewStream==linked);
-        test.render(true,true);
+        test.render(true,false);
         assert(test.readingPreviews() && test.syncs==1 && !test.options.polls && !test.renewStream);
         assert(test.stream.revision==before+linked);
         test.render(true);
         assert(test.stream.revision==before+linked && test.options.polls==1);
+        for(auto input:test.inputs()){assert(input->resets==1);input->pending=true;}
+        test.pinNow=true;
         test.acceptPreviews=false;
         test.suspendHud();test.render(true);
-        assert(!test.readingPreviews());
+        assert(!test.readingPreviews() && !test.pinNow);
+        for(auto input:test.inputs())assert(!input->pending && input->resets==2);
     }
-    std::cout<<"PASS: 57600 hidden HUD passes, no repeated cleanup, settings polls or feature sync, "
+    std::cout<<"PASS: 57600 hidden HUD passes, one shortcut reset per suspension, no repeated cleanup, settings polls or feature sync, "
                 "one negotiated resume revision with and without a pinned view, local resume and disabled preview\n";
 }
 """

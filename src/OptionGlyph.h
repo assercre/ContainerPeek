@@ -6,11 +6,11 @@ namespace peek::menu::glyph {
 // Seven-pixel symbols, batched with the existing UI fills. Build runs once so
 // menu frames do not decode bitmaps or request additional texture resources.
 enum Icon { Eye, Tag, PointerTip, Grid, Drop, Across, Vertical, NudgeX, NudgeY, AlignX, AlignY, Key, Chart,
-    CountChange, Plus, Boxes, Fold, Warn, Funnel, Lock, Swap, Pulse, Clock, Arrow, Push, Sight,
+    CountChange, Plus, Boxes, StorageBin, Warn, Funnel, Lock, Swap, Pulse, Clock, Arrow, Push, Sight,
     Fire, Rail, Path, Trade, List, House, People, Bed, Heart, Spark, Armor, Seed, Sun, Leaf, Bee, Map, Layout,
     Play, Flash, Wrench, Refresh, Chip, Net, Trash, Stop, Camera, Box, Skull, Cart, Sprout, Gone, Paw, Link,
     Button, Plate, Ruler, Stroke, Speed, Comparator, Bone, Number, Progress, Hourglass, Notes,
-    Loot, Badge, Frame, PlantPot, Lamp, Brewing, Lever, Torch, ChestBoat, Crown, Pin, Pencil, Disk, ChiefBed, HealthBar, OverheadBar, Total };
+    Loot, Badge, Frame, PlantPot, Lamp, Brewing, Lever, Torch, ChestBoat, Crown, Pin, Pencil, Disk, ChiefBed, HealthBar, OverheadBar, Search, Globe, Total };
 struct Run {uint8_t x,y,w,h;};
 struct Shape {
     Run parts[28]{};
@@ -35,7 +35,9 @@ inline constexpr Shape shapes[]={
     {8,28,42,8,42,28,8}, {8,8,10,127,10,8,8}, {8,28,8,127,8,8,8},
     {64,95,64,92,64,95,64}, {127,0,42,42,34,34,0}, {48,72,72,62,10,14,0}, {0,3,3,27,27,123,123},
     {16,56,124,0,31,14,4}, {0,8,8,62,8,8,0},
-    {120,72,78,122,34,34,62}, {0,65,34,20,8,0,0}, {8,28,54,54,127,119,127},
+    {120,72,78,122,34,34,62},
+    {0b0111110,0b1000001,0b1111111,0b1000001,0b1011101,0b1000001,0b1111111}, // Lidded bin with inset handle
+    {8,28,54,54,127,119,127},
     {127,65,62,28,8,8,12}, {28,34,34,127,119,119,127}, {4,126,4,0,16,63,16},
     {0,16,20,85,85,10,0}, {28,42,73,77,65,34,28}, {0,4,2,127,2,4,0},
     {4,114,87,114,4,0,0}, {8,62,42,107,42,62,8},
@@ -59,20 +61,21 @@ inline constexpr Shape shapes[]={
     {3,3,4,8,16,62,127}, {28,34,28,8,8,8,8}, {0,28,20,28,127,34,28},
     {0,73,107,93,127,0,127}, {28,20,20,62,8,8,8}, {3,7,14,28,56,112,64}, {126,75,75,127,93,93,127}, {21,31,64,112,95,127,65},
     {20,62,62,28,8,0,127}, // Heart over a health bar
-    {127,97,127,0,62,42,62} // Health bar above a mob
+    {127,97,127,0,62,42,62}, // Health bar above a mob
+    {56,68,68,68,56,6,3}, {28,42,73,127,73,42,28}
 };
 static_assert(std::size(shapes)==Total);
 inline constexpr Icon mainRows[]={Eye,Tag,PointerTip,Grid,Drop,Across,Vertical,NudgeX,NudgeY,AlignX,AlignY,Key,Chart};
 inline constexpr Icon tools[]={
-    CountChange,Plus,Boxes,Fold,Warn, // Storage
+    CountChange,Plus,Boxes,StorageBin,Warn, // Storage
     Funnel,Lock,Swap,Pulse,Clock,Comparator,
     Push,Sight,Grid,Fire,Rail,Path,
     Refresh,Trade,House,People,Badge,Bed,ChiefBed,Heart,Spark,Armor,Loot,HealthBar,OverheadBar,
     Sprout,Sun,Drop,Bone,Bee,Map,
     Frame,Number,Progress,Flash,Drop,PointerTip,Layout,Hourglass,Disk,
-    Chip,Boxes,Stop,Net,Box,Trash,Chart,Clock
+    Chip,Boxes,Stop,Net,Box,Trash,Chart,Clock,Chart,Boxes,Wrench,Pulse
 };
-static_assert(std::size(tools)==53);
+static_assert(std::size(tools)==57);
 inline constexpr Icon tuning[]={Across,Play,Vertical,Frame,Grid,Hourglass};
 inline constexpr Icon links[]={People,Crown,Bed,Bed,Wrench,Leaf,Link};
 inline constexpr Icon category[]={Box,Fire,Tag,Chart,Seed,Leaf,Flash,Cart,Heart,Paw,Skull};

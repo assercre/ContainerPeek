@@ -80,6 +80,16 @@ int main(){
     active.store(true);
     pass.inventory=true;
     auto& b=pass.box;
+    b.set(27,statue,"",1);b.set(0,statue,"",0);
+    assert(!b.clear());
+    b.set(26,real,"",3);
+    assert(!b.copper && b.clear() && !b.slots[26].count);
+    for(int i=0;i<100000;++i)assert(!b.clear() && !takeStages());
+    b.set(26,statue,"",1);
+    assert(b.copper && b.clear() && !b.copper && !b.slots[26].count);
+    stages.fetch_or(8);stages.fetch_or(512);
+    assert(takeStages()==520 && !takeStages());
+    std::cout<<"PASS: 100000 idle layers, ordinary and statue slot reuse, coalesced diagnostic flags\n";
     int counts[]={64,64,64,1,64,64,63,64,63,64};
     for(int i=0;i<10;i++){
         b.set(i,i==1||i==5?statue:real,"",counts[i]);

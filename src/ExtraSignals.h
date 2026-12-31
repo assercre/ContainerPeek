@@ -32,6 +32,19 @@ constexpr int railHeight(int shape,int d){
     return (shape==2 && d==5) || (shape==3 && d==4) || (shape==4 && d==2) || (shape==5 && d==3);
 }
 struct Heat { int capacity,seconds; };
+// Duration is measured in ticks per fuel item, whereas the burn interval
+// is ticks per recipe. A burning item's time is already included in lit.
+inline int fuelDuration(S id,int interval,int observed,float reported){
+    if(interval<=0 || interval>36000)return -1;
+    if(observed>0 && observed<1000000)return observed;
+    if(std::isfinite(reported) && reported>=1 && reported<1000000)return int(reported);
+    // 26.60 can return no duration for accepted vanilla coal. Only use the
+    // vanilla ratio for exact IDs and never for unrelated/custom fuels.
+    if(id.starts_with("minecraft:"))id.remove_prefix(10);
+    if(id=="coal" || id=="charcoal")return interval*8;
+    if(id=="coal_block")return interval*80;
+    return -1;
+}
 inline Heat heat(int lit,int progress,int interval,int reserve,int count){
     if(interval<=0 || interval>36000 || progress<0 || progress>interval || lit<0 || reserve<0)return {-1,-1};
     return {int((int64_t(lit)+reserve+progress)/interval),
@@ -64,33 +77,83 @@ inline std::string compare(int sub,int out,int rear,int side){
     if(sub<0 || sub>1 || out<0 || rear<0 || side<0 || out>15 || rear>15 || side>15)return "输入未同步";
     return to_string(rear)+(sub?" − ":rear>=side?" ≥ ":" < ")+to_string(side)+" → "+to_string(out);
 }
+constexpr int hopperOutlet(int state,S name={}){
+    // Down, north, south, west, east. An upward or unknown state has no
+    // usable outlet: never guess that the hopper points down.
+    constexpr S names[]={"down","","north","south","west","east"};
+    if(state>=0 && state<6)return state==1?-1:state;
+    if(!name.empty())for(int i=0;i<6;++i)if(name==names[i])return i;
+    return -1;
+}
+inline std::string outletLabel(int d){
+    constexpr S axis[]={"-Y","","-Z","+Z","-X","+X"};
+    return hopperOutlet(d)<0?"出口未同步":"出口 "+direction(d)+" ("+std::string(axis[d])+")";
+}
 struct Hop {
     enum Kind { Missing,Container,Blocked,Hopper } kind=Missing;
     int d=-1;
-    bool locked=false;
+    bool locked=false,pullSource=false,stalled=false,pullBlocked=false;
 };
-// Bound both world reads and wire payload. Include the closing edge of a loop.
+// Only a running hopper below the locked source can pull by itself.
+// A receiving chest is also one block below, but cannot extract anything.
+constexpr unsigned runningHopper=0x59e4fc;
+inline bool pullsFromAbove(ExtraMark const& source,ExtraMark const& below){
+    return source.id==19 && below.id==19 && below.rgb==runningHopper &&
+           below.x==source.x && below.z==source.z && below.y==source.y-1;
+}
+// A lower, running hopper can extract during the upper hopper's cooldown.
+// Prefer that route for a fresh item on a horizontal line. This is a
+// prediction, not a transfer event. A full or powered extractor cannot pull.
+// Never treat the block below a missed outlet as a receiver.
 template<class Position,class Read>
-inline void path(Position pos,ExtraData& e,Read read){
+inline void path(Position pos,ExtraData& e,Read read,ExtraData* alternative=nullptr){
     std::array<Position,31> visited{};
     int n=0;S end="已达追踪上限";
-    while(n<31){
+    bool pulled=false;
+    auto target=read(pos);
+    while(n<31 && e.marks.size()<32){
         for(int i=0;i<n;++i)if(pos.x==visited[i].x && pos.y==visited[i].y && pos.z==visited[i].z){
             e.mark(19,pos.x,pos.y,pos.z,0xff5147);e.add(19,"漏斗环路 "+to_string(n));return;
         }
-        auto target=read(pos);
         if(target.kind==Hop::Missing){end="出口未加载";break;}
         if(target.kind!=Hop::Hopper){
             bool connected=target.kind==Hop::Container;
+            if(connected && target.pullSource && e.marks.size()<31){
+                auto below=pos;--below.y;
+                auto lower=read(below);
+                if(lower.kind==Hop::Hopper && !lower.locked){
+                    e.mark(19,pos.x,pos.y,pos.z,0x7fff86);
+                    pos=below;target=lower;pulled=true;continue;
+                }
+            }
             end=connected?"到达容器":"无接收容器";
             e.mark(19,pos.x,pos.y,pos.z,connected?0x7fff86:0xff5147);break;
         }
         visited[n++]=pos;
-        e.mark(19,pos.x,pos.y,pos.z,target.locked?0xff903b:0x59e4fc);
-        if(target.d<0 || target.d==1 || target.d>5){end="出口未同步";break;}
-        auto delta=offsets[target.d];pos.x+=delta.x;pos.y+=delta.y;pos.z+=delta.z;
+        e.mark(19,pos.x,pos.y,pos.z,target.locked?0xff903b:runningHopper);
+        if(n==31 || e.marks.size()==32)break;
+        int d=hopperOutlet(target.d);
+        if(d<0){end="出口未同步";break;}
+        auto next=pos;
+        auto delta=offsets[d];next.x+=delta.x;next.y+=delta.y;next.z+=delta.z;
+        auto out=read(next);
+        if(d!=0 && !target.pullBlocked){
+            auto below=pos;--below.y;
+            auto lower=read(below);
+            if(lower.kind==Hop::Hopper && !lower.locked){
+                if(alternative && alternative->marks.empty() && !target.locked && !target.stalled &&
+                   (out.kind==Hop::Hopper || out.kind==Hop::Container)){
+                    alternative->mark(19,pos.x,pos.y,pos.z,runningHopper);
+                    path(next,*alternative,read,nullptr);
+                }
+                next=below;out=lower;pulled=true;
+            }else if(lower.kind==Hop::Hopper && out.kind==Hop::Blocked){
+                e.mark(19,below.x,below.y,below.z,0xff903b);end="下方漏斗已锁定";break;
+            }
+        }
+        pos=next;target=out;
     }
-    e.add(19,"路线 "+to_string(n)+" · "+std::string(end));
+    e.add(19,"路线 "+to_string(n)+" · "+(pulled?"下方抽取 · ":"")+std::string(end));
 }
 // The HUD may request cleanup on a different thread from the world's
 // owner. Invalidate by generation, release observations on the next read.
@@ -124,17 +187,27 @@ inline int facing(Block const& block){
     for(int i=0;i<6;++i)if(key==ids[i])return i;
     return -1;
 }
+inline int hopperFacing(Block const& block){
+    auto tag=blockStates(block);
+    if(!tag)return -1;
+    for(S key:{"facing_direction","minecraft:facing_direction","minecraft:cardinal_direction","cardinal_direction"}){
+        int d=tagNumber(*tag,key,-1);
+        if(d!=-1)return hopperOutlet(d);
+        auto name=tagText(*tag,key,12);
+        if(!name.empty())return hopperOutlet(-1,name);
+    }
+    return -1;
+}
 inline int strength(BlockSource& r,BlockPos const& pos){
     auto c=machines::node(r,pos);
     return c?machines::measured(c->getStrength()):-1;
 }
-inline std::string hopperState(BlockSource& r,BlockPos pos,Block const& block,int d){
-    if(prop(block,"toggle_bit")==1)return "红石锁定";
+inline std::string hopperOutput(BlockSource& r,BlockPos pos,int d){
     auto source=r.getBlockEntity(pos);
     if(!source || source->getType()!=BlockActorType::Hopper)return "未同步";
     auto input=inventory(*source);
     if(!input || input->getContainerSize()!=5)return "未同步";
-    if(d<0 || d==1)return "未同步";
+    if(hopperOutlet(d)<0)return "未同步";
     bool empty=true;
     for(int i=0;i<5;++i)if(!input->getItem(i).isNull()){empty=false;break;}
     if(empty)return "暂无物品";
@@ -175,16 +248,121 @@ inline std::string hopperState(BlockSource& r,BlockPos pos,Block const& block,in
     }
     return available?"出口畅通":full?"出口已满":"物品不匹配";
 }
+inline bool stoppedOutlet(S state){
+    return state=="无接收容器" || state=="出口已满" || state=="物品不匹配";
+}
+inline std::string hopperState(BlockSource& r,BlockPos pos,Block const& block,int d){
+    bool locked=prop(block,"toggle_bit")==1;
+    auto state=locked?std::string("红石锁定"):hopperOutput(r,pos,d);
+    if(!locked && (d<=0 || state=="暂无物品"))return state;
+    auto below=step(pos,0);
+    if(!loaded(r,below))return state;
+    auto const& lower=r.getBlock(below);
+    if(types::base(lower.getTypeName())!="hopper")return state;
+    if(prop(lower,"toggle_bit")==1)return d==0 || locked || !stoppedOutlet(state)?state:"下方漏斗已锁定";
+    auto pull=hopperOutput(r,pos,0);
+    if(pull=="出口畅通")return locked?"红石锁定 · 下方可抽取":"下方可抽取";
+    if(!locked && !stoppedOutlet(state))return state;
+    if(pull=="出口已满")return "下方漏斗已满";
+    if(pull=="物品不匹配")return "下方物品不匹配";
+    return locked?state:pull;
+}
+inline std::string xyz(BlockPos p){return to_string(p.x)+" "+to_string(p.y)+" "+to_string(p.z);}
 inline void route(BlockSource& r,BlockPos pos,ExtraData& e){
     path(pos,e,[&](BlockPos const& cursor)->Hop {
         if(!loaded(r,cursor))return {};
         auto const& b=r.getBlock(cursor);
-        if(types::base(b.getTypeName())=="hopper")
-            return {Hop::Hopper,facing(b),prop(b,"toggle_bit")==1};
+        if(types::base(b.getTypeName())=="hopper"){
+            int d=hopperFacing(b);
+            bool locked=prop(b,"toggle_bit")==1;
+            bool pullBlocked=false;
+            if(d>1){
+                auto below=step(cursor,0);
+                if(loaded(r,below) && types::base(r.getBlock(below).getTypeName())=="hopper"){
+                    auto status=hopperOutput(r,cursor,0);
+                    pullBlocked=stoppedOutlet(status);
+                    if(status=="暂无物品"){
+                        auto lower=r.getBlockEntity(below);
+                        auto inv=lower && lower->getType()==BlockActorType::Hopper?inventory(*lower):nullptr;
+                        if(inv && inv->getContainerSize()==5){
+                            pullBlocked=true;
+                            for(int i=0;i<5;++i){
+                                auto const& stack=inv->getItem(i);
+                                if(stack.isNull() || stack.mCount<std::min(int(stack.getMaxStackSize()),inv->getMaxStackSize())){pullBlocked=false;break;}
+                            }
+                        }
+                    }
+                }
+            }
+            return {Hop::Hopper,d,locked,false,false,pullBlocked};
+        }
         auto dest=r.getBlockEntity(cursor);
         bool connected=dest && supported(dest->getType()) && dest->getType()!=BlockActorType::EnderChest;
-        return {connected?Hop::Container:Hop::Blocked};
+        return {connected?Hop::Container:Hop::Blocked,-1,false,
+                connected && (dest->getType()==BlockActorType::Chest || types::base(b.getTypeName())=="barrel")};
     });
+    // Inspect the first obstruction, not every empty hopper's output. The
+    // simulation owns the inventory. Do not retain an actor after this call.
+    for(size_t i=0;i<e.marks.size();++i){
+        auto& m=e.marks[i];if(m.id!=19)continue;
+        bool pull=i+1<e.marks.size() && pullsFromAbove(m,e.marks[i+1]);
+        BlockPos cursor{m.x,m.y,m.z};
+        if(!loaded(r,cursor))break;
+        auto const& block=r.getBlock(cursor);
+        std::string reason;
+        if(m.rgb==0xff903b && !pull)reason="红石锁定";
+        else if(m.rgb==0xff5147){
+            if(types::base(block.getTypeName())=="hopper")break; // The red closing edge is a loop.
+            reason="无接收容器";
+        }
+        else if(types::base(block.getTypeName())=="hopper"){
+            auto state=hopperState(r,cursor,block,hopperFacing(block));
+            if(stoppedOutlet(state) || state=="下方漏斗已满" || state=="下方物品不匹配")reason=state;
+        }
+        if(reason.empty())continue;
+        if(m.rgb!=0xff903b)m.rgb=0xff5147;
+        e.add(19,"堵点 "+xyz(cursor)+" · "+reason);break;
+    }
+}
+// Planar wire tracing, not a simulation of quasi-connectivity. The scan is
+// bounded even for dense dust carpets. Cache only coordinates and readings.
+inline void network(BlockSource& r,Target t,BlockPos pos,ExtraData& e){
+    struct Network{Target key{};uint64_t tick=0;bool valid=false;ExtraData data;};
+    auto& recent=observed<Network,8>();
+    auto& memo=recent[(unsigned(t.x)*7u+unsigned(t.z))%recent.size()];
+    auto tick=r.getLevel().getCurrentTick().tickID;
+    if(!memo.valid || memo.key!=t || tick<memo.tick || tick-memo.tick>=4){
+        memo={t,tick,true,{}};
+        auto& data=memo.data;
+        std::array<BlockPos,64> queue{};queue[0]=pos;
+        int n=1,devices=0;
+        for(int i=0;i<n && data.marks.size()<32;++i){
+            auto b=queue[i];if(!loaded(r,b))continue;
+            auto const& block=r.getBlock(b);
+            auto key=types::key(block.getTypeName());
+            bool wire=key=="redstone_wire";
+            if(wire){
+                auto signal=machines::measured(prop(block,"redstone_signal"));
+                if(signal>=0)data.mark(11,b.x,b.y,b.z,signal?0x682423u+unsigned(signal)*0xa0000u:0x625b58u);
+            }else if(devices<3 && i && (key=="unpowered_repeater" || key=="unpowered_comparator" ||
+                        key=="observer" || key=="dispenser" || key=="dropper" || key=="hopper")){
+                auto v=strength(r,b);
+                if(v<0 && (key=="dispenser" || key=="dropper" || key=="hopper")){
+                    int state=prop(block,key=="hopper"?"toggle_bit":"triggered_bit");
+                    if(state==0 || state==1)v=state*15;
+                }
+                if(v>=0){++devices;data.add(11,"设备 "+std::string(key)+" "+xyz(b)+" · "+to_string(v)+"/15");}
+            }
+            if(i && !wire)continue;
+            for(int d=2;d<=5 && n<int(queue.size());++d){
+                auto next=step(b,d);bool seen=false;
+                for(int j=0;j<n;++j)if(queue[j]==next){seen=true;break;}
+                if(!seen)queue[n++]=next;
+            }
+        }
+    }
+    for(auto& m:memo.data.marks)e.mark(m.id,m.x,m.y,m.z,m.rgb);
+    for(auto& l:memo.data.lines)e.add(l.id,l.text);
 }
 inline void piston(BlockSource& r,BlockPos const& pos,ExtraData& e){
     auto actor=r.getBlockEntity(pos);
@@ -245,8 +423,12 @@ inline void furnace(BlockSource& r,BlockPos const& pos,ExtraData& e){
     bool reserveUnknown=false;
     int reserve=0;
     if(!fuel.isNull() && fuel.mItem && FurnaceBlockActor::isItemAllowedInFuelSlot(1,fuel,fuel.mCount)){
-        auto duration=FurnaceBlockActor::getItemBurnDuration(*fuel.mItem,float(interval));
-        if(std::isfinite(duration) && duration>0 && duration<1000000)reserve=int(duration)*int(fuel.mCount);
+        auto const& last=f.mLastFuelItem.get();
+        bool same=f.mLitTime>0 && last.mItem && &*last.mItem==&*fuel.mItem && last.mAuxValue==fuel.mAuxValue;
+        int observed=same?int(f.mLitDuration):0;
+        float reported=FurnaceBlockActor::getItemBurnDuration(*fuel.mItem,float(interval));
+        int duration=fuelDuration(fuel.getTypeName(),interval,observed,reported);
+        if(duration>0)reserve=duration*int(fuel.mCount);
         else reserveUnknown=true;
     }
     auto const& in=data->getItem(0);
@@ -257,16 +439,25 @@ inline void furnace(BlockSource& r,BlockPos const& pos,ExtraData& e){
     if(!n)return;
     auto const& product=data->getItem(2);
     if(!product.isNull() && product.mCount>=product.getMaxStackSize())e.add(17,"成品已满");
-    else if(result.capacity<n)e.add(17,"燃料不足");
+    else if(result.capacity<n && !reserveUnknown)e.add(17,"燃料不足 · 缺口 "+to_string(n-result.capacity)+" 件");
+    else if(result.capacity<n)e.add(17,"未同步");
     else if(f.mLitTime>0 && f.mCookingProgress>0)e.add(17,"预计烧完 "+to_string(result.seconds)+"s");
 }
 struct RecipeMemo {
+    struct Grid {
+        std::array<std::string,9> input{};
+        std::array<int,9> aux{},counts{};
+        // 0 = no tag, 1 = empty compound, 2 = a single integer Damage field.
+        // Preserve the distinction even for Damage=0. Never retain item NBT.
+        std::array<int,9> kind{},damage{};
+        bool operator==(Grid const&)const=default;
+    };
     Target key{};
-    uint64_t tick=0;
-    bool initialized=false;
     int disabled=0;
-    std::array<std::string,9> input{};
-    std::array<int,9> aux{};
+    uint64_t seen=0,queried=0,matched=0;
+    bool valid=false,positive=false;
+    // An exact miss can still be a partial match for the last successful recipe.
+    Grid snapshot,lastGood;
     std::string output;
 };
 inline void crafter(BlockSource& r,BlockPos const& pos,Target t,ExtraData& e){
@@ -278,29 +469,41 @@ inline void crafter(BlockSource& r,BlockPos const& pos,Target t,ExtraData& e){
     auto& recent=observed<RecipeMemo,16>();
     auto& cache=recent[(uint32_t(t.x)*17u+uint32_t(t.y)+uint32_t(t.z)*31u)%recent.size()];
     auto tick=r.getLevel().getCurrentTick().tickID;
-    if(cache.initialized && (cache.key!=t || cache.disabled!=disabled || tick<cache.tick || tick-cache.tick>1200))cache={};
-    std::array<int,9> counts{};
-    std::array<int,9> aux{};
-    std::array<std::string,9> input{};
-    bool clean=true,compatible=cache.initialized;
+    if(cache.key!=t || cache.disabled!=disabled || tick<cache.seen)cache={};
+    cache.key=t;cache.disabled=disabled;cache.seen=tick;
+    if(!cache.output.empty() && tick-cache.matched>1200)cache.output.clear();
+    RecipeMemo::Grid current;
+    auto& [input,aux,counts,kind,damage]=current;
+    bool clean=true,compatible=!cache.output.empty();
     int missing=0,empty=0;
     for(int i=0;i<9;++i){
         auto const& item=data->getItem(i);
         if(!item.isNull()){
             input[i]=item.getTypeName();counts[i]=item.mCount;aux[i]=item.getAuxValue();
-            if(item.mUserData)clean=false;
-            if(input[i]!=cache.input[i] || aux[i]!=cache.aux[i])compatible=false;
+            if(item.mUserData){
+                auto const& fields=(*item.mUserData).mTags;
+                if(fields.empty())kind[i]=1;
+                else if(fields.size()==1 && fields.begin()->first=="Damage" && fields.begin()->second.hold(Tag::Int)){
+                    kind[i]=2;damage[i]=int(fields.begin()->second);
+                }else clean=false;
+            }
+            if(input[i]!=cache.lastGood.input[i] || aux[i]!=cache.lastGood.aux[i] ||
+               kind[i]!=cache.lastGood.kind[i] || damage[i]!=cache.lastGood.damage[i])compatible=false;
         }else{
             if(!(disabled&(1<<i)))++empty;
-            if(!cache.input[i].empty())missing|=1<<i;
+            if(!cache.lastGood.input[i].empty())missing|=1<<i;
         }
     }
     int operations=limit(counts,disabled);
-    if(!operations){e.add(16,"暂无材料");return;}
-    bool cached=compatible && clean && !missing && tick-cache.tick<20;
+    if(!clean || !compatible)cache.output.clear();
+    if(!clean || !operations)cache.valid=false;
+    if(!operations && !(missing && !cache.output.empty())){e.add(16,"暂无材料");return;}
+    // Do not extend the expiry on hits. Recheck unchanged inputs periodically
+    // in case recipes have been reloaded without a world transition.
+    bool cached=cache.valid && tick-cache.queried<(cache.positive?60u:10u) && current==cache.snapshot;
     std::string output;
-    if(cached)output=cache.output;
-    else {
+    if(cached){if(cache.positive)output=cache.output;}
+    else if(operations){
         // Query against a private copy, never the live inventory or its LRU.
         CraftingContainer grid(3,3);
         for(int i=0;i<9;++i)if(counts[i])grid.setItem(i,data->getItem(i));
@@ -309,17 +512,22 @@ inline void crafter(BlockSource& r,BlockPos const& pos,Target t,ExtraData& e){
             auto id=list.front().getTypeName();
             if(validId(id))output=std::string(types::base(id));
         }
-        if(!output.empty() && clean)cache={t,tick,true,disabled,input,aux,output};
-        else if(!compatible || !clean)cache={};
+        if(clean){
+            cache.snapshot=std::move(current);
+            cache.valid=true;cache.queried=tick;cache.positive=!output.empty();
+            if(cache.positive){
+                cache.matched=tick;cache.output=output;cache.lastGood=cache.snapshot;
+            }
+        }
     }
     if(!output.empty()){
         e.add(16,"配方 "+output);
         e.add(16,"预计可合成 "+to_string(operations));
-    }else if(compatible && missing && cache.initialized && !cache.output.empty()){
+    }else if(missing && !cache.output.empty()){
         e.add(16,"上次配方 "+cache.output);
         for(int i=0,shown=0;i<9 && shown<3;++i)if(missing&(1<<i)){
-            auto key=cache.input[i];int n=0;
-            for(int j=i;j<9;++j)if((missing&(1<<j)) && cache.input[j]==key){missing&=~(1<<j);++n;}
+            auto const& key=cache.lastGood.input[i];int n=0;
+            for(int j=i;j<9;++j)if((missing&(1<<j)) && cache.lastGood.input[j]==key){missing&=~(1<<j);++n;}
             e.add(16,"缺少 "+std::string(types::base(key))+" ×"+to_string(n));++shown;
         }
     }else{
@@ -342,23 +550,27 @@ inline void signals(Player& player,Target t,std::optional<Preview>& p,uint64_t f
     auto key=types::key(b.getTypeName());
     bool hopper=key=="hopper",rail=key=="golden_rail" || key=="activator_rail",pistonBlock=key=="piston" || key=="sticky_piston";
     bool observerBlock=key=="observer",comparator=key=="unpowered_comparator";
+    bool eject=key=="dropper" || key=="dispenser";
     bool plot=enabled(features,11) || enabled(features,12);
-    if(!hopper && !rail && !pistonBlock && !observerBlock && !comparator &&
+    if(!eject && !hopper && !rail && !pistonBlock && !observerBlock && !comparator &&
        key!="redstone_wire" && key!="unpowered_repeater" && key!="crafter" && key!="detector_rail" &&
        key!="furnace" && key!="smoker" && key!="blast_furnace")return;
     ExtraData append;
     auto& e=p?p->extra:append;
+    if(enabled(features,11) && (key=="redstone_wire" || comparator || observerBlock || eject || key=="unpowered_repeater"))
+        network(r,t,pos,e);
     if(plot || (enabled(features,15) && observerBlock) || (enabled(features,18) && key=="detector_rail")){
         if(p && p->machine.power.side!=Connector::None)e.signal=p->machine.power.value;
         else if(key=="redstone_wire")e.signal=machines::measured(prop(b,"redstone_signal"));
         else if(comparator && p && p->machine.readout.kind==Meter::Compare)e.signal=machines::measured(p->machine.readout.values[1]);
+        else if(eject){auto trigger=prop(b,"triggered_bit");if(trigger==0 || trigger==1)e.signal=trigger*15;}
         else if(rail || comparator)e.signal=strength(r,pos);
         else if(auto port=machines::connector(types::base(b.getTypeName()));port!=Connector::None)
             e.signal=machines::analog(r,pos,port);
     }
     if(hopper){
-        auto d=facing(b);
-        if(enabled(features,8))e.add(8,"出口 → "+direction(d));
+        auto d=hopperFacing(b);
+        if(enabled(features,8))e.add(8,outletLabel(d));
         if(enabled(features,9))e.add(9,hopperState(r,pos,b,d));
         if(enabled(features,19))route(r,pos,e);
     }else if(key=="detector_rail" && enabled(features,18) && (!p || p->machine.power.side==Connector::None)){

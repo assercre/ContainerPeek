@@ -1,7 +1,10 @@
 #pragma once
 #include "Panel.h"
+#include "ResidentKey.h"
 #include "Localize.h"
 #include "OptionGlyph.h"
+#include "HomeGlyph.h"
+#include <vector>
 
 namespace peek::menu {
 struct Rect {
@@ -20,6 +23,11 @@ struct Geometry {
     Rect map(Rect r) const {return {left+r.x*scale,top+r.y*scale,r.w*scale,r.h*scale};}
     Pointer local(Pointer p) const {return {(p.x-left)/scale,(p.y-top)/scale};}
 };
+inline void fitDialog(Geometry& g,float w,float h,int percent,float height=247.f){
+    if((percent==100 && height==247.f) || g.scale<=0 || w<4 || h<4)return;
+    auto k=std::min({g.scale*std::clamp(percent,75,150)/100.f,(w-2)/404.f,(h-2)/height});
+    g.scale=k;g.left=std::round((w-404*k)*.5f);g.top=std::round((h-height*k)*.5f);
+}
 inline bool pauseScreen(std::string_view name) {
     return name=="pause_screen" || name=="pause.pause_screen" || name=="pause";
 }
@@ -46,7 +54,10 @@ inline bool showPauseEntry(bool linked,std::string_view view,std::string_view to
 }
 inline std::optional<Geometry> placePause(float w,float h) {
     if (!(w>=160 && h>=96 && std::isfinite(w) && std::isfinite(h))) return {};
-    float k=std::min({1.f,(w-12)/404.f,(h-12)/247.f});
+    // With a 1x Minecraft GUI, a 404px dialog loses CJK strokes. Enlarge
+    // only the panel, using whole steps when the logical viewport has room.
+    float available=std::min((w-12)/404.f,(h-12)/247.f);
+    float k=std::min(available,(w>=960 && h>=568)?2.f:1.f);
     float b=std::min({1.f,w/330.f,h/178.f});
     float width=std::round(82*b),height=std::round(23*b);
     return Geometry{k,std::round((w-404*k)*.5f),std::round((h-247*k)*.5f),
@@ -69,7 +80,7 @@ inline std::optional<Geometry> place(float w,float h,float titleX,float titleY,f
                     {buttonX*k,(y+2)*k,64*k,16*k}};
 }
 enum Action { Open,Enabled,Header,Key,Size,Opacity,Horizontal,Vertical,OffsetX,OffsetY,PivotX,PivotY,
-              Reset,Cancel,Save,Bind,Unbind,Progress,Colors,Distance,CamX,CamY,CamSize,LineWidth,LineAlpha,FlightSpeed,Nothing };
+              Reset,Cancel,Save,Bind,Unbind,Progress,Colors,Distance,CamX,CamY,CamSize,LineWidth,LineAlpha,FlightSpeed,CensusX,CensusY,HintX,HintY,SurveyX,SurveyY,LockX,LockY,Nothing };
 inline constexpr Rect arrangeButton={99,217,87,19};
 struct ObjectPage {
     // Resolve object-specific silhouettes once, including the searchable
@@ -313,10 +324,11 @@ struct ObjectPage {
     }
 };
 struct Draft {
+    bool operator==(Draft const&)const=default;
     Layout display{};
     int key=164;
-    static bool numeric(Action a) { return (a>=Size && a<=OffsetY) || (a>=Distance && a<=FlightSpeed); }
-    static bool percentValue(Action a) {return (a>=Size && a<=Vertical) || (a>=CamX && a<=CamSize) || a==LineAlpha;}
+    static bool numeric(Action a) { return (a>=Size && a<=OffsetY) || (a>=Distance && a<=LockY); }
+    static bool percentValue(Action a) {return (a>=Size && a<=Vertical) || (a>=CamX && a<=CamSize) || a==LineAlpha || (a>=CensusX && a<=LockY);}
     static int lower(Action a) {return a==Distance || a==LineWidth || a==FlightSpeed?1:a==LineAlpha?10:a==Size || a==CamSize?35:a==Opacity?20:percentValue(a)?0:-4096;}
     static int upper(Action a) {return a==FlightSpeed?40:a==Distance?maxViewDistance:a==LineWidth?4:a==Size || a==CamSize?150:percentValue(a)?100:4096;}
     float& field(Action a) {
@@ -335,9 +347,23 @@ struct Draft {
         default:return display.dy;
         }
     }
-    float raw(Action a){return a==FlightSpeed?float(display.flightSpeed):field(a);}
+    float raw(Action a){
+        if(a==SurveyX || a==SurveyY)return (a==SurveyX?display.surveyPanel.x:display.surveyPanel.y)/100.f;
+        if(a==LockX || a==LockY)return (a==LockX?display.lockBar.x:display.lockBar.y)/100.f;
+        if(a==HintX || a==HintY)return (a==HintX?display.cameraHintX:display.cameraHintY)/100.f;
+        if(a==CensusX || a==CensusY)return (a==CensusX?display.census.x:display.census.y)/100.f;
+        return a==FlightSpeed?float(display.flightSpeed):field(a);
+    }
     void restore(Action a,float v){
-        if(a==FlightSpeed)display.flightSpeed=int(v);else field(a)=v;
+        if(a==HintX || a==HintY){
+            (a==HintX?display.cameraHintX:display.cameraHintY)=int(std::round(v*100.f));
+        }else if(a==SurveyX || a==SurveyY){
+            (a==SurveyX?display.surveyPanel.x:display.surveyPanel.y)=int(std::round(v*100.f));
+        }else if(a==LockX || a==LockY){
+            (a==LockX?display.lockBar.x:display.lockBar.y)=int(std::round(v*100.f));
+        }else if(a==CensusX || a==CensusY){
+            (a==CensusX?display.census.x:display.census.y)=int(std::round(v*100.f));
+        }else if(a==FlightSpeed)display.flightSpeed=int(v);else field(a)=v;
     }
     int value(Action a) {
         return int(std::round(raw(a)*(percentValue(a)?100.f:1.f)));
@@ -376,6 +402,14 @@ struct Draft {
         case Key: return key==164?"左 Alt":key==162?"左 Ctrl":key==86?"V":!key?"关闭":"VK "+std::to_string(key);
         case Distance:return std::to_string(int(l.freeCameraDistance));
         case FlightSpeed:return std::to_string(l.flightSpeed);
+        case CensusX:return std::to_string(l.census.x)+"%";
+        case CensusY:return std::to_string(l.census.y)+"%";
+        case SurveyX:return std::to_string(l.surveyPanel.x)+"%";
+        case SurveyY:return l.surveyPanel.y<0?"自动":std::to_string(l.surveyPanel.y)+"%";
+        case LockX:return std::to_string(l.lockBar.x)+"%";
+        case LockY:return l.lockBar.y<0?"自动":std::to_string(l.lockBar.y)+"%";
+        case HintX:return std::to_string(l.cameraHintX)+"%";
+        case HintY:return l.cameraHintY<0?"自动":std::to_string(l.cameraHintY)+"%";
         case CamX:return percent(l.cameraX);
         case CamY:return percent(l.cameraY);
         case CamSize:return percent(l.cameraScale);
@@ -394,26 +428,129 @@ struct Draft {
     }
 };
 struct AdvancedPage {
+    bool categorized=false;
+    int groupCount()const{return categorized?8:int(std::size(groups));}
     bool active=false,listenPin=false,listenFlight=false,listenLink=false;
-    bool capturing()const{return listenPin || listenFlight || listenLink;}
+    int recording=-1,keyParent=0;
+    bool capturing()const{return recording>=0 || listenPin || listenFlight || listenLink;}
     int tab=0;
     std::string message;
     static constexpr Rect entry{218,5,86,18},back{306,217,86,20};
-    static constexpr int toolsTab=5;
-    static constexpr int start[]={0,5,11,17,30,36,45,53};
+    static constexpr int toolsTab=5,keyTab=22,focusTab=24,areaTab=25,hsaTab=26,rulesTab=27,sightTab=28,playbackTab=29,tuneTab=30;
+    static constexpr int navigatorTab=31,censusTab=32,speciesTab=33,dropTab=34;
+    static constexpr Rect dropEntry{205,30,187,21},hsaBinding{205,30,187,21};
+    int speciesPage=0,speciesGroup=0;
+    static constexpr Rect followKeys{12,217,140,20};
+    static constexpr char const* ruleNames[]={
+        "容器与方块框","一般生物框","头顶血条与名称","嘎枝描边","树心描边","树心连接线","统计范围框",
+        "村民位置描边","床位与村长标记","工作站描边","床位连接线","工作站连接线","村庄中心标记","村庄范围框",
+        "刷铁机范围框","漏斗节点框","漏斗流向箭头","红石线路标记","成熟作物与农田框","HSA 生成点与角标","HSA 结构边界"
+    };
+    int sightParent=villageTab,playbackParent=flightTab,tuneParent=effectsTab,areaParent=0,hsaParent=0,flightParent=-1;
+    static constexpr Rect sightEntry{210,61,182,20},playbackEntry{110,217,91,20},tuneEntry{205,184,187,21};
+    // The category tile opens this editor directly. All geometry is also used for hit-testing.
+    static constexpr Rect fxRules{205,31,187,22},fxColors{12,31,187,22};
+    static constexpr Rect fxHeart{12,86,187,20},fxSample{205,86,187,20};
+    static constexpr Rect fxAnimation{12,136,187,20},fxCustom{12,161,187,20},fxLayout{205,161,187,20};
+    static constexpr Rect fxReset{12,243,94,19},fxUndo{110,243,44,19};
+    static constexpr Rect fxStyle(int i){return {12.f+63*i,111,61,20};}
+    static constexpr Rect fxStroke(int i){return {257.f+34*i,111,33,20};}
+    static constexpr Rect fxMotion(int i){return {205.f+95*i,136,92,20};}
+    static constexpr Rect fxTime(int i){return {12.f+128*i,186,124,22};}
+    static constexpr Rect conflictEntry{12,217,140,20},priorityEntry{205,164,187,21};
+    static constexpr Rect homeCensus{206,174,80,20},homeRules{290,174,102,20};
+    int colorParent=effectsTab,colorGroup=0;
+    static constexpr Rect shortcut(int i){return {12.f+193*(i%2),87.f+29*(i/2),187,23};}
+    static constexpr Rect helpAction{135,217,166,20};
+    struct RuleUndo {OverlayRules rules;bool aim,locked;};
+    std::optional<RuleUndo> ruleUndo;
+    // Keep the serialized bit order. Only the group boundaries change.
+    static constexpr int ruleStart(int page){return page==0?0:page==1?int(OverlayKind::Villager):int(OverlayKind::Hopper);}
+    static constexpr int ruleGroup(int i){return i<ruleStart(1)?0:i<ruleStart(2)?1:2;}
+    static constexpr int ruleCount(int page){return (page<2?ruleStart(page+1):int(OverlayKind::Count))-ruleStart(page);}
+    static constexpr int ruleRow(int i){return i-ruleStart(ruleGroup(i));}
+    enum class Column {Off,Partial,On};
+    static bool editable(OverlayKind k,int col){return col!=0 || k!=OverlayKind::Survey;}
+    Column columnState(Preferences const& l,int col)const{
+        bool enabled=false,disabled=false;
+        for(int row=0;row<ruleCount(rulesPage);++row){
+            auto k=OverlayKind(ruleStart(rulesPage)+row);
+            if(!editable(k,col))continue;
+            if(l.overlays.shown(k,col,l.focus))enabled=true;
+            else disabled=true;
+        }
+        return !enabled?Column::Off:disabled?Column::Partial:Column::On;
+    }
+    void setColumn(Preferences& l,int col,bool value)const{
+        for(int row=0;row<ruleCount(rulesPage);++row){
+            auto k=OverlayKind(ruleStart(rulesPage)+row);
+            if(editable(k,col) && l.overlays.shown(k,col,l.focus)!=value)
+                l.overlays.toggle(k,col,l.focus);
+        }
+    }
+    int rulesPage=0,rulesParent=villageTab,focusParent=0;
+    static constexpr Rect areaEntry{140,143,124,22},hsaEntry{268,143,124,22},focusRules{12,185,380,20};
+    static constexpr Rect villageRules{12,184,121,26},villageFocus{141,184,122,26};
+    static constexpr Rect ruleCell(int row,int col){return {154.f+80*col,73.f+15*row,78,14};}
+    static constexpr Rect ruleHeader(int col){return {154.f+80*col,30,78,21};}
+    static constexpr Rect ruleMaster(int col){return ruleCell(-1,col);}
+    static constexpr Rect rulePage(int page){return {12.f+128*page,197,124,16};}
+    static constexpr Rect ruleReset{156,217,145,20};
+    static constexpr Rect focusEntry{12,143,124,22};
+    static constexpr Rect focusCell(int i){return {12.f+193*(i%2),58.f+25*(i/2),187,21};}
+    static constexpr Rect farmSize(int i){return {205.f+96*i,159,91,21};}
+    static constexpr Rect keysEntry{268,116,124,22},villageKeys{271,184,121,26};
+    static constexpr Rect surveyMode(int i){return {12.f+62*i,108,i==2?63.f:60.f,21};}
+    static constexpr Rect censusMode(int i){return {12.f+128*i,141,124,16};}
+    static constexpr Rect censusUnit(int i){return {205.f+63*i,183,61,21};}
+    static constexpr Rect rateMode(int i){return {205.f+63*i,133,61,21};}
+    static constexpr Rect keyCell(int i){
+        // Keep stable binding IDs. Group survey actions immediately above reset.
+        int row=i<9?i:(i==16 || i==19)?9:i>=17?i-10:i-9;
+        return {(i<9 || i==19)?12.f:205.f,55.f+16*row,187,15};
+    }
+    static constexpr Rect keyBind(int i){auto r=keyCell(i);return {r.x+81,r.y,84,r.h};}
+    static constexpr Rect keyClear(int i){auto r=keyCell(i);return {r.x+167,r.y,20,r.h};}
+    static constexpr Rect villageCell(int i){return {12.f+(i%2)*192.f,56.f+(i/2)*21.f,188.f,19.f};}
+    static constexpr int appearanceTab=8,diagnosticsTab=10,villageTab=11,guideTab=12;
+    static constexpr Rect appearanceEntry{73,4,68,19},villageEntry{144,4,64,19},diagnosticsEntry{211,4,80,19};
+    static constexpr Rect favoritesButton{12,4,58,19},resetCategory{12,217,66,20},undoButton{81,217,49,20};
+    static constexpr Rect starBox(Rect r){return {r.x,r.y,17,r.h};}
+    static constexpr Rect resetBox(Rect r){return {r.x+r.w-55,r.y,17,r.h};}
+    static constexpr char const* appearanceFields[]={"设置缩放","预览字号","设置主题","像素对齐","边框颜色","背景样式"};
+    static constexpr Rect personalize(int i){return {12.f+i%2*193,59.f+i/2*26,187,22};}
+    static constexpr Rect conflictsButton{12,190,122,21},guideButton{140,190,122,21},restoreLook{268,190,124,21};
+    static constexpr Rect guideDone{104,184,196,24};
+    // Only presentation order changes. IDs, search aliases, settings and glyphs stay stable.
+    static constexpr int start[]={0,9,13,21,28,34,43,51,57};
+    static constexpr int order[]={0,1,2,3,4,53,54,55,56,5,6,7,16,8,9,10,11,12,13,14,15,
+        17,18,19,20,21,22,23,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,
+        45,46,47,48,49,50,51,52,24,25,26,27,28,29};
     static constexpr auto toolIds=[]{
-        std::array<int,53> ids{};
+        std::array<int,57> ids{};
         size_t n=0;
         for(int id=1;extra::bit(id);++id){
             if(extra::enabled(extra::activeToolMask,id))ids[n++]=id;
             if(id==25)ids[n++]=53;
             if(id==29){ids[n++]=54;ids[n++]=55;}
         }
+        for(int id=56;id<=59;++id)ids[n++]=id;
         return ids;
     }();
-    static constexpr char const* functions[]={"数量变化","还能放多少","多层收纳","收起空箱","快满提醒","漏斗方向","堵塞原因","漏斗收支与速率","信号曲线","脉冲周期","比较器输入输出","活塞推送","侦测器方向","合成材料","燃料与烧制","探测铁轨信号","追踪漏斗路线","村民补货","交易列表","村庄中心","村庄统计","认领异常","床与工作方向","旁看村长床","繁殖条件","生物效果","生物装备","掉落物参考","优先显示血量","生物头顶血条","成熟高亮","生长条件","耕地水分","骨粉提示","蜂巢采收","附近作物统计","避开常用界面","数字缓动","进度条缓动","变化格闪光","自动调透明度","按住才看详情","分类布局","自定动画时间","自定义设置快捷恢复","智能刷新","复用图标","低帧率减动效","联机增量同步","共享公共容器读取","切换世界清缓存","长时性能检测","异常冷却"};
+    // These options are local preferences, never add bits to the server protocol.
+    static constexpr bool Preferences::* localFields[]={
+        &Preferences::capacity,&Preferences::highlightMatches,&Preferences::machineDetails,&Preferences::diagnostics
+    };
+    static bool toolOn(Preferences const& l,int id){
+        return id>=56?l.*localFields[id-56]:l.tools.on(id);
+    }
+    static void flipTool(Preferences& l,int id){
+        if(id<56)l.tools.flip(id);
+        else l.*localFields[id-56]=!toolOn(l,id);
+    }
+    static constexpr char const* functions[]={"数量变化","还能放多少","多层收纳","收起空箱","快满提醒","漏斗方向","堵塞原因","漏斗收支与速率","信号曲线","脉冲周期","比较器输入输出","活塞推送","侦测器方向","合成材料","燃料与烧制","探测铁轨信号","追踪漏斗路线","村民补货","交易列表","村庄中心","村庄统计","认领异常","床与工作方向","旁看村长床","繁殖条件","生物效果","生物装备","掉落物参考","优先显示血量","生物头顶血条","成熟高亮","生长条件","耕地水分","骨粉提示","蜂巢采收","附近作物统计","避开常用界面","数字缓动","进度条缓动","变化格闪光","自动调透明度","按住才看详情","分类布局","自定动画时间","自定义设置快捷恢复","智能刷新","复用图标","低帧率减动效","联机增量同步","共享公共容器读取","切换世界清缓存","长时性能检测","异常冷却","容量与信号条","同类高亮与合计","装置详情","性能监视"};
     static_assert(std::size(functions)==std::size(glyph::tools) && std::size(functions)==toolIds.size());
-    static_assert(start[7]==toolIds.size() && toolIds.back()!=0);
+    static_assert(start[8]==toolIds.size() && std::size(order)==toolIds.size() && toolIds.back()!=0);
     void tune(extra::Tools& t,int i,int step){
         if(i%2==0){
             auto& n=t.places[category][i/2];
@@ -426,21 +563,99 @@ struct AdvancedPage {
     int page=0,category=0;
     // The category selector and search are transient. Never serialize search
     // terms into the preferences or pass them to the gameplay inventory.
-    static constexpr char const* groups[]={"储物","运输与信号","工作装置","村庄与生物","种植与采收","布局与特效","运行与联机","布局与动画微调"};
+    static constexpr char const* groups[]={"储物与容器","漏斗与运输","红石与装置","村民与村庄","农场与植物","外观与动画","性能与联机","生物与动物","范围与统计","镜头与回放"};
     static constexpr Rect groupButton{42,59,158,19},searchBox{205,59,137,19},searchClear{344,59,18,19};
-    static constexpr Rect groupItem(int i){return {12.f+i%2*193,84.f+i/2*31,187,26};}
+    static constexpr Rect groupItem(int i){return {12.f+i%2*193,84.f+i/2*26,187,23};}
     bool choosingGroup=false,typing=false;
     std::string query;
     static constexpr int perPage=10;
     std::array<int,std::size(functions)> results{};
     int matches=0,resultPage=0;
-    int pages()const{return query.empty()?8:std::max(1,(matches+perPage-1)/perPage);}
+    bool favoritesOnly=false;
+    void favorites(MenuAppearance const& a,int first=0){
+        endSearch();query="*";favoritesOnly=true;
+        for(int i=0;i<int(toolIds.size());++i)if(a.favorite(toolIds[i]))results[matches++]=i;
+        resultPage=std::clamp(first,0,pages()-1);
+    }
+    // Undo only extension controls. Importing or loading a different draft clears it.
+    // Limit an undo to the controls that were edited. A visit to e.g. the
+    // health bar or diagnostics page must not rewind unrelated preferences.
+    struct ToolSnapshot {extra::Tools tools;uint64_t starred,mask;bool tuning,restoreBars;std::array<bool,4> local;};
+    std::vector<ToolSnapshot> history;
+    void remember(Preferences const& l,uint64_t mask=0,bool tuning=false,bool restoreBars=false){
+        if(history.size()==16)history.erase(history.begin());
+        history.push_back({l.tools,l.appearance.starred,mask,tuning,restoreBars,{l.capacity,l.highlightMatches,l.machineDetails,l.diagnostics}});
+    }
+    void undo(Preferences& l){
+        if(history.empty()){message="暂无可撤销的操作";return;}
+        auto& state=history.back();
+        if(state.tuning){l.tools.times=state.tools.times;l.tools.places=state.tools.places;}
+        else if(!state.mask)l.appearance.starred=state.starred;
+        else{
+            for(int id:toolIds)if(state.mask&MenuAppearance::star(id)){
+                if(id>=56)l.*localFields[id-56]=state.local[id-56];
+                else if(l.tools.on(id)!=state.tools.on(id))l.tools.flip(id);
+            }
+            if(state.mask&MenuAppearance::star(7))l.tools.fullPercent=state.tools.fullPercent;
+            if(state.restoreBars)static_cast<extra::BarOptions&>(l.tools)=state.tools;
+        }
+        history.pop_back();
+        if(favoritesOnly)favorites(l.appearance,resultPage);
+        message="已撤销上次扩展修改";
+    }
+    static bool canReset(extra::Tools const& t,int id){
+        constexpr extra::Tools defaults;
+        if(id==55)return static_cast<extra::BarOptions const&>(t)!=static_cast<extra::BarOptions const&>(defaults);
+        return t.on(id)!=defaults.on(id) || (id==7 && t.fullPercent!=defaults.fullPercent);
+    }
+    static void resetTool(extra::Tools& t,int id){
+        constexpr extra::Tools defaults;
+        if(id==55)static_cast<extra::BarOptions&>(t)=defaults;
+        if(t.on(id)!=defaults.on(id))t.flip(id);
+        if(id==7)t.fullPercent=defaults.fullPercent;
+    }
+    static bool canReset(Preferences const& l,int id){
+        return id>=56?toolOn(l,id)!=(id!=59):canReset(l.tools,id);
+    }
+    static void resetTool(Preferences& l,int id){
+        if(id>=56)l.*localFields[id-56]=id!=59;
+        else resetTool(l.tools,id);
+    }
+    bool listed(int id)const{
+        // These have dedicated pages in the categorized UI. Explicit search and
+        // saved favorites still resolve their original stable identifiers.
+        return !categorized || (id!=54 && id!=55 && id!=28);
+    }
+    void restoreCategory(Preferences& l){
+        if(!query.empty() || choosingGroup){message="请先选择一个分类";return;}
+        uint64_t mask=0;
+        if(page>=8)return;
+        for(int i=start[page];i<start[page+1];++i)if(listed(toolIds[order[i]]))mask|=MenuAppearance::star(toolIds[order[i]]);
+        remember(l,mask,false,page==7);
+        for(int i=start[page];i<start[page+1];++i)if(listed(toolIds[order[i]]))resetTool(l,toolIds[order[i]]);
+        message="已恢复本类，可撤销";
+    }
+    static std::string_view dependency(int id,Layout const& l){
+        if(!l.enabled)return "请先开启容器预览";
+        if(id==19 && !l.machineDetails)return "需要开启装置详情";
+        if(id==54 && l.tools.overheadHealth && l.tools.barMode==1)return "仅头顶模式会隐藏框内血量";
+        if(id==55 && !l.tools.barGroups)return "未选中任何生物类别";
+        if((id==7 || id==3) && !l.capacity)return "请开启容量与信号条";
+        if(id==53 && !l.villageLine)return "请先开启村民连线";
+        if(id==53 && (!l.village.bedLink || !l.filters.allows("bed")))return "需开启床的预览和连线";
+        if(id==54 && !l.filters.allows("mob_health"))return "请先开启生物血条";
+        if((id==37 || id==38 || id==39 || id==43) && !l.transition)return "请先开启动画";
+        return {};
+    }
+    int pages()const{return query.empty()?groupCount():std::max(1,(matches+perPage-1)/perPage);}
     void turn(int d){
         int& current=query.empty()?page:resultPage;
         current=(current+d+pages())%pages();
     }
-    void endSearch(){query.clear();typing=choosingGroup=false;matches=resultPage=0;}
+    void endSearch(){query.clear();typing=choosingGroup=favoritesOnly=false;matches=resultPage=0;}
+    void beginSearch(){if(favoritesOnly)endSearch();typing=true;choosingGroup=false;}
     void search(std::string_view add,loc::Lang lang){
+        if(favoritesOnly)beginSearch();
         // Physical key input covers roman letters. Paste also accepts CJK,
         // treating an entire UTF-8 code point as a single edit.
         for(size_t k=0;k<add.size();){
@@ -463,27 +678,40 @@ struct AdvancedPage {
             "huosaituisong","zhenceqifangxiang","hechengcailiao","ranliaoyushaozhi","tancetieguixinhao","zhuizongloudouluxian",
             "cunminbuhuo","jiaoyiliebiao cunmin","cunzhuangzhongxin","cunzhuangtongji","renlingyichang cunmin",
             "chuangyugongzuofangxiang cunmin 连线 lianxian","pangkancunzhangchuang cunmin","fanzhitiaojian","shengwuxiaoguo","shengwuzhuangbei",
-            "diaoluowucankao","youxianxianshixueliang lamium","shengwutoudingxuetiao xueliang 血量 hp",
+            "diaoluowucankao","youxianxianshixueliang lamium","shengwutoudingxuetiao xueliang 血量 hp 村庄",
             "chengshugaoliang","shengzhangtiaojian","gengdishuifen","gufentishi","fengchaocaishou","fujinzuowutongji",
             "bikaichangyongjiemian","shuzihuandong","jindutiaohuandong","bianhuageshanguang","zidongtiaotoumingdu","anzhucaikanxiangqing",
             "fenleibuju","zidingyidonghuashijian","zidingyishezhikuaijiehuifu","zhinengshuaxin","fuyongtubiao","dizhenlvjiandongxiao",
-            "lianjizengliangtongbu","gongxianggonggongrongqiduqu","qiehuanshijieqinghuancun","changshixingnengjiance","yichanglengque"
+            "lianjizengliangtongbu","gongxianggonggongrongqiduqu","qiehuanshijieqinghuancun","changshixingnengjiance","yichanglengque",
+            "rongliang hongshi xinhao 红石 信号强度","tonglei gaoliang heji 同类物品 合计","zhuangzhixiangqing","xingnengjianshi 性能信息"
         };
         static_assert(std::size(roman)==std::size(functions));
-        auto has=[&](std::string_view s){
-            return loc::contains(s,query) || loc::contains(loc::word(s,lang),query) ||
-                   loc::contains(loc::word(s,loc::Lang::English),query);
+        // All terms may independently match the category, display name,
+        // English label or phonetic alias. Rebuild only on edited queries.
+        auto has=[&](std::string_view text,std::string_view term){
+            return loc::contains(text,term) || loc::contains(loc::word(text,lang),term) ||
+                   loc::contains(loc::word(text,loc::Lang::English),term);
         };
-        for(int g=0;g<7;++g){
-            bool all=has(groups[g]);
-            for(int i=start[g];i<start[g+1];++i)
-                if(all || has(functions[i]) || loc::contains(roman[i],query) || (i>=17 && i<=23 && query=="村民"))results[matches++]=i;
+        for(int g=0;g<8;++g)for(int pos=start[g];pos<start[g+1];++pos){
+            int i=order[pos];
+            bool ok=true;
+            for(std::string_view rest=query;!rest.empty();){
+                auto end=rest.find(' ');
+                auto term=rest.substr(0,end);
+                if(!term.empty() && !has(groups[g],term) && !has(functions[i],term) && !loc::contains(roman[i],term)
+                   && !(i>=17 && i<=23 && term=="村民")){ok=false;break;}
+                if(end==std::string_view::npos)break;
+                rest.remove_prefix(end+1);
+            }
+            if(ok)results[matches++]=i;
         }
     }
     template<class F> void visible(F emit)const{
         if(choosingGroup)return;
         if(query.empty()){
-            if(page<7)for(int i=start[page];i<start[page+1];++i)emit(i,option(i-start[page],page));
+            int slot=0;
+            if(page<8)for(int i=start[page];i<start[page+1];++i)
+                if(listed(toolIds[order[i]]))emit(order[i],option(slot++,page));
         }else{
             int first=resultPage*perPage;
             for(int i=0;i<perPage && first+i<matches;++i)emit(results[first+i],option(i,0));
@@ -503,18 +731,29 @@ struct AdvancedPage {
         }else return true;
         search({},lang);return true;
     }
-    // A child page reachable from both Display and the Villages & mobs group.
+    // Two sibling pages reachable from both Display and the Villages & mobs group.
     static constexpr int barsTab=7;
-    int barsParent=0;
-    static constexpr Rect barsEntry{205,122,187,20},barsShortcut{205,196,187,17};
+    static constexpr int barStyleTab=20,mobInfoTab=21;
+    bool isMobPage()const{return tab==barsTab || tab==mobInfoTab;}
+    static constexpr Rect barStyleEntry{205,192,187,21};
+    static constexpr Rect barChoice(int i){return {12.f+193*(i%2),60.f+26*(i/2),187,21};}
+    static constexpr Rect barPaint(int i){return {12.f+64*i,191,60,22};}
+    static constexpr char const* barTitles[]={"敌对","友好、中立及其他","村民与商人","特殊生物",
+        "血量数字","显示生物名称","受伤动画","放大特殊血条"};
+    static constexpr char const* mobTitles[]={"转化条件","驯服信息","生物属性","装备耐久",
+        "特殊冷却","生物防刷掉提示","生物装备","优先显示血量"};
+    int mobParent=0;
+    static constexpr Rect barsEntry{12,116,124,22},mobInfoEntry{140,116,124,22};
+    static constexpr Rect barsShortcut{205,196,91,17},mobInfoShortcut{301,196,91,17};
     static constexpr Rect barsSwitch{12,60,187,21},avoidSwitch{205,60,187,21};
+    static constexpr Rect injuredSwitch{12,192,187,21};
     static constexpr Rect displayMode(int i){return {12.f+i*128,87,124,20};}
     static constexpr Rect tweak(int i){
-        return i==3?Rect{205,134,187,21}:Rect{12,114.f+i*31,187,21};
+        return i==4?barChoice(8):i==3?Rect{205,184,187,21}:Rect{12,114.f+i*26,187,21};
     }
-    static constexpr int low[]={8,4,50,50},high[]={64,128,200,100},step[]={1,4,5,1};
+    static constexpr int low[]={8,4,50,50,10},high[]={64,128,200,100,100},step[]={1,4,5,1,5};
     static int& parameter(extra::Tools& t,int i){
-        return i==0?t.barRange:i==1?t.barLimit:i==2?t.barScale:t.fullPercent;
+        return i==0?t.barRange:i==1?t.barLimit:i==2?t.barScale:i==4?t.barOpacity:t.fullPercent;
     }
     static void nudge(extra::Tools& t,int i,int d){
         auto& v=parameter(t,i);
@@ -523,17 +762,17 @@ struct AdvancedPage {
     bool onGroup(int id)const{return tab==toolsTab && !choosingGroup && query.empty() && page==id;}
     int tweakAt(Pointer p)const{
         if(onGroup(0) && tweak(3).hit(p))return 3;
+        if(tab==barStyleTab && tweak(4).hit(p))return 4;
         if(tab==barsTab)for(int i=0;i<3;++i)if(tweak(i).hit(p))return i;
         return -1;
     }
     static Rect option(int i,int page){
-        // Seven village settings on the left, six mob settings on the right.
-        if(page==3)return {i<7?12.f:205.f,82.f+(i<7?i:i-7)*19,187,17};
+        if(page==5)return {12.f+(i%2)*193,82.f+i/2*22,187,19};
         return {12.f+(i%2)*193,84.f+(i/2)*25,187,21};
     }
     static Rect toolCategory(int i){return {12.f+i*96,88,92,20};}
     static Rect adjust(int i){return {12.f+(i%2)*193,117.f+(i/2)*30,187,20};}
-    static constexpr Rect pin{100,145,77,20},unbind{179,145,24,20};
+    static constexpr Rect pin{100,174,77,20},unbind{179,174,24,20};
     static constexpr int filesTab=2;
     static constexpr Rect confirmReplace{205,158,99,23},cancelReplace{100,158,99,23};
     static constexpr Rect exportFile{12,177,187,23},importFile{205,177,187,23};
@@ -554,12 +793,16 @@ struct AdvancedPage {
     static constexpr Rect resetColors{12,217,91,20};
     static constexpr int mainTabs[]={0,flightTab,effectsTab,2};
     static constexpr Rect cameraHUD{12,217,92,20};
-    void backOne(){resetSlots();if(tab==barsTab)tab=barsParent;else if(tab==hudTab)tab=flightTab;else if(tab==colorTab)tab=effectsTab;else{endSearch();active=false;}}
+    void backOne(){resetSlots();if(tab==dropTab){tab=areaTab;return;}if(tab==speciesTab){tab=censusTab;return;}if(tab==censusTab){tab=areaTab;return;}if(tab==rulesTab){tab=rulesParent;return;}if(tab==areaTab){tab=areaParent;return;}if(tab==hsaTab){tab=hsaParent;return;}if(tab==sightTab){tab=sightParent;return;}if(tab==playbackTab){tab=playbackParent;return;}if(tab==tuneTab){tab=tuneParent;return;}if(tab==flightTab && flightParent>=0){tab=flightParent;flightParent=-1;return;}if(tab==focusTab){tab=focusParent;return;}if(tab==keyTab){tab=keyParent;return;}if(tab==guideTab){tab=appearanceTab;return;}if(tab==barStyleTab)tab=barsTab;else if(isMobPage())tab=mobParent;else if(tab==hudTab)tab=flightTab;else if(tab==colorTab)tab=colorParent;else{endSearch();active=false;}}
     static constexpr unsigned links[]={0x3897ff,0x43d6ff,0x3dff70,0xffdf15,0xffab12,0xff4f4f,0xee85ff,0x9f89ff,0xffffff,0x292933,0xffcb70,0xffad45};
-    static constexpr Rect tracking{12,61,187,20},linkKey{135,185,118,20},linkClear{257,185,44,20};
+    static constexpr Rect tracking{12,61,187,20},linkKey{91,185,66,20},linkClear{161,185,38,20};
     static Rect stroke(int i){return {291.f+i*27,61,24,20};}
-    static Rect colorRow(int row){return {12,58.f+row*22,129,19};}
-    static Rect swatch(int row,int i){return {145.f+i*20.75f,colorRow(row).y,18.75f,19};}
+    static Rect colorGroupTab(int i){
+        constexpr float stride=384.f/std::size(Preferences::frameGroups);
+        return {12.f+stride*i,56,stride-2,18};
+    }
+    static Rect colorRow(int row){return {12,76.f+row*20,129,18};}
+    static Rect swatch(int row,int i){return {145.f+i*20.75f,colorRow(row).y,18.75f,18};}
     static Rect transition(int i){return {208.f+94*(i-1),148,90,22};}
     static Rect section(int i){
         constexpr int slot[]={0,-1,3,1,2};
@@ -568,9 +811,9 @@ struct AdvancedPage {
     static constexpr Rect flightBind{101,105,74,20},flightClear{177,105,22,20};
     static constexpr Rect speed{309,105,64,20},lamiumKey{290,105,102,20};
     static Rect source(int i){return {12.f+128*i,70,124,22};}
-    static Rect mode(int i){return {12.f+128*i,68,124,22};}
+    static Rect mode(int i){return {12.f+128*i,60,124,22};}
     static Rect row(int i){return {12.f+193*(i/6),61.f+24*(i%6),187,20};}
-    static Rect toggle(int i){return {12.f+193*(i%2),99.f+23*(i/2),187,20};}
+    static Rect toggle(int i){return {12.f+128*i,88,124,21};}
     static Rect paint(int i){return {208.f+i*23,182,20,17};}
     static Rect number(Action a,bool linked=false){
         if(a==FlightSpeed)return linked?Rect{speed.x,166,speed.w,speed.h}:speed;
@@ -669,18 +912,29 @@ struct NumberInput {
         }
     }
 };
+// Share the extra caption space with both drawing and hit testing. Keep the
+// right edges fixed so the switch and the clear button stay in place.
+inline float homeCaptionExtra(Action action,loc::Lang lang) {
+    if(action==Header && lang==loc::Lang::Vietnamese)return 36;
+    if(action==Bind)return lang==loc::Lang::Vietnamese?32:lang==loc::Lang::English?12:0;
+    return 0;
+}
 template<class Fn>
-inline void buttons(Fn visit) {
+inline void buttons(Fn visit,loc::Lang lang=loc::Lang::Chinese) {
     for(int i=0;i<11;++i) {
         auto r=row(i);
         auto a=Action(i+1);
-        if (i<3) visit(Button{{r.x+86,r.y,99,17},a,1});
+        if (i<3) {
+            float extra=homeCaptionExtra(a,lang);
+            visit(Button{{r.x+86+extra,r.y,99-extra,17},a,1});
+        }
         else {
             visit(Button{{r.x+86,r.y,18,17},a,-1});
             visit(Button{{r.x+167,r.y,18,17},a,1});
         }
     }
-    visit(Button{{75,142,92,17},Bind,1});
+    float extra=homeCaptionExtra(Bind,lang);
+    visit(Button{{75+extra,142,92-extra,17},Bind,1});
     visit(Button{{169,142,28,17},Unbind,1});
     visit(Button{{98,163,99,17},Progress,1});
     visit(Button{{293,163,99,17},Colors,1});

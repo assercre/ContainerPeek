@@ -6,6 +6,7 @@
 #include "ItemDisplay.h"
 #include "Vanilla.h"
 #include "PackStyle.h"
+#include <utility>
 #include <mc/resources/ResourcePackManager.h>
 #include <mc/locale/I18n.h>
 #include <mc/world/level/block/Block.h>
@@ -265,6 +266,12 @@ class Hud {
     struct Canvas {
         MinecraftUIRenderContext& ui;
         float opacity,reveal;
+        float labelFactor=1.f;
+        // Larger labels stay in their allotted column; icons and stack counts
+        // keep the size dictated by the resource pack's slot geometry.
+        float fitLabel(float k,float width,float cells)const{
+            return std::min(k*labelFactor,width/std::max(1.f,cells));
+        }
         Vanilla skin;
         unsigned features=0;
         bool hasFill=false;
@@ -353,7 +360,7 @@ class Hud {
         void line(float x,float y,float width,float k,std::string const& text,unsigned color=0x252730,bool right=false){
             if(text.empty() || width<=0)return;
             auto a=right?ui::TextAlignment::Right:ui::TextAlignment::Left;
-            float size=std::min(k,width/std::max(1.f,estimate(text)));
+            float size=fitLabel(k,width,estimate(text));
             float top=y+4.5f*(k-size);
             TextMeasureData style{size,0.f,false,false,true,a};
             CaretMeasureData caret{-1,false};
@@ -461,16 +468,21 @@ class Hud {
     }
 public:
     extra::Dashboard dashboard;
-    static void badge(MinecraftUIRenderContext& ui,std::string const& text,float w,float h,bool center=false) {
+    static void badge(MinecraftUIRenderContext& ui,std::string const& text,float w,float h,bool center=false,float inset=0,std::array<float,4>* bounds=nullptr,Preferences const* hint=nullptr) {
         if(text.empty() || w<42 || h<28)return;
         float width=std::min(w-6,estimate(text)*.8f+10);
-        float x=center?(w-width)*.5f:4.f,y=center?std::min(h-16,h*.5f+10):4.f;
+        float x=center?(w-width)*.5f:4.f,y=center?std::min(h-16,h*.5f+10):std::min(h-14,4.f+inset);
+        if(hint){auto pos=hint->hintOrigin(w,h,width);x=pos.first;y=pos.second;}
+        if(bounds)*bounds={x,x+width,y,y+13};
         Canvas canvas(ui,.78f);
-        canvas.box(x,y,width,13,0x131a1c);canvas.flushFill();
-        canvas.line(x+5,y+3,width-10,.8f,text,0xeefaf6);
+        if(hint)panelStyle::draw<mce::Color>(ui,x,y,width,13,panelStyle::distance);
+        else canvas.box(x,y,width,13,0x131a1c);
+        canvas.flushFill();
+        canvas.line(x+5,y+3,width-10,.8f,text,hint?panelStyle::ink:0xeefaf6);
         canvas.flush();
     }
     unsigned lastAccent=0;
+    MenuAppearance lastAppearance{};
     struct VillageText {
         village::Info key;
         loc::Lang language;
@@ -488,10 +500,29 @@ public:
         }
     };
     std::unique_ptr<VillageText> villageText;
+    // The bars run before the card is laid out. Publish only the last shell
+    // actually painted, including transition, replay and pending chest frames.
+    std::array<float,4> lastSurface{};
+    std::string pinLabel;
+    std::array<float,4> takeSurface(){return std::exchange(lastSurface,{});}
     void surface(Canvas& canvas,Grid const& outer,unsigned accent){
+        lastSurface={outer.x,outer.x+outer.w,outer.y,outer.y+outer.h};
         auto k=outer.k;
+        if(lastAppearance.surface){
+            canvas.box(outer.x,outer.y,outer.w,outer.h,lastAppearance.rim());
+            canvas.box(outer.x+k,outer.y+k,outer.w-2*k,outer.h-2*k,0xffffff);
+            canvas.box(outer.x+2*k,outer.y+2*k,outer.w-4*k,outer.h-4*k,
+                       accent?mix(lastAppearance.paper(),accent,14):lastAppearance.paper());
+            canvas.flushFill();return;
+        }
         if(canvas.skin.panel(outer)){
             canvas.features|=256;
+            if(lastAppearance.edge){
+                auto c=lastAppearance.rim();
+                canvas.box(outer.x,outer.y,outer.w,k,c);canvas.box(outer.x,outer.y+outer.h-k,outer.w,k,c);
+                canvas.box(outer.x,outer.y+k,k,outer.h-2*k,c);canvas.box(outer.x+outer.w-k,outer.y+k,k,outer.h-2*k,c);
+                canvas.flushFill();
+            }
             // Multiplying a grey texture by white alone can never lighten it.
             // Restore light coats on the inside, leaving the bevel and cells intact.
             unsigned light=std::min({accent>>16,(accent>>8)&255,accent&255});
@@ -503,7 +534,7 @@ public:
             }
             return;
         }
-        canvas.box(outer.x,outer.y,outer.w,outer.h,0x141414);
+        canvas.box(outer.x,outer.y,outer.w,outer.h,lastAppearance.rim());
         canvas.box(outer.x+k,outer.y+k,outer.w-2*k,outer.h-2*k,0x545454);
         canvas.box(outer.x+k,outer.y+k,outer.w-4*k,outer.h-4*k,0xffffff);
         canvas.box(outer.x+3*k,outer.y+3*k,outer.w-6*k,outer.h-6*k,accent?mix(0xc6c6c6,accent,32):0xc6c6c6);
@@ -534,6 +565,13 @@ public:
         Card card;
         float opacity=1.f;
         std::string type;
+        // Only the pair handoff can bridge different chest inventories.
+        // The generic animation must not replay an unrelated device's items
+        // during the first response for a chest.
+        bool canReplayAt(Target hit,std::string_view key)const{
+            return sample && (hit==sample->target || sample->mate==hit ||
+                (key!="chest" && key!="trapped_chest" && key!="copper_chest"));
+        }
         bool covers(Preview const* incoming,bool statusOnly,bool inventory)const{
             if(!sample)return false;
             if(!incoming)return true;
@@ -550,9 +588,9 @@ public:
             if(type!=id)type=id;
         }
     } hold;
-    // Draw geometry alone. No cached text, item, capacity, tooltip or hit target
-    // is valid for a different chest until its own inventory has arrived.
-    void pendingChest(MinecraftUIRenderContext& ui,Card const& card){
+    // A verified pair has 54 slots. Do not borrow the previous box's name,
+    // contents, fill level, tooltip or hit target while the request is in flight.
+    void pendingChest(MinecraftUIRenderContext& ui,Card const& card,bool indicator){
         Canvas canvas(ui,hold.opacity);
         canvas.skin.theme(adaptive?&pack.choose(false):nullptr,lastAccent,0);
         auto const& shell=card.shell();
@@ -560,11 +598,29 @@ public:
         RevealClip clip(ui,&card);
         if(!card.mode && card.wellCount==54){
             auto body=card.content.body();
-            if(card.flow.rows)canvas.unfolding(body,card.flow);
-            else canvas.grid(body,true);
+            // Unconfirmed contents must not look like an empty inventory.
+            // Keep the same bounds and average well colour, with one quiet
+            // recessed surface instead of painting 54 empty interactive wells.
+            float k=body.k,w=std::min(162*k,body.w-8*k),h=body.h-8*k;
+            if(w>2*k && h>2*k){
+                float x=body.x+(body.w-w)*.5f,y=body.y+4*k;
+                canvas.inset(x,y,w,h,k,0x909090);
+                // Subtle horizontal guides stay on the real row boundaries.
+                for(int row=1;row<6 && (row*18+1)*k<h;++row)
+                    canvas.box(x+k,y+(row*18-1)*k,w-2*k,k,0x9b9b9b);
+            }
         }
         float k=shell.k,cx=shell.x+shell.w*.5f,cy=shell.y+(shell.head?shell.head:shell.h)*.5f;
-        for(int i=-1;i<=1;++i)canvas.box(cx+(4*i-1)*k,cy-k,2*k,2*k,0x595959);
+        if(shell.head){
+            // Match the normal heading's baseline without copying a custom name or icon.
+            static constexpr loc::Phrase pendingTitle{"","大箱子","Large Chest","ラージチェスト","큰 상자","Rương lớn"};
+            static constexpr loc::Phrase waiting{"","大箱子 · 等待同步","Large Chest · Syncing","ラージチェスト · 同期中","큰 상자 · 동기화 중","Rương lớn · Đang đồng bộ"};
+            canvas.flushFill();
+            canvas.line(shell.x+22*k,cy-4.5f*k,shell.w-44*k,k,std::string((indicator?waiting:pendingTitle).get(language)),0x3f3f3f);
+            canvas.flush();
+            cx=shell.x+shell.w-11*k;
+        }
+        if(indicator)for(int i=-1;i<=1;++i)canvas.box(cx+(4*i-1)*k,cy-k,2*k,2*k,0x595959);
         canvas.flushFill();
     }
     void suspend(){
@@ -578,6 +634,7 @@ public:
     void setAdaptive(bool value){adaptive=value;}
     DetailRead demand{DetailRead::outer};
     void clear() {
+        lastSurface={};
         dashboard.clear();
         hold.sample.reset();hold.transfer={};matchSlot=-1;
         demand.slot=DetailRead::outer;
@@ -597,7 +654,7 @@ public:
         return canvas.features;
     }
     unsigned draw(MinecraftUIRenderContext& ui,Preview const& p,Layout const& l,float sw,float sh,
-                  Grid const& g,std::optional<Pointer> cursor,Level& level,Block const* block,Actor const* actor,bool standalone,std::shared_ptr<Preview const> const* stable=nullptr,Block const* below=nullptr,std::optional<BlockInfo> age={},bool historical=false,Card const* card=nullptr,Plan const* plan=nullptr,bool pinned=false,bool replay=false) {
+                  Grid const& g,std::optional<Pointer> cursor,Level& level,Block const* block,Actor const* actor,bool standalone,std::shared_ptr<Preview const> const* stable=nullptr,Block const* below=nullptr,std::optional<BlockInfo> age={},bool historical=false,Card const* card=nullptr,Plan const* plan=nullptr,bool pinned=false,bool replay=false,bool refreshing=false) {
         demand.slot=DetailRead::outer;
         setLanguage(l.language);
         bool stateOnly=card && card->standalone;
@@ -612,10 +669,12 @@ public:
         bool animate=smooth && !replay;
         if ((!p.info && p.slots.empty() && !stateOnly) || p.slots.size()>maxSlots || sw<32 || sh<32) return 0;
         Canvas canvas(ui,l.opacity);
+        lastAppearance=l.appearance;canvas.labelFactor=lastAppearance.fontFactor();
         auto& features=canvas.features;
         auto& skin=canvas.skin;
         float k=g.k;
         int n=int(p.slots.size());
+        static constexpr loc::Phrase refreshingLabel{"","上次查看 · 刷新中","Last seen · Refreshing","前回の内容 · 更新中","마지막 확인 · 갱신 중","Lần xem trước · Đang cập nhật"};
         // Some item renderers use a separate render pass. Don't submit a
         // model, or its hover target, until its well fits inside the reveal.
         auto visibleCell=[card](Cell cell){return !card || card->showsCell(cell);};
@@ -698,6 +757,8 @@ public:
                 heading=p.machine.title.empty()?block->buildDescriptionName():p.machine.title;
             }else setHeading(block,actor,!actor && n==54,p.info && p.info->plant());
             std::string title(loc::word(heading,language));
+            if(!actor && n && !p.pendingLoot)for(auto const& line:p.extra.lines)
+                if(line.id==2 && line.text.starts_with("@name ") && line.text.size()>6){title=line.text.substr(6);break;}
             if(!card && age && age->level && n && l.showProgress)title+="  "+loc::text(ageLabel(*age),language);
             // Keep the header attached to the moving left edge, even when
             // the smaller destination grid is centred in the old width.
@@ -712,9 +773,23 @@ public:
             }else canvas.glyph(titleIcon,titleCell,k,false);
             if(historical){
                 auto stamp=lastSeenLabel(card?card->historySeconds:-1,language);
+                if(card && card->recordingView){
+                    static constexpr loc::Phrase recorded{"","录像","Replay","録画","녹화","Bản ghi"};
+                    auto clock=recordingClock(card->recordingSeconds);
+                    auto sample=std::string(recorded.get(language))+(clock.empty()?"":" "+clock);
+                    stamp=card->historySeconds>0?sample+" · "+stamp:sample;
+                }
                 title=n<=5?stamp:title+" · "+stamp;
+            }else if(card && card->syncedInventory && !pinned && !replay && !refreshing){
+                constexpr loc::Phrase live{"","实时","Live","現在","실시간","Trực tiếp"};
+                title+=" · "+std::string(live.get(language));
             }
-            if(pinned)title=loc::text("[固定] ",language)+title;
+            if(pinned){
+                constexpr loc::Phrase release{"","解除","Release","解除","해제","Gỡ"};
+                title=loc::text("[固定] ",language)+title;
+                if(!pinLabel.empty())title+="  ·  "+pinLabel+" "+std::string(release.get(language));
+            }
+            if(refreshing)title=refreshingLabel.get(language);
             float labelEnd=titleX+outer.w-(framed?25:4)*k;
             std::string heightText;
             float heightWidth=0;
@@ -724,7 +799,7 @@ public:
                 labelEnd=titleX+outer.w-8*k-heightWidth-5*k;
             }
             float titleWidth=std::max(1.f,estimate(title));
-            float size=std::min(k,std::max(k,labelEnd-titleX-23*k)/titleWidth);
+            float size=canvas.fitLabel(k,std::max(k,labelEnd-titleX-23*k),titleWidth);
             auto align=ui::TextAlignment::Left;
             TextMeasureData style{size,0.f,false,false,true,align};
             CaretMeasureData caret{-1,false};
@@ -766,7 +841,7 @@ public:
             if(!g.head && s.columnHeight)
                 canvas.line(g.x+8*k,g.y+30*k,g.w-16*k,k,heightCaption(s.columnHeight,language),0x25443b,true);
             if(s.note()) {
-                caption="未知";
+                caption="下方方块未同步";
                 if(below) {
                     auto const& id=below->getTypeName();
                     if(underId!=id || underName.empty() || underData!=unsigned(below->getData())) {
@@ -806,7 +881,7 @@ public:
                     bool nativeName=(s.note() && !underName.empty() && line==underName) ||
                                     (s.potion() && !potionTitle.empty() && line==potionTitle);
                     auto translated=nativeName?std::string(loc::word(line,language)):loc::text(line,language);
-                    float size=std::min(k,width/std::max(1.f,estimate(translated)));
+                    float size=std::min(height/9.f,canvas.fitLabel(k,width,estimate(translated)));
                     TextMeasureData style{size,0.f,false,false,true,align};
                     CaretMeasureData caret{-1,false};
                     float top=y+(height-9*size)*.5f;
@@ -878,7 +953,7 @@ public:
         }
         // Keep the original order. Collect totals once per hovered slot and
         // immutable sample; never inspect nested contents for this feature.
-        bool compare=card && plan && card->meter && card->mode!=2 && hovered>=0 &&
+        bool compare=l.highlightMatches && card && plan && plan->storage && card->mode!=2 && hovered>=0 &&
                      hovered<n && p.slots[hovered].count && !card->revealing();
         if(compare && matchSlot!=hovered){
             matchSlot=hovered;
@@ -898,12 +973,25 @@ public:
                 highlight(slotCell(g,std::countr_zero(mask),false));
             canvas.flushFill();
         }
+        auto storageBadge=[&](int i,Cell cell){
+            int used=boxBadge(p.slots[i]);
+            if(used<0 || !l.capacity)return;
+            canvas.box(cell.x,cell.y,10*k,6*k,0x232b37);
+            canvas.flushFill();
+            canvas.line(cell.x+k,cell.y+.45f*k,8*k,.58f*k,std::to_string(used),used==27?0xff9686:used>=21?0xffdb83:0x9bffab,true);
+        };
         if(formatted){
             for(int j=0;j<plan->used;++j){
                 auto& icon=icons[plan->index[j]];
                 auto cell=card->entry(j);
                 if(!visibleCell(cell))continue;
                 canvas.glyph(icon,cell,k,card->mode!=2);
+                storageBadge(plan->index[j],cell);
+                if(card->mode==2){
+                    static constexpr unsigned colors[]{0xae76cd,0x4e89d5,0x53a958,0xe24a3a,0xbf8833,0x64757d};
+                    canvas.box(cell.x-k,cell.y,1.5f*k,15*k,colors[itemFamily(p.slots[plan->index[j]].id)]);
+                    canvas.flushFill();
+                }
                 if(card->mode==2){
                     canvas.line(cell.x+20*k,cell.y+4*k,66*k,k,icon.name());
                     canvas.line(cell.x+87*k,cell.y+4*k,30*k,k,"×"+std::to_string(plan->counts[j]),0x244633,true);
@@ -926,6 +1014,7 @@ public:
             auto& d=dashboard.slots[i];
             bool tween=animate && l.tools.on(37) && ((dashboard.changes>>i)&1) && extra::millis(dashboard.now,d.changed)<145;
             canvas.glyph(icons[i],cell,k,!tween);
+            storageBadge(i,cell);
             if(tween){
                 auto v=int(std::lround(d.shown.get(dashboard.now)));
                 if(v>1)canvas.text(std::to_string(v),{cell.x,cell.x+17*k,cell.y+9*k,cell.y+19*k},ui::TextAlignment::Right,k*.87f);
@@ -1070,7 +1159,7 @@ public:
                 spare=extra::room(p,hovered,maxPerSlot?int(maxPerSlot):int(icons[hovered].item->getMaxStackSize()));
                 if(spare>=0)right=loc::text("还可放",language)+" "+std::to_string(spare);
             }
-            float signal=dashboard.power.step(float(capacity.output),dashboard.now,smooth && l.tools.on(37));
+            float signal=refreshing?float(capacity.output):dashboard.power.step(float(capacity.output),dashboard.now,smooth && l.tools.on(37));
             if(spare<0 && capacity.output>=0 && int(std::round(signal))!=capacity.output)
                 right=loc::text("比较器 "+std::to_string(int(std::round(signal))),language);
             bool alarm=l.tools.on(7) && capacity.ratio+1.e-6f>=std::clamp(l.tools.fullPercent,50,100)/100.f;
@@ -1085,12 +1174,31 @@ public:
             }
             canvas.inset(x,at+9*k,width,5*k,k,0);
             canvas.box(x+k,at+10*k,width-2*k,3*k,0x4a4846);
-            canvas.box(x+k,at+10*k,(width-2*k)*dashboard.fill.step(capacity.ratio,dashboard.now,smooth && l.tools.on(38)),3*k,alarm?0xde5740:capacity.color());
+            auto fraction=refreshing?capacity.ratio:dashboard.fill.step(capacity.ratio,dashboard.now,smooth && l.tools.on(38));
+            canvas.box(x+k,at+10*k,(width-2*k)*fraction,3*k,alarm?0xde5740:capacity.color());
         }
-        if(card && card->extraHeight>0)dashboard.footer(canvas,outer,card->extraHeight,k,hopperMotion.rate);
+        if(matching && !card->meter){
+            // A total without the capacity bar must not add empty space to every preview.
+            float width=std::min(sw-4*k,(estimate(matchLabel)*.86f+10)*k);
+            float left=std::clamp(shell.x,2*k,std::max(2*k,sw-width-2*k));
+            float top=shell.y>=15*k?shell.y-14*k:std::min(sh-14*k,shell.y+shell.h+k);
+            canvas.box(left,top,width,13*k,0x232b37);canvas.flushFill();
+            canvas.line(left+5*k,top+2*k,width-10*k,.86f*k,matchLabel,0xffdf9b);
+        }
+        if(!refreshing && card && card->extraHeight>0)dashboard.footer(canvas,outer,card->extraHeight,k,hopperMotion.rate,
+            dashboard.production.visible() && !dashboard.production.eject && n?
+                fullness(p,Plan{.size=n},[&](int i){return icons[i].item?int(icons[i].item->getMaxStackSize()):0;}).ratio:-1);
         canvas.flushFill();
         canvas.flush();
         reveal.finish();
+        if(refreshing && !g.head){
+            auto label=std::string(refreshingLabel.get(language));
+            float width=std::min(sw-4*k,std::max(62.f,estimate(label)*.9f+8.f)*k);
+            float x=std::max(2*k,shell.x+shell.w-width);
+            float y=shell.y>=15*k?shell.y-14*k:std::min(sh-14*k,shell.y+shell.h+k);
+            canvas.box(x,y,width,13*k,0x23333d);canvas.flushFill();
+            canvas.line(x+3*k,y+2*k,width-6*k,.9f*k,label,0xffdf9b);canvas.flush();
+        }
         if(!onBottle && hovered>=0 && hovered<n && nestedLimit(p.slots[hovered].id))
             demand.slot=hovered;
         if (onBottle)drawTip(canvas,bottle.src,bottle.item.get(),level,sw,sh,*cursor,&shell,standalone);

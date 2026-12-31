@@ -82,6 +82,8 @@ bool whiteOutline(BaseActorRenderContext&,BlockSource&,BlockPos const& p,BlockSo
     return true;
 }
 bool markedBed(IClientInstance const&,BlockPos const&){return false;}
+bool heartCovered=false;
+bool markedHeart(IClientInstance const&,BlockSource&,BlockPos const&){return heartCovered;}
 void villageLine(BaseActorRenderContext&,IClientInstance&){}
 void origin(BaseActorRenderContext&){++effects;}
 void origin(BaseActorRenderContext&,BlockSource&,BlockPos const& pos,bool){drawn.push_back(pos.x);}
@@ -144,6 +146,7 @@ int main(){
     UIControl control;
     auto body=[&](){BodySelection(ctx,client.p.region,{-9,0,0},false);BodyCursor(ui,client,control,0);};
     body();assert(cursorCount==1 && drawn.back()==-9);
+    guideLayout.focus.aim=true;
     guideOwner=&client;frame.owner=&client;
     body();assert(cursorCount==1 && drawn.size()==1);
     BodyCursor(ui,other,control,0);assert(cursorCount==2);
@@ -177,7 +180,8 @@ int main(){
     // should not erase the hit that drives the HUD.
     configureGuide(settings);render(false);
     haveMaterial=true;
-    region.name="minecraft:chest";render(true);
+    region.name="minecraft:chest";render(false);
+    settings.focus.aim=true;configureGuide(settings);render(true);
     assert(submitted.outlineColor==0x2377ee && submitted.outlineWidth==3 &&
            submitted.outlineAlpha==.67f && outlined);
     settings.filters.disabled.set(types::lookup("chest"));configureGuide(settings);render(false);
@@ -188,7 +192,15 @@ int main(){
     settings.outlineEnabled=true;settings.outlineAlpha=0;configureGuide(settings);render(false);
     settings.outlineAlpha=1;configureGuide(settings);render(true);
     std::cout<<"PASS: 48 width/distance/resolution combinations, tint, opacity, category and paired filters\n";
-    guideOwner=nullptr;body();assert(cursorCount==3 && drawn.back()==-9);
+    region.name="minecraft:creaking_heart";heartCovered=true;render(false);
+    heartCovered=false;render(true);
+    guideOwner=nullptr;heartCovered=true;
+    auto before=drawn.size();BodySelection(ctx,region,{-9,0,0},true);assert(drawn.size()==before);
+    heartCovered=false;body();assert(cursorCount==3 && drawn.back()==-9);
+    hideSelection=true;
+    before=drawn.size();region.name="minecraft:wheat";body();assert(drawn.size()==before);
+    region.name="minecraft:stone";body();assert(drawn.size()==before+1);
+    hideSelection=false;region.name="minecraft:wheat";body();assert(drawn.size()==before+2);
     std::cout<<"PASS: camera-only selection, deduplication, air, entities, unload, pause, native cursor and body restoration\n";
 }
 """

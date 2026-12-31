@@ -1,4 +1,5 @@
 // Standalone C++20 test. No game or server files required.
+#include "../src/ChestReturn.h"
 #include "../src/ExtraWire.h"
 #include <cassert>
 #include <iostream>
@@ -208,7 +209,194 @@ void extendedLines(){
     assert(server.apply(client.advance(true)) && !server.wide);
     std::cout<<"PASS: 24/96 negotiated bounds, extended binary + text deltas, pause and fallback\n";
 }
+void sharingHints(){
+    using K=w::PublicKind;
+    w::ShareHints hints;
+    int reads=0;
+    auto read=[&]{++reads;return std::optional{large()};};
+    for(int i=0;i<5;++i){
+        w::TickCache tick{hints,start+i*200ms};
+        assert(tick.get(t,K::Chest,1,read)==large());
+        assert(tick.entries.size()==size_t(i==0) && reads==i+1);
+    }
+    w::TickCache pair{hints,start+1000ms};
+    for(int i=0;i<8;++i)assert(pair.get(t,K::Chest,1,read)==large());
+    assert(reads==7); // Second reader warms the cache as players converge.
+    w::TickCache hot{hints,start+1200ms};
+    for(int i=0;i<8;++i)assert(hot.get(t,K::Chest,1,read)==large());
+    assert(reads==8 && hot.entries.size()==1);
+    assert(hot.get(t,K::Chest,2,read)==large() && reads==9);
+    assert(hot.get(t,K::None,1,read)==large() && reads==10);
+    w::TickCache empty{hints,start+1350ms};
+    auto loot=[&]{++reads;return std::optional(Preview{t,true,std::vector<Slot>(27)});};
+    for(int i=0;i<4;++i)assert(empty.get(t,K::Chest,1,loot)->pendingLoot);
+    assert(empty.entries.empty() && reads==14);
+    w::ShareHints cold;
+    assert(cold.wantsCopy(t,start) && !cold.wantsCopy(t,start+100ms));
+    assert(cold.wantsCopy(t,start+1100ms) && cold.wantsCopy(t,start));
+    for(int i=0;i<512;++i)assert(cold.wantsCopy({2,i,0,i},start+1200ms));
+    assert(cold.size==16 && cold.wantsCopy(t,start+100ms));
+}
+void chestRefresh(){
+    w::ChestRefresh boost;
+    {
+        w::Sender tx;Recent last{large(),start};
+        auto flags=extra::bit(45)|extra::bit(48);
+        auto first=tx.write(*last.value,nullptr,start,flags);
+        assert(!first.empty() && uint8_t(first[0])==w::full);
+        auto due=[&](auto ms){return w::ChestRefresh::confirm(tx,last,start+ms,flags,2);};
+        assert(!due(174ms) && due(175ms) && due(599ms) && !due(600ms));
+        assert(!w::ChestRefresh::confirm(tx,last,start+200ms,flags,3));
+        assert(!w::ChestRefresh::confirm(tx,last,start+200ms,extra::bit(45),2));
+        assert(!w::ChestRefresh::confirm(tx,last,start+200ms,extra::bit(48),2));
+        last.value->pendingLoot=true;assert(!due(200ms));last.value->pendingLoot=false;
+        auto confirm=tx.write(*last.value,&*last.value,start+200ms,flags);
+        assert(!confirm.empty() && uint8_t(confirm[0])==w::patch && !due(400ms));
+        last.arrived=start+200ms;
+        assert(!due(374ms) && due(375ms) && due(400ms) && !due(600ms));
+        auto second=tx.write(*last.value,&*last.value,start+400ms,flags);
+        assert(second.size()==confirm.size() && uint8_t(second[0])==w::patch);
+        last.arrived=start+400ms;
+        assert(!due(575ms) && !due(599ms));
+        assert(tx.due(start+600ms));
+        auto refresh=tx.write(*last.value,&*last.value,start+600ms,flags);
+        assert(uint8_t(refresh.at(0))==w::full);
+        last.arrived=start+600ms;
+        assert(!due(800ms) && !due(1000ms));
+    }
+    PreviewStream c,s;
+    Recent sample{large(),start};
+    c.extras=true;c.features=extra::bit(45);
+    assert(s.apply(c.advance(true)));
+    auto ok=[&](auto elapsed){return boost.schedule(s,&sample,start+elapsed,2,extra::all);};
+    assert(!boost.schedule(s,nullptr,start,2,extra::all));
+    assert(!boost.schedule(s,&sample,start,2,0));
+    for(int interval:{1,3,4,20})assert(!boost.schedule(s,&sample,start,interval,extra::all));
+    assert(!ok(-1ms) && ok(0ms) && !ok(149ms) && ok(150ms) && !ok(800ms));
+    assert(s.apply(c.advance(false)) && !ok(310ms));
+    c.features=0;assert(s.apply(c.advance(true)) && !ok(320ms));
+    c.extras=false;assert(s.apply(c.advance(true)) && !ok(330ms));
+    c.extras=true;c.features=extra::bit(45);assert(s.apply(c.advance(true)));
+    sample.value->pendingLoot=true;assert(!ok(340ms));
+    sample.value=large();sample.value->mate->dim=1;assert(!ok(350ms));
+    sample.value=large();sample.value->slots.resize(27);assert(!ok(360ms));
+    sample.value->mate.reset();assert(!ok(370ms));
+    sample.value.reset();assert(!ok(380ms));
+    sample.value=large();assert(ok(799ms) && !ok(800ms));
+    std::cout<<"PASS: bounded double-chest reacquisition, legacy peers, pause and custom intervals\n";
+}
+// Regression: on a 525 ms A/B cycle a single early confirmation lasted
+// through the first frame on return, but expired before the 65 ms live reply.
+void doubleChestRevisit(){
+    auto flags=extra::bit(45)|extra::bit(48);
+    auto owner=std::make_shared<int>(1);
+    for(int dwell:{330,510,525,550,600}){
+        ChestReturn cache;
+        for(int i=0;i<6;++i){
+            auto p=large();
+            p.target.x+=3*(i%2);
+            p.mate->x+=3*(i%2);
+            p.slots[0].count=10+i%2;
+            const auto at=start+1s+i*dwell*1ms;
+            Sight ray{p.target.dim,p.target,{},{},4.,true};
+            for(auto dt=0ms;dt<65ms;dt+=1ms){
+                cache.begin(true,true,27,2,at+dt,p.target);
+                auto e=cache.find(ray,ChestHandoff{p.target,*p.mate},at+dt,at-1ms,440,300,[](auto const&){return true;});
+                if(i<2)assert(!e);
+                else assert(e && *e->sample==p && at+dt-e->receipt<800ms);
+            }
+            w::Sender tx;
+            w::Receiver rx;
+            Recent last;
+            auto live=std::make_shared<Preview const>(p);
+            for(auto dt=65ms;dt<dwell*1ms;dt+=200ms){
+                auto now=at+dt;
+                if(!w::ChestRefresh::confirm(tx,last,now,flags,2) && !last.needsUpdate(p,now) && !tx.due(now))continue;
+                auto data=tx.write(p,last.value?&*last.value:nullptr,now,flags);
+                auto decoded=rx.read(data,false,i+1);
+                assert(decoded && *decoded==p);
+                last={p,now};
+                cache.remember(live,now,now,ray,"minecraft:chest",{},{},440,300,
+                               [&](Target)->ChestReturn::Lifetime{return owner;});
+            }
+        }
+    }
+}
+// The server can see B before the HUD leaves A. The early arrival keeps
+// A's revision, so a sequence-number cap used to leave B with no confirms.
+void earlySwitchRevisit(){
+    auto flags=extra::bit(45)|extra::bit(48);
+    auto a=large(),b=large();
+    b.target.x+=3;b.mate->x+=3;b.slots[0].count=11;
+    auto owner=std::make_shared<int>(1);
+    auto origin=start+2s;
+    // Round receipt and aim events up to the first 30 FPS paint.
+    auto frame=[&](int ms){return origin+((ms*30+999)/1000)*1000000000ns/30;};
+    for(int dwell:{515,565})for(int phase=0;phase<100;++phase){
+        PreviewStream c,s;c.extras=true;c.features=flags;
+        assert(s.apply(c.advance(true)));
+        w::Sender tx;w::Receiver rx;
+        Recent last;
+        auto send=[&](Preview const& p,Clock::time_point at){
+            auto data=tx.write(p,last.value?&*last.value:nullptr,at,flags);
+            assert(!data.empty() && rx.read(data,false,c.revision)==p);
+            last={p,at};
+            return uint8_t(data.front());
+        };
+        // Spend both of A's confirmations before B is selected.
+        for(int i:{-500,-300,-100})send(a,origin+(phase+i)*1ms);
+        ChestReturn cache;
+        Sight ray{b.target.dim,b.target,{},{},4.,true};
+        w::Poll poll;
+        int reads=0,packets=0;
+        // Every other 50 ms tick is regular. Neither clock is phase
+        // locked to a render, transport delay is 8 ms.
+        for(int ms=phase%50;ms<dwell;ms+=50){
+            if(ms%100!=phase)continue;
+            auto now=origin+ms*1ms;
+            if(!tx.due(now) && poll.defer(b.target,w::PublicKind::Chest,now,last.visible(b.target,now)))continue;
+            ++reads;
+            if(!last.needsUpdate(b,now) && !tx.due(now) && !w::ChestRefresh::confirm(tx,last,now,flags,2))continue;
+            auto tag=send(b,now);
+            assert(tag==(packets?w::patch:w::full));
+            if(!packets){
+                ChestArrival early;
+                Sight oldRay{a.target.dim,a.target,{},{},4.,true};
+                early.observe(*rx.previous,a,oldRay,c.revision,rx.sequence,27,now+8ms);
+                assert(early.take(*rx.previous,ray,c.revision,rx.sequence,27,frame(ms+8)));
+            }
+            ++packets;
+            if(frame(ms+8)>=frame(dwell))continue;
+            cache.begin(true,true,27,2,frame(ms+8),b.target);
+            cache.remember(std::make_shared<Preview const>(*rx.previous),now+8ms,frame(ms+8),ray,
+                           "minecraft:chest",{},{},440,300,[&](Target)->ChestReturn::Lifetime{return owner;});
+        }
+        assert(reads==3 && packets==3 && tx.sequence==6);
+        // Check a normal revision on a separate branch of this stream.
+        auto switched=c,peer=s;
+        assert(peer.apply(switched.advance(true)));
+        w::ChestRefresh refresh;
+        assert(refresh.schedule(peer,&last,frame(dwell)+8ms,2,flags));
+        auto at=frame(2*dwell);
+        for(int i=0;i<3;++i){
+            auto now=at+i*1000000000ns/30;
+            cache.begin(true,true,27,2,now,b.target);
+            auto e=cache.find(ray,ChestHandoff{b.target,*b.mate},now,at-1ms,440,300,[](auto const&){return true;});
+            assert(e && *e->sample==b);
+        }
+        // A periodic full frame or a seam flip must not replenish the budget.
+        auto later=last.arrived+600ms;
+        assert(send(b,later)==w::full && !w::ChestRefresh::confirm(tx,last,later+200ms,flags,2));
+        auto flipped=b;std::swap(flipped.target,*flipped.mate);
+        assert(send(flipped,later+200ms)==w::full && !w::ChestRefresh::confirm(tx,last,later+400ms,flags,2));
+    }
+    std::cout<<"PASS: early double-chest change, 200 phases at 30 FPS, 515/565 ms dwell, unchanged read count\n";
+}
 int main(){
+    earlySwitchRevisit();
+    doubleChestRevisit();
+    sharingHints();
+    chestRefresh();
     extendedLines();
     negotiate();frames();deepStorage();randomSlots();sharing();
     std::cout<<"transport52 passed: 2000 mixed frames, nonce revisions, resync, layering, sharing and cadence\n";

@@ -5,11 +5,12 @@
 #include <mc/client/gui/controls/renderers/HudCursorRenderer.h>
 #include "WhiteOutline.h"
 #include "VillageLine.h"
+#include "CreakingLink.h"
 
 namespace peek::camera {
 // The hotbar and camera are drawn in different passes. Hide the body pick
 // only while our own detached HUD is active. Never mutate the level hit result.
-inline std::atomic_bool outlined=false;
+inline std::atomic_bool outlined=false,hideSelection=false;
 // Reuse the frame lock to publish a snapshot of settings. A render pass
 // never references the live editor or a partially updated bitset.
 inline Layout guideLayout{};
@@ -32,7 +33,14 @@ LL_TYPE_INSTANCE_HOOK(
     &LevelRendererPlayer::renderHitSelect,void,
     BaseActorRenderContext& context,BlockSource& region,BlockPos const& pos,bool fancy
 ){
-    if(!submitting && markedBed(context.mClientInstance,pos))return;
+    if(!submitting && (markedBed(context.mClientInstance,pos) || markedHeart(context.mClientInstance,region,pos)))return;
+    if(!submitting && hideSelection.load(std::memory_order_relaxed) && region.getChunkAt(pos)){
+        auto id=region.getBlock(pos).getTypeName();
+        if(types::lookup(types::key(id))<types::count){
+            std::lock_guard lock(frameMutex);
+            if(guideLayout.filters.allows(id))return;
+        }
+    }
     if(submitting || !guiding(context.mClientInstance)) origin(context,region,pos,fancy);
 }
 LL_TYPE_INSTANCE_HOOK(
@@ -62,14 +70,17 @@ LL_TYPE_INSTANCE_HOOK(
         std::lock_guard lock(frameMutex);
         if(frame.owner!=&client || frame.when!=view.when || frame.selected)return;
         frame.selected=ray;
-        if(!guideLayout.outlineEnabled || !ray.direct || entityTarget(*ray.direct))return;
+        if(!guideLayout.focus.aim || !guideLayout.overlays.get(OverlayKind::Block,0) || !guideLayout.outlineEnabled || !ray.direct || entityTarget(*ray.direct))return;
         style=guideLayout;
     }
     auto& region=player->getDimensionBlockSource();
     // The camera traversal has already resolved the chest seam.
     auto target=ray.direct;
     BlockPos pos{target->x,target->y,target->z};
-    if(!region.getChunkAt(pos) || markedBed(client,pos))return;
+    if(!region.getChunkAt(pos) || markedBed(client,pos) || markedHeart(client,region,pos))return;
+    auto range=style.overlays.range(false);
+    if(range && distance(ray.eye,{target->x+.5,target->y+.5,target->z+.5})>range)return;
+    style.outlineAlpha*=style.overlays.opacity(false);
     auto const& block=region.getBlock(pos);
     if(block.isAir() || !allowGuide(style,region,*target,block.getTypeName()))return;
     if(whiteOutline(context,region,pos,block,style)){

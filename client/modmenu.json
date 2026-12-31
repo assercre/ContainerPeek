@@ -1,6 +1,6 @@
 {
     "$schema": "https://raw.githubusercontent.com/AFAlimru/ModMenuBE/main/schema/modmenu.schema.json",
-    "description": "查看容器、红石装置、植物和动物状态。「预览对象」支持搜索和收藏，「进阶设置」可调整显示模式、自由摄像机和固定预览，默认按 F8 固定或取消。",
+    "description": "查看容器、红石装置、植物和动物状态。「预览对象」支持搜索和收藏，「进阶设置」可调整显示模式、自由摄像机和固定预览，默认按 Y 固定或取消。",
     "config": {
         "files": [
             {

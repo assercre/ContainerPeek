@@ -17,7 +17,7 @@ inline Point bodyEye(Player const& player) {
 }
 // Only query loaded voxels. A partial block obstructs the ray where its
 // outline is hit. Stop before considering entities behind that outline.
-inline Sight trace(BlockSource& region,Actor const* viewer,Pose const& pose,double reach) {
+inline Sight trace(BlockSource& region,Actor const* viewer,Pose const& pose,double reach,uint64_t ignoredRuntimeId=0) {
     auto ray=sightLine(pose.dim,{},pose.eye,pose.forward,reach);
     if(!ray.limit || !valid(pose))return {pose.dim};
     ray.seamsChecked=true;
@@ -63,6 +63,8 @@ inline Sight trace(BlockSource& region,Actor const* viewer,Pose const& pose,doub
     Vec3 hi{std::max(from.x,end.x)+1,std::max(from.y,end.y)+1,std::max(from.z,end.z)+1};
     for(Actor* a:region.fetchEntities(viewer,AABB{lo,hi},true,false)){
         if(!a || a->mRemoved || !a->hasRuntimeID())continue;
+        // In a replay the first-person subject is distinct from the local observer.
+        if(ignoredRuntimeId && uint64_t(a->getRuntimeID().rawID)==ignoredRuntimeId)continue;
         auto hit=a->getAABB().clip(from,end);
         if(!hit.mIsHit)continue;
         double d=distance(ray.eye,point(hit.mPos));
@@ -73,8 +75,8 @@ inline Sight trace(BlockSource& region,Actor const* viewer,Pose const& pose,doub
     }
     return ray;
 }
-inline Sight pick(Player& viewer,Pose const& pose,double reach) {
+inline Sight pick(Player& viewer,Pose const& pose,double reach,uint64_t ignoredRuntimeId=0) {
     if(pose.dim!=int(viewer.getDimensionId()))return {pose.dim};
-    return trace(viewer.getDimensionBlockSource(),&viewer,pose,reach);
+    return trace(viewer.getDimensionBlockSource(),&viewer,pose,reach,ignoredRuntimeId);
 }
 } // namespace peek::camera

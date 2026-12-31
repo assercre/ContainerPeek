@@ -1,6 +1,8 @@
 <img align="right" src="assets/containerpeek-icon.png" width="96" height="96" alt="A crosshair on a chest with a diamond, a gold ingot and an apple in the preview below">
 
-# ContainerPeek 2.1 for Bedrock
+# ContainerPeek for Bedrock
+
+**[Try the 3.0.0 beta](https://github.com/assercre/ContainerPeek/releases/tag/v3.0.0-beta.1)** for Bedrock 1.26.60. It adds area surveys, mob counters, structure spawn markers and a shared HUD layout editor. [Beta source](https://github.com/assercre/ContainerPeek/tree/beta/3.0.0) · [Changes and shortcuts in Chinese](CHANGELOG-3.0.0.md). The guide below covers stable 2.1.
 
 **Aim at a chest to see its contents without opening it.** Hold **Left Alt** and hover over a shulker box to look inside. Press **F8** to keep the preview on screen while you turn away.
 

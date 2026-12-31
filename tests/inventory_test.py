@@ -817,9 +817,9 @@ int main() {
             Hud picker;
             std::string const words[]={"合计 1024","Total 1024","合計 1024","합계 1024","Tổng 1024"};
             std::string const past[]={"32 秒前查看","Seen 32s ago","32秒前の記録","32초 전 기록","Đã xem 32 giây trước"};
-            for(int lang=0;lang<5;++lang)for(int mode:{0,1,2})for(bool capacity:{true,false}){
+            for(int lang=0;lang<5;++lang)for(int mode:{0,1,2})for(bool capacity:{true,false})for(bool matches:{true,false}){
                 Layout layout;layout.language=loc::Lang(lang);layout.viewMode=mode;
-                layout.capacity=capacity;layout.showHeader=true;
+                layout.capacity=capacity;layout.highlightMatches=matches;layout.showHeader=true;
                 Plan pl;pl.build(*copy,box.id,layout);
                 auto c=cardFor(*copy,640,360,layout,pl);c.historySeconds=32;
                 auto cell=mode?c.entry(0):slotCell(c.content,0,false);
@@ -829,13 +829,23 @@ int main() {
                     picker.draw(ctx,*copy,layout,640,360,c.content,active?std::optional<Pointer>{hover}:std::nullopt,
                                 level,&box,nullptr,true,&copy,nullptr,{},true,&c,&pl);
                     assert(std::any_of(ctx.lines.begin(),ctx.lines.end(),[&](auto& line){return line.find(past[lang])!=std::string::npos;}));
-                    bool enabled=capacity && active && mode!=2;
+                    assert(c.meter==capacity);
+                    bool enabled=matches && active && mode!=2;
                     assert((std::find(ctx.lines.begin(),ctx.lines.end(),words[lang])!=ctx.lines.end())==enabled);
                     assert(std::count(ctx.colors.begin(),ctx.colors.end(),0xf5d98b)==(enabled?15:0));
                     assert(lastSeenLabel(59,layout.language)!=lastSeenLabel(60,layout.language));
+                    ctx.lines.clear();c.recordingView=true;c.recordingSeconds=3723;
+                    picker.draw(ctx,*copy,layout,640,360,c.content,{},level,&box,nullptr,true,&copy,nullptr,{},true,&c,&pl,false,true);
+                    assert(std::any_of(ctx.lines.begin(),ctx.lines.end(),[&](auto& line){
+                        return line.find("01:02:03")!=std::string::npos && line.find(past[lang])!=std::string::npos;
+                    }));
+                    ctx.lines.clear();c.recordingView=false;c.syncedInventory=true;
+                    picker.draw(ctx,*copy,layout,640,360,c.content,{},level,&box,nullptr,true,&copy,nullptr,{},false,&c,&pl);
+                    if(!lang)assert(std::any_of(ctx.lines.begin(),ctx.lines.end(),[](auto& line){return line.find("实时")!=std::string::npos;}));
+                    c.syncedInventory=false;
                 }
             }
-            std::cout<<"PASS: 60 hover and history cases, 5 languages, 3 layouts, metadata isolation, slot 54, hover exit and meter off\n";
+            std::cout<<"PASS: 120 hover and history cases, 5 languages, 3 layouts, metadata isolation, slot 54, hover exit and meter off\n";
         }
         // Keep the exact same snapshot, then change layout, language or block identity.
         {
@@ -956,6 +966,9 @@ int main() {
             MinecraftUIRenderContext c;
             hud.draw(c,panel,l,360,190,shape.content,{},level,entity?nullptr:&subject,entity?&subject:nullptr,true,
                      nullptr,nullptr,{},false,&shape,&layoutPlan);
+            auto const& shell=shape.shell();
+            assert((hud.takeSurface()==std::array<float,4>{shell.x,shell.x+shell.w,shell.y,shell.y+shell.h}));
+            assert((hud.takeSurface()==std::array<float,4>{})); // No replay without another draw.
             auto contains=[&](std::string_view text){
                 return std::any_of(c.lines.begin(),c.lines.end(),[&](auto const& line){return line.find(text)!=line.npos;});
             };
@@ -1202,6 +1215,22 @@ int main() {
             assert(stamps.size()==2 && stamps.back().id=="minecraft:stone" && rig.demand.slot==DetailRead::outer);
             Preview pending{b};pending.machine=machines::crafter(1,0,-1);
             assert(saved.covers(nullptr,false,true));
+            for(auto key:{"chest","trapped_chest","copper_chest"}){
+                assert(saved.canReplayAt(a,key));
+                assert(!saved.canReplayAt(b,key));
+                auto prior=actual;prior.slots.resize(54);prior.mate=b;
+                auto pair=saved;pair.sample=std::make_shared<Preview const>(prior);
+                assert(pair.canReplayAt(a,key) && pair.canReplayAt(b,key));
+                auto other=b;other.z+=3;
+                assert(!pair.canReplayAt(other,key));
+                for(int n:{5,9,27}){
+                    auto device=actual;device.slots.resize(n);
+                    auto held=saved;held.sample=std::make_shared<Preview const>(device);
+                    assert(!held.canReplayAt(b,key));
+                    assert(held.canReplayAt(b,"crafter"));
+                }
+            }
+            std::cout<<"PASS: no stale device replay on entry to chest, trapped or copper chest; pair seam preserved\n";
             assert(saved.covers(&pending,true,true));
             assert(!saved.covers(&pending,false,true));
             pending.slots.resize(9);
@@ -1247,6 +1276,18 @@ int main() {
         render(410,d,"minecraft:chest",54,Target{0,10,65,8});
         auto seam=render(420,Target{0,10,65,8},"minecraft:chest",54,d);
         assert(!seam.freshBlock && seam.change==1.f && stamps.size()==2 && stamps[0].alpha==1.f);
+        {
+            MinecraftUIRenderContext quiet,late;
+            stamps.clear();
+            rig.pendingChest(quiet,seam,false);
+            rig.pendingChest(late,seam,true);
+            assert(quiet.lines.size()==1 && quiet.lines.front()=="大箱子" && stamps.empty());
+            assert(late.lines.size()==1 && late.lines.front()=="大箱子 · 等待同步");
+            assert(quiet.lines[0].find("54")==std::string::npos && !quiet.slots && !late.slots);
+            assert(quiet.panelBounds.x==late.panelBounds.x && quiet.panelBounds.y==late.panelBounds.y);
+            assert(quiet.fills+3==late.fills && !quiet.clipped && !late.clipped);
+            std::cout<<"PASS: cold pair retains panel and title, no empty wells or stale items, delayed sync label and dots\n";
+        }
         std::cout<<"PASS: no border pulse, fixed-size title and slots, clipped reveal, invisible hover blocked and no seam replay\n";
     }
     {

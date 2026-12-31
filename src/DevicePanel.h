@@ -1,11 +1,12 @@
 #pragma once
 #include "Preview.h"
 #include "HopperRate.h"
+#include "VillageIcons.h"
 
 namespace peek::device {
 enum class Mark { Clock, Powered, Off, Lock, Open, Arrows, In, Out, Pause, Wait,
                   Signal, Compare, Grid, Mob, Bee, Honey, Flame, Bottle, Fuel, Craft, Apple, Person, Location,
-                  Frost, Crown };
+                  Frost, Crown, Profession };
 struct Row { Mark icon{};std::string_view text{}; };
 struct Rows {
     std::array<Row,3> lines{};
@@ -159,6 +160,7 @@ inline void paint(Mark m,float x,float y,float k,Fill fill){
     case Mark::Apple:
         r(5,0,1,3,ink);r(6,0,2,2,0x497336);r(1,3,8,5,0x9f6219);r(2,2,2,7,0x9f6219);
         r(6,2,2,7,0x9f6219);r(2,4,6,4,gold);r(2,3,2,2,light);r(6,3,2,2,gold);break;
+    default:village::professionIcon(int(m)-int(Mark::Profession),r);break;
     case Mark::Person:
         r(1,0,8,9,ink);r(2,1,6,7,0xcc9367);r(2,3,6,1,0x573e2b);
         r(2,4,2,1,0x19563c);r(6,4,2,1,0x19563c);r(4,5,2,5,0x945636);break;
@@ -230,7 +232,8 @@ struct VillageLines {
         }
         if(r.state==S::Vacant){add(Mark::Open,"无人认领");return;}
         if(r.state==S::Unavailable){add(Mark::Wait,"归属未知");return;}
-        add(Mark::Person,r.state==S::LastKnown || r.state==S::Unloaded?"村民未加载":
+        auto mark=r.job>=1 && r.job<=13?Mark(int(Mark::Profession)+r.job):Mark::Person;
+        add(mark,r.state==S::LastKnown || r.state==S::Unloaded?"村民未加载":
             r.state==S::Linked?"已认领 · "+job:"职业 · "+job);
         if(r.located()){
             std::string pos=r.state==S::LastKnown?"上次位置 ":"";
