@@ -1,6 +1,10 @@
 <img align="right" src="assets/containerpeek-icon.png" width="96" height="96" alt="准星对准箱子，下方预览钻石、金锭和苹果">
 
-# ContainerPeek 2.1 · 容器预览
+# ContainerPeek · 容器预览
+
+**[下载 3.0.0 测试版](https://github.com/assercre/ContainerPeek/releases/tag/v3.0.0-beta.1)**　[更新内容与按键](CHANGELOG-3.0.0.md)　[测试版源码](https://github.com/assercre/ContainerPeek/tree/beta/3.0.0)
+
+新增范围统计、生物检测、结构生成点 HSA 和同屏布局编辑。测试版适用于基岩版 1.26.60。以下为 2.1 正式版使用说明。
 
 **准星对准箱子，就能看见里面的物品。** 不用开箱，按住 **左 Alt** 还能展开箱子里的潜影盒。转身去找材料前，按 **F8** 把预览留在屏幕上。
 
