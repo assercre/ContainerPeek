@@ -2,11 +2,13 @@
 
 # ContainerPeek for Bedrock
 
-[3.0.0 release notes and shortcuts in Chinese](CHANGELOG-3.0.0.md)
+[Download 3.0.0](https://github.com/assercre/ContainerPeek/releases/tag/v3.0.0) · [Chinese manual](docs/manual-3.0.md) · [Release notes](CHANGELOG-3.0.0.md)
+
+Press **Shift+Y** on dust, repeaters or comparators to follow a redstone route. Use **Ctrl+Shift+I** for items, **Ctrl+Shift+N** for mobs in the same area, **Ctrl+Shift+M** for the independent mob counter and **Ctrl+Shift+H** for structure spawn markers.
 
 **Aim at a chest to see its contents without opening it.** Hold **Left Alt** and hover over a shulker box to look inside. Press **Y** to keep the preview on screen while you turn away.
 
-[Download 3.0.0](https://github.com/assercre/ContainerPeek/releases/tag/v3.0.0) · [Other versions](#downloads-for-windows-x64) · [Report a problem](https://github.com/assercre/ContainerPeek/issues/new?template=bug_report.yml) · [简体中文](README.md)
+[Other versions](#downloads-for-windows-x64) · [Report a problem](https://github.com/assercre/ContainerPeek/issues/new?template=bug_report.yml) · [简体中文](README.md)
 
 ![A double chest and its inventory under the crosshair](assets/containerpeek.jpg)
 
